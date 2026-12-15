@@ -2,7 +2,7 @@ export type NavTab = 'library' | 'discover' | 'live' | 'settings';
 
 export type ModdingMode = 'safe' | 'hybrid' | 'xxmi-only';
 
-export type LaunchTarget = 'auto' | 'launcher' | 'aurora' | 'xxmi' | 'client';
+export type LaunchTarget = 'auto' | 'launcher' | 'xxmi' | 'client';
 
 export type ModFormat = 'xxmi' | 'ue5-pak' | 'win64-asi' | 'unknown';
 
@@ -114,14 +114,11 @@ export interface SilveriumConfig {
   overlayOpacity?: number;
   overlayBounds?: { x: number; y: number };
   moddingMode?: ModdingMode;
-  pakDeployFolder?: '~mods' | 'AuroraMods' | 'both';
-  auroraExePath?: string;
+  pakDeployFolder?: '~mods';
 }
 
 export interface PakLoaderStatus {
-  auroraDetected: boolean;
-  auroraExePath?: string;
-  everlightActive: boolean;
+  bundledRuntimeAvailable: boolean;
   asiLoaderPresent: boolean;
   asiLoaderFile?: string;
   sigBypassPluginPresent: boolean;
@@ -372,7 +369,7 @@ export interface SilveriumAPI {
   applyPreset(presetId: string): Promise<LibrarySnapshot>;
   deletePreset(presetId: string): Promise<LibrarySnapshot>;
 
-  // Modding modes & Pak loader diagnostics
+  // Modding modes & Native Pak Runtime
   setModdingMode(mode: ModdingMode): Promise<{
     ok: boolean;
     mode: ModdingMode;
@@ -383,6 +380,12 @@ export interface SilveriumAPI {
     config: SilveriumConfig;
   }>;
   getPakLoaderStatus(): Promise<PakLoaderStatus>;
+  deployBundledPakRuntime(): Promise<{
+    ok: boolean;
+    deployedFiles: string[];
+    status: PakLoaderStatus;
+    error?: string;
+  }>;
 
   // Live game bridge
   getGameStatus(): Promise<GameLiveStatus>;

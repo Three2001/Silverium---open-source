@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { ModItem, ModPreset, SilveriumConfig } from '../../src/shared/types';
+import type { LaunchTarget, ModItem, ModPreset, SilveriumConfig } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 
 const execFileAsync = promisify(execFile);
@@ -62,6 +62,29 @@ export function getTempDir(): string {
   return path.join(getSilveriumRoot(), 'Temp');
 }
 
+export function getRuntimeVaultDir(): string {
+  return path.join(getSilveriumRoot(), 'Runtime');
+}
+
+export function getBundledRuntimeDir(): string | null {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'runtime') : '',
+    path.resolve(process.cwd(), 'resources', 'runtime'),
+    getRuntimeVaultDir(),
+  ].filter(Boolean);
+
+  for (const dir of candidates) {
+    try {
+      if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => /\.(dll|asi)$/i.test(f))) {
+        return dir;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
 export function ensureDirSync(dirPath: string): void {
   if (!fs.existsSync(dirPath)) {
     fs.mkdirSync(dirPath, { recursive: true });
@@ -85,7 +108,6 @@ export function fromMediaUrl(mediaUrl: string): string | null {
     if (!mediaUrl.startsWith('silverium-media://')) return null;
     const parsed = new URL(mediaUrl);
     let raw = decodeURIComponent(parsed.pathname);
-    // Strip leading slash before Windows drive letter e.g. /C:/Users/...
     if (/^\/[A-Za-z]:\//.test(raw)) {
       raw = raw.slice(1);
     }
@@ -115,8 +137,36 @@ export function getBundled7zPath(): string | null {
   return null;
 }
 
+function findLauncherExeInRoot(launcherRoot: string): string | null {
+  if (!launcherRoot || !fs.existsSync(launcherRoot)) return null;
+  const directExeNames = ['Launcher.exe', 'SilverPalaceLauncher.exe', 'SilverPalaceLauncherGlobal.exe'];
+  for (const name of directExeNames) {
+    const p = path.join(launcherRoot, name);
+    if (fs.existsSync(p)) return p;
+  }
+  // Scan versioned subfolders (e.g. C:\Program Files\SilverPalaceLauncherGlobal\1.2.8.2345\Launcher.exe)
+  try {
+    const subdirs = fs
+      .readdirSync(launcherRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+
+    for (const sub of subdirs) {
+      for (const name of directExeNames) {
+        const candidate = path.join(launcherRoot, sub, name);
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
+  } catch {
+    // ignore read errors
+  }
+  return null;
+}
+
 function findFirstExisting(candidates: string[], fallback: string): string {
   for (const candidate of candidates) {
+    if (!candidate) continue;
     try {
       if (fs.existsSync(candidate)) return candidate;
     } catch {
@@ -156,11 +206,9 @@ function deriveSiblingGamePaths(
 > {
   if (!inputPath) return {};
   const cleaned = path.resolve(inputPath);
-  const startDir = fs.existsSync(cleaned) && fs.statSync(cleaned).isFile()
-    ? path.dirname(cleaned)
-    : cleaned;
+  const startDir =
+    fs.existsSync(cleaned) && fs.statSync(cleaned).isFile() ? path.dirname(cleaned) : cleaned;
 
-  // Walk up to 5 parent levels to locate either SilverPalaceLauncherGlobal or Silver Palace root
   const rootsToProbe = new Set<string>();
   let cursor = startDir;
   for (let i = 0; i < 6; i++) {
@@ -175,8 +223,9 @@ function deriveSiblingGamePaths(
   let launcherExe: string | undefined;
 
   for (const dir of rootsToProbe) {
-    if (!launcherExe && fs.existsSync(path.join(dir, 'Launcher.exe'))) {
-      launcherExe = path.join(dir, 'Launcher.exe');
+    if (!launcherExe) {
+      const foundLauncher = findLauncherExeInRoot(dir);
+      if (foundLauncher) launcherExe = foundLauncher;
     }
     if (
       !gameRoot &&
@@ -230,7 +279,7 @@ function deriveSiblingGamePaths(
 }
 
 export function locateGameRoot(folderOrExePath: string): SilveriumConfig {
-  const current = loadConfig();
+  loadConfig();
   const derived = deriveSiblingGamePaths(folderOrExePath);
   return saveConfig(derived);
 }
@@ -245,23 +294,35 @@ export function detectSilverPalacePaths(
 
   const drives = getExistingWindowsDrives();
   const gameBases: string[] = [];
-  const launcherBases: string[] = [];
+  const launcherRoots: string[] = [];
+
   for (const d of drives) {
-    launcherBases.push(
+    launcherRoots.push(
       path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal'),
+      path.join(d, 'Program Files (x86)', 'SilverPalaceLauncherGlobal'),
       path.join(d, 'SilverPalaceLauncherGlobal'),
       path.join(d, 'Games', 'SilverPalaceLauncherGlobal')
     );
     gameBases.push(
       path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+      path.join(d, 'Program Files', 'Epic Games', 'SilverPalace'),
+      path.join(d, 'Program Files', 'Epic Games', 'Silver Palace'),
       path.join(d, 'SilverPalaceLauncherGlobal', 'Silver Palace'),
       path.join(d, 'Silver Palace'),
+      path.join(d, 'SilverPalace'),
       path.join(d, 'Games', 'Silver Palace'),
+      path.join(d, 'Games', 'SilverPalace'),
       path.join(d, 'Games', 'SilverPalaceLauncherGlobal', 'Silver Palace')
     );
   }
 
-  const launcherCandidates = launcherBases.map((b) => path.join(b, 'Launcher.exe'));
+  const launcherCandidates: string[] = [];
+  for (const lRoot of launcherRoots) {
+    const discovered = findLauncherExeInRoot(lRoot);
+    if (discovered) launcherCandidates.push(discovered);
+    launcherCandidates.push(path.join(lRoot, 'Launcher.exe'));
+  }
+
   const clientCandidates = gameBases.map((b) => path.join(b, 'SilverPalaceClient.exe'));
   const shippingCandidates = gameBases.map((b) =>
     path.join(b, 'SilverPalace', 'Binaries', 'Win64', 'SilverPalaceClient-Win64-Shipping.exe')
@@ -300,8 +361,8 @@ export function detectSilverPalacePaths(
   ensureDirSync(getBackupsDir());
   ensureDirSync(getThumbnailsDir());
   ensureDirSync(getTempDir());
+  ensureDirSync(getRuntimeVaultDir());
 
-  // Pre-create clean ZZZ Mod Hub style category folders inside XXMI Mods dir
   for (const catDir of [
     'Playable Characters',
     'NPCs',
@@ -323,13 +384,11 @@ export function detectSilverPalacePaths(
     xxmiLauncherCandidates[0]
   );
 
-  // Normalize legacy win64PluginsPath ending with \Plugins
   let normalizedExistingWin64 = existing?.win64PluginsPath;
   if (normalizedExistingWin64 && /[\\/]plugins$/i.test(normalizedExistingWin64)) {
     normalizedExistingWin64 = path.dirname(normalizedExistingWin64);
   }
 
-  // Migrate legacy %APPDATA%\Silverium\XXMI-Mods if real XXMI Launcher is installed
   let normalizedExistingXxmiMods = existing?.xxmiModsPath;
   if (
     xxmiRootExists &&
@@ -340,16 +399,25 @@ export function detectSilverPalacePaths(
     normalizedExistingXxmiMods = preferredXxmiMods;
   }
 
-  // Migrate legacy cloudDbUrl from placeholder silverium-hub/silverium-roster to official Three2001/Silverium repo
   let normalizedCloudDbUrl = existing?.cloudDbUrl || SILVERIUM_BRANDING.defaultCloudDbUrl;
-  if (normalizedCloudDbUrl.includes('silverium-hub/silverium-roster')) {
+  if (
+    normalizedCloudDbUrl.includes('silverium-hub/silverium-roster') ||
+    normalizedCloudDbUrl.includes('Three2001/Silverium/main')
+  ) {
     normalizedCloudDbUrl = SILVERIUM_BRANDING.defaultCloudDbUrl;
   }
+
+  // Sanitize legacy 'aurora' target if present in older config.json
+  const rawTarget = existing?.preferredLaunchTarget as string | undefined;
+  const normalizedTarget: LaunchTarget =
+    rawTarget === 'launcher' || rawTarget === 'xxmi' || rawTarget === 'client'
+      ? rawTarget
+      : 'auto';
 
   const detected: SilveriumConfig = {
     launcherPath: findFirstExisting(
       existing?.launcherPath ? [existing.launcherPath, ...launcherCandidates] : launcherCandidates,
-      launcherCandidates[0]
+      launcherCandidates[0] || path.join(DEFAULT_LAUNCHER_ROOT, 'Launcher.exe')
     ),
     gameClientExePath: findFirstExisting(
       existing?.gameClientExePath
@@ -401,13 +469,15 @@ export function detectSilverPalacePaths(
     ...(existing?.cloudSupporters ? { cloudSupporters: existing.cloudSupporters } : {}),
     ...(existing?.latestRemoteVersion ? { latestRemoteVersion: existing.latestRemoteVersion } : {}),
     ...(existing?.latestReleaseUrl ? { latestReleaseUrl: existing.latestReleaseUrl } : {}),
-    preferredLaunchTarget: existing?.preferredLaunchTarget || 'auto',
+    preferredLaunchTarget: normalizedTarget,
     customLaunchArgs: existing?.customLaunchArgs ?? '',
     discordRpcEnabled: existing?.discordRpcEnabled ?? true,
     overlayEnabled: existing?.overlayEnabled ?? true,
     overlayHotkey: existing?.overlayHotkey || '+',
     overlayOpacity: typeof existing?.overlayOpacity === 'number' ? existing.overlayOpacity : 0.9,
     ...(existing?.overlayBounds ? { overlayBounds: existing.overlayBounds } : {}),
+    moddingMode: existing?.moddingMode || 'hybrid',
+    pakDeployFolder: '~mods',
   };
 
   return detected;
@@ -420,12 +490,13 @@ export function loadConfig(): SilveriumConfig {
       const raw = fs.readFileSync(cfgPath, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<SilveriumConfig>;
       const merged = detectSilverPalacePaths(parsed);
-      // Persist automatic migrations (e.g. Win64 path, XXMI Launcher path, SPMI\Mods, cloudDbUrl)
       if (
+        parsed.launcherPath !== merged.launcherPath ||
         parsed.win64PluginsPath !== merged.win64PluginsPath ||
         parsed.xxmiModsPath !== merged.xxmiModsPath ||
         parsed.xxmiLauncherExePath !== merged.xxmiLauncherExePath ||
-        parsed.cloudDbUrl !== merged.cloudDbUrl
+        parsed.cloudDbUrl !== merged.cloudDbUrl ||
+        parsed.moddingMode !== merged.moddingMode
       ) {
         atomicWriteJsonSync(cfgPath, merged);
       }
@@ -446,7 +517,6 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
     ...partial,
   };
 
-  // Automatic sibling path cascading when user picks a custom game drive/exe
   const triggerPath =
     partial.shippingExePath || partial.gameClientExePath || partial.launcherPath;
   if (triggerPath && fs.existsSync(triggerPath)) {
@@ -480,8 +550,8 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
 
 function safeRemovePath(targetPath: string): void {
   try {
-    if (!fs.existsSync(targetPath)) return;
-    const stat = fs.lstatSync(targetPath);
+    const stat = fs.lstatSync(targetPath, { throwIfNoEntry: false });
+    if (!stat) return;
     if (stat.isSymbolicLink()) {
       fs.unlinkSync(targetPath);
     } else {
@@ -554,7 +624,6 @@ export function loadLibraryDb(config: SilveriumConfig): LibraryDbSchema {
     }
   }
 
-  // Fresh public install: 0 fake mods, 0 fake presets
   cleanupLegacyDemoSeedFiles(config);
   const emptyDb: LibraryDbSchema = { mods: [], presets: [], seeded: false };
   atomicWriteJsonSync(dbPath, emptyDb);

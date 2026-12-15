@@ -47,7 +47,7 @@ const api: SilveriumAPI = {
   saveModIniBinding: (params) => ipcRenderer.invoke('mods:saveIniBinding', params),
   setModConstantValue: (params) => ipcRenderer.invoke('mods:setConstantValue', params),
 
-  // v1.1.0 Auto-Fixer, 3D Asset Inspector & Overlay
+  // Auto-Fixer, 3D Asset Inspector & Overlay
   autoFixMod: (modId) => ipcRenderer.invoke('mods:autoFix', modId),
   inspectModAssets: (modId) => ipcRenderer.invoke('mods:inspectAssets', modId),
   toggleOverlayWindow: (forceOpen) => ipcRenderer.invoke('overlay:toggle', forceOpen),
@@ -56,6 +56,11 @@ const api: SilveriumAPI = {
   savePreset: (name, description) => ipcRenderer.invoke('presets:save', name, description),
   applyPreset: (presetId) => ipcRenderer.invoke('presets:apply', presetId),
   deletePreset: (presetId) => ipcRenderer.invoke('presets:delete', presetId),
+
+  // Modding modes & Native Pak Runtime
+  setModdingMode: (mode) => ipcRenderer.invoke('mods:setMode', mode),
+  getPakLoaderStatus: () => ipcRenderer.invoke('mods:getPakLoaderStatus'),
+  deployBundledPakRuntime: () => ipcRenderer.invoke('mods:deployPakRuntime'),
 
   // Live game bridge
   getGameStatus: () => ipcRenderer.invoke('game:getStatus'),

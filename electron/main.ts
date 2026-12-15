@@ -7,6 +7,7 @@ import type {
   GameLiveStatus,
   LaunchTarget,
   LibrarySnapshot,
+  ModdingMode,
   ModItem,
   SilveriumConfig,
 } from '../src/shared/types';
@@ -36,6 +37,7 @@ import {
   scanDisk,
   setLibraryChangeListener,
   setModConstantValue,
+  setModdingMode,
   setModThumbnail,
   startLibraryWatcher,
   stopLibraryWatcher,
@@ -44,7 +46,9 @@ import {
   updateModMeta,
 } from './services/modManager';
 import {
+  deployBundledPakRuntime,
   getCachedGameStatus,
+  getPakLoaderStatus,
   launchGame,
   queryGameStatus,
   startGameStatusPolling,
@@ -154,10 +158,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('config:get', () => loadConfig());
   ipcMain.handle('config:save', (_e, partial: Partial<SilveriumConfig>) => {
     const updated = saveConfig(partial);
-    if (
-      partial.overlayEnabled !== undefined ||
-      partial.overlayHotkey !== undefined
-    ) {
+    if (partial.overlayEnabled !== undefined || partial.overlayHotkey !== undefined) {
       registerOverlayShortcuts(() => {
         sendToRenderer('game:status', getCachedGameStatus());
       });
@@ -165,27 +166,26 @@ function registerIpcHandlers(): void {
     if (partial.discordRpcEnabled !== undefined) {
       refreshDiscordRpc();
     }
+    sendToRenderer('game:status', getCachedGameStatus());
     return updated;
   });
   ipcMain.handle('config:detectPaths', () => {
     const current = loadConfig();
-    const detected = detectSilverPalacePaths({
-      deployMethod: current.deployMethod,
-      autoReloadOnToggle: current.autoReloadOnToggle,
-      reloadKeyMode: current.reloadKeyMode,
-      nsfwMode: current.nsfwMode,
-      cloudDbUrl: current.cloudDbUrl,
-      customCharacters: current.customCharacters,
-      appliedUe5Tweaks: current.appliedUe5Tweaks,
-      preferredLaunchTarget: current.preferredLaunchTarget,
-      customLaunchArgs: current.customLaunchArgs,
-      discordRpcEnabled: current.discordRpcEnabled,
-      overlayEnabled: current.overlayEnabled,
-      overlayHotkey: current.overlayHotkey,
-      overlayOpacity: current.overlayOpacity,
-      overlayBounds: current.overlayBounds,
-    });
-    return saveConfig(detected);
+    const {
+      launcherPath: _lp,
+      gameClientExePath: _gc,
+      shippingExePath: _se,
+      xxmiLauncherExePath: _xl,
+      xxmiModsPath: _xm,
+      ue5PakModsPath: _up,
+      win64PluginsPath: _wp,
+      ue5ConfigDir: _uc,
+      ...preservedSettings
+    } = current;
+    const detected = detectSilverPalacePaths(preservedSettings);
+    const saved = saveConfig(detected);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return saved;
   });
   ipcMain.handle('dialog:selectFolder', async (_e, title?: string) => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
@@ -221,7 +221,9 @@ function registerIpcHandlers(): void {
       if (result.canceled || result.filePaths.length === 0) return null;
       target = result.filePaths[0];
     }
-    return locateGameRoot(target);
+    const updated = locateGameRoot(target);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return updated;
   });
   ipcMain.handle('dialog:selectArchive', async () => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
@@ -331,7 +333,7 @@ function registerIpcHandlers(): void {
     ) => setModConstantValue(params)
   );
 
-  // v1.1.0 Auto-Fixer, 3D Asset Inspector & Overlay
+  // Auto-Fixer, 3D Asset Inspector & Overlay
   ipcMain.handle('mods:autoFix', (_e, modId?: string) => autoFixMod(modId));
   ipcMain.handle('mods:inspectAssets', (_e, modId: string) => inspectModAssets(modId));
   ipcMain.handle('overlay:toggle', (_e, forceOpen?: boolean) => {
@@ -347,6 +349,19 @@ function registerIpcHandlers(): void {
   ipcMain.handle('presets:apply', (_e, presetId: string) => applyPreset(presetId));
   ipcMain.handle('presets:delete', (_e, presetId: string) => deletePreset(presetId));
 
+  // Modding modes & Native Pak Runtime
+  ipcMain.handle('mods:setMode', async (_e, mode: ModdingMode) => {
+    const res = await setModdingMode(mode);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
+  ipcMain.handle('mods:getPakLoaderStatus', () => getPakLoaderStatus());
+  ipcMain.handle('mods:deployPakRuntime', async () => {
+    const res = await deployBundledPakRuntime();
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
+
   // Live game bridge
   ipcMain.handle('game:getStatus', () => queryGameStatus());
   ipcMain.handle('game:triggerF10Reload', (_e, mode?: 'postmessage' | 'sendinput') =>
@@ -354,7 +369,11 @@ function registerIpcHandlers(): void {
       sendToRenderer('game:status', status);
     })
   );
-  ipcMain.handle('game:launch', (_e, target?: LaunchTarget) => launchGame(target));
+  ipcMain.handle('game:launch', async (_e, target?: LaunchTarget) => {
+    const res = await launchGame(target);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
 
   // GameBanana integration
   ipcMain.handle('gb:getCategories', () => gbGetCategories());
@@ -409,7 +428,6 @@ async function runScreenshotCaptureMode(
 ): Promise<void> {
   try {
     ensureDirSync(screenshotDir);
-    // Ensure window is painted & initial IPC library snapshot has hydrated
     await sleep(2500);
     await win.webContents.executeJavaScript(
       `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
@@ -427,7 +445,6 @@ async function runScreenshotCaptureMode(
       await win.webContents.executeJavaScript(
         `window.__silveriumSetView && window.__silveriumSetView('${view}')`
       );
-      // Give Discover extra time to finish fetching live GameBanana cards & thumbnails
       await sleep(view === 'discover' ? 3200 : 1200);
       await win.webContents.executeJavaScript(
         `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
@@ -512,7 +529,6 @@ function createMainWindow(): void {
 
 app.setAppUserModelId('com.creator3.silverium');
 
-// Register silverium:// protocol handler cleanly when packaged
 try {
   if (!process.defaultApp) {
     app.setAsDefaultProtocolClient('silverium');
@@ -523,7 +539,6 @@ try {
 
 const isVerifyScreenshotRun = Boolean(process.env.SILVERIUM_SCREENSHOT_DIR);
 if (isVerifyScreenshotRun) {
-  // Isolate userData in automated screenshot runs so we never collide with an open Silverium.exe
   app.setPath('userData', path.join(os.tmpdir(), 'silverium-verify-profile'));
 } else {
   const gotLock = app.requestSingleInstanceLock();
@@ -540,10 +555,8 @@ if (isVerifyScreenshotRun) {
 }
 
 app.whenReady().then(() => {
-  // Initialize config & demo library seed if empty
   const cfg = loadConfig();
   getLibrary();
-  // Ensure clean XXMI category & character folders exist in SPMI\Mods
   generateCharacterFolders();
 
   registerMediaProtocol();
@@ -551,6 +564,7 @@ app.whenReady().then(() => {
 
   setLibraryChangeListener((snapshot: LibrarySnapshot) => {
     sendToRenderer('mods:updated', snapshot);
+    sendToRenderer('game:status', getCachedGameStatus());
     refreshDiscordRpc();
   });
 
@@ -570,7 +584,7 @@ app.whenReady().then(() => {
         const lib = getLibrary();
         const st = getCachedGameStatus();
         return {
-          activeModCount: lib.mods.filter((m) => m.enabled).length,
+          activeModCount: lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length,
           totalModCount: lib.mods.length,
           gameRunning: st.running,
         };
@@ -581,7 +595,6 @@ app.whenReady().then(() => {
     );
   }
 
-  // Ensure managedLibraryPath exists
   ensureDirSync(cfg.managedLibraryPath);
 
   app.on('activate', () => {

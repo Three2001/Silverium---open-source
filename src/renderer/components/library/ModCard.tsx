@@ -92,12 +92,7 @@ export function ModCard({
   const activeMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
   const isSuspended = Boolean(mod.enabled && mod.suspendedByMode);
   const isMountedPak = Boolean(mod.enabled && !mod.suspendedByMode && mod.format === 'ue5-pak');
-  const pakFolderLabel =
-    config?.pakDeployFolder === 'AuroraMods'
-      ? 'AuroraMods'
-      : config?.pakDeployFolder === 'both'
-        ? '~mods + Aurora'
-        : '~mods';
+  const pakFolderLabel = '~mods';
   const isNsfwCard =
     /\b(nude|nsfw|18\+|topless|uncensored)\b/i.test(mod.name) ||
     mod.tags.some((t) => /\b(nude|nsfw|18\+|adult)\b/i.test(t));
@@ -118,7 +113,12 @@ export function ModCard({
     try {
       await window.silverium.updateModMeta(mod.id, { locked: !mod.locked });
       await refreshLibrary();
-      notify(mod.locked ? `Unlocked ${mod.name}.` : `Locked ${mod.name} (protected from Disable All / Randomize).`, 'info');
+      notify(
+        mod.locked
+          ? `Unlocked ${mod.name}.`
+          : `Locked ${mod.name} (protected from Disable All / Randomize).`,
+        'info'
+      );
     } catch (err) {
       notify(`Update failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     }
@@ -134,7 +134,10 @@ export function ModCard({
           await refreshLibrary();
           notify(`Updated preview thumbnail for ${mod.name}.`, 'success');
         } catch (err) {
-          notify(`Thumbnail update failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+          notify(
+            `Thumbnail update failed: ${err instanceof Error ? err.message : String(err)}`,
+            'error'
+          );
         }
       }
     };
@@ -360,7 +363,7 @@ export function ModCard({
         {/* ACE Caution Ribbon for WIN64 ASI */}
         {fmt.aceWarning && (
           <div className="absolute bottom-2 left-2.5 rounded border border-[#e05263]/50 bg-[#090b14]/90 px-2 py-0.5 text-[10px] font-medium text-[#ff9aa6]">
-            ACE Anti-Cheat Caution
+            Win64 Engine Plugin
           </div>
         )}
 

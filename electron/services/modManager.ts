@@ -10,12 +10,14 @@ import type {
   LibrarySnapshot,
   ModCategoryTab,
   ModClash,
+  ModdingMode,
   ModFormat,
   ModIniKeybind,
   ModItem,
   ModPreset,
   SilveriumConfig,
 } from '../../src/shared/types';
+import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { getFullRoster } from '../../src/shared/roster';
 import {
   copyFileWithElevation,
@@ -31,7 +33,11 @@ import {
   saveLibraryDb,
   toMediaUrl,
 } from './storage';
-import { triggerF10Reload } from './liveReload';
+import {
+  deployBundledPakRuntime,
+  triggerF10Reload,
+  withdrawBundledPakRuntime,
+} from './liveReload';
 
 const execFileAsync = promisify(execFile);
 
@@ -58,6 +64,12 @@ const CATEGORY_FOLDER_NAMES = new Set([
 let libraryWatcher: FSWatcher | null = null;
 let onLibraryChangedCallback: ((snapshot: LibrarySnapshot) => void) | null = null;
 let didInitialEmptyScan = false;
+
+function isModAllowedInMode(format: ModFormat, mode: ModdingMode): boolean {
+  if (mode === 'safe') return false;
+  if (mode === 'hybrid') return true;
+  return format === 'xxmi' || format === 'unknown';
+}
 
 function sanitizeFolderName(name: string): string {
   const cleaned = name
@@ -104,6 +116,9 @@ function getTargetXxmiParentDir(
   const char = roster.find((c) => c.id === mod.characterId);
   const category = char?.category || mod.category || 'system';
   if (category === 'system') {
+    if (char) {
+      return path.join(cfg.xxmiModsPath, 'UI & System', sanitizeDisplayFolderName(char.name));
+    }
     return path.join(cfg.xxmiModsPath, 'UI & System');
   }
   const catDir = getCategoryFolderName(category, mod.characterId);
@@ -164,7 +179,7 @@ function calculateDirSize(dirPath: string): number {
 
 function getInternalAssetBasenames(dirPath: string): string {
   return getAllFilesRecursive(dirPath, 4)
-    .filter((f) => /\.(pak|utoc|ucas|ini|asi)$/i.test(f))
+    .filter((f) => /\.(pak|utoc|ucas|sig|ini|asi)$/i.test(f))
     .map((f) => path.basename(f, path.extname(f)))
     .join(' ');
 }
@@ -316,7 +331,6 @@ export function detectCharacterForText(
 ): { characterId: string; category: ModCategoryTab } {
   const haystack = text.toLowerCase().replace(/[_-]+/g, ' ');
 
-  // Build candidate alias list sorted by length descending so specific names match first
   const candidates: Array<{ alias: string; char: CharacterDef }> = [];
   for (const char of roster) {
     if (char.id === 'unassigned') continue;
@@ -341,7 +355,7 @@ export function detectCharacterForText(
 }
 
 export function computeClashes(mods: ModItem[]): ModClash[] {
-  const enabledMods = mods.filter((m) => m.enabled);
+  const enabledMods = mods.filter((m) => m.enabled && !m.suspendedByMode);
   const clashes: ModClash[] = [];
 
   // 1. Shader hash collisions
@@ -397,7 +411,7 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
   for (const mod of enabledMods) {
     if (mod.format === 'ue5-pak' || mod.format === 'win64-asi') {
       const files = getAllFilesRecursive(mod.sourcePath, 3).filter((f) =>
-        /\.(pak|utoc|ucas|asi|dll)$/i.test(f)
+        /\.(pak|utoc|ucas|sig|asi|dll)$/i.test(f)
       );
       for (const file of files) {
         const base = path.basename(file).toLowerCase();
@@ -545,6 +559,7 @@ export function scanDisk(): LibrarySnapshot {
         category: guess.category,
         format,
         enabled: false,
+        suspendedByMode: false,
         favorite: false,
         locked: false,
         sizeBytes,
@@ -559,7 +574,7 @@ export function scanDisk(): LibrarySnapshot {
     }
   }
 
-  // Also discover user-placed mods directly inside xxmiModsPath (including ZZZ Mod Hub category/character subfolders)
+  // Also discover user-placed mods directly inside xxmiModsPath
   if (cfg.xxmiModsPath && fs.existsSync(cfg.xxmiModsPath)) {
     const walkXxmi = (
       currentDir: string,
@@ -685,6 +700,7 @@ export function scanDisk(): LibrarySnapshot {
             category: guess.category,
             format,
             enabled: !isDisabled,
+            suspendedByMode: false,
             favorite: false,
             locked: false,
             sizeBytes,
@@ -706,7 +722,11 @@ export function scanDisk(): LibrarySnapshot {
   // Keep any mods whose folder still exists outside managedLibraryPath & xxmiModsPath
   for (const mod of db.mods) {
     const resolved = path.resolve(mod.sourcePath).toLowerCase();
-    if (!seenSources.has(resolved) && !seenFolders.has(mod.folderName.toLowerCase()) && fs.existsSync(mod.sourcePath)) {
+    if (
+      !seenSources.has(resolved) &&
+      !seenFolders.has(mod.folderName.toLowerCase()) &&
+      fs.existsSync(mod.sourcePath)
+    ) {
       nextMods.push(mod);
     }
   }
@@ -727,7 +747,6 @@ export function generateCharacterFolders(): { created: number; basePath: string 
   const roster = getFullRoster(cfg.customCharacters);
   let created = 0;
 
-  // Ensure clean ZZZ Mod Hub top-level category directories
   for (const catDir of CATEGORY_FOLDER_NAMES) {
     const p = path.join(basePath, catDir);
     if (!fs.existsSync(p)) {
@@ -740,7 +759,6 @@ export function generateCharacterFolders(): { created: number; basePath: string 
     }
   }
 
-  // Helper: check if a character folder has no user mod files/folders (only optional category.json)
   const isEmptyCategoryFolder = (dirPath: string): boolean => {
     try {
       const entries = fs.readdirSync(dirPath);
@@ -750,7 +768,6 @@ export function generateCharacterFolders(): { created: number; basePath: string 
     }
   };
 
-  // Index existing subfolders with category.json under each category dir for clean rename/migration
   const rosterIds = new Set(roster.map((c) => c.id));
   const legacyByCharId = new Map<string, string[]>();
   for (const catDir of CATEGORY_FOLDER_NAMES) {
@@ -774,7 +791,6 @@ export function generateCharacterFolders(): { created: number; basePath: string 
         };
         if (parsed.character_id) {
           if (!rosterIds.has(parsed.character_id) && isEmptyCategoryFolder(subFull)) {
-            // Clean up empty folder for retired legacy ID (e.g. npcs-citizens -> npcs-royalty)
             fs.rmSync(subFull, { recursive: true, force: true });
           } else {
             const list = legacyByCharId.get(parsed.character_id) || [];
@@ -800,7 +816,6 @@ export function generateCharacterFolders(): { created: number; basePath: string 
     }
 
     try {
-      // Migrate or clean up empty legacy folders for this character ID (e.g. Cinderella -> Cinderella (Ashley))
       const existingForChar = legacyByCharId.get(char.id) || [];
       for (const legacyDir of existingForChar) {
         if (path.resolve(legacyDir).toLowerCase() === path.resolve(targetDir).toLowerCase()) {
@@ -839,14 +854,16 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
   ensureDirSync(destDir);
   const ext = path.extname(archivePath).toLowerCase();
   const bundled7z = getBundled7zPath();
-  // Ensure 7za.exe resolves cleanly from app.asar.unpacked when packaged via electron-builder
   const resolvedPath7za = path7za.replace('app.asar', 'app.asar.unpacked');
 
-  // Prefer bundled full 7z.exe for .rar (path7za does not include unrar codec), otherwise path7za first
   const candidates =
     ext === '.rar'
-      ? [bundled7z, resolvedPath7za, path7za].filter((p): p is string => Boolean(p && fs.existsSync(p)))
-      : [resolvedPath7za, path7za, bundled7z].filter((p): p is string => Boolean(p && fs.existsSync(p)));
+      ? [bundled7z, resolvedPath7za, path7za].filter((p): p is string =>
+          Boolean(p && fs.existsSync(p))
+        )
+      : [resolvedPath7za, path7za, bundled7z].filter((p): p is string =>
+          Boolean(p && fs.existsSync(p))
+        );
 
   let lastError: unknown;
   for (const bin of candidates) {
@@ -861,7 +878,6 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
     }
   }
 
-  // Fallback to PowerShell Expand-Archive for .zip
   if (ext === '.zip') {
     const srcEsc = archivePath.replace(/'/g, "''");
     const dstEsc = destDir.replace(/'/g, "''");
@@ -936,13 +952,15 @@ async function deployModFiles(
       return mod.sourcePath;
     }
 
+    // Use lstatSync(throwIfNoEntry: false) so broken/dangling Windows junctions are removed cleanly
     const safeRemoveLinkOrDir = (target: string | undefined) => {
-      if (!target || !fs.existsSync(target)) return;
+      if (!target) return;
+      const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+      if (!stat) return;
       if (path.resolve(target).toLowerCase() === path.resolve(mod.sourcePath).toLowerCase()) {
         return;
       }
       try {
-        const stat = fs.lstatSync(target);
         if (stat.isSymbolicLink()) {
           fs.unlinkSync(target);
         } else {
@@ -967,7 +985,6 @@ async function deployModFiles(
       safeRemoveLinkOrDir(legacyDisabledDest);
       safeRemoveLinkOrDir(activeDest);
       try {
-        // Windows directory junction: zero admin rights required, zero duplicate disk space
         fs.symlinkSync(mod.sourcePath, activeDest, 'junction');
         return activeDest;
       } catch {
@@ -995,7 +1012,7 @@ async function deployModFiles(
     const modPakDir = path.join(cfg.ue5PakModsPath, mod.folderName);
     if (enabled) {
       const pakFiles = getAllFilesRecursive(mod.sourcePath, 3).filter((f) =>
-        /\.(pak|utoc|ucas)$/i.test(f)
+        /\.(pak|utoc|ucas|sig)$/i.test(f)
       );
       const deployed: string[] = [];
       for (const file of pakFiles) {
@@ -1010,12 +1027,11 @@ async function deployModFiles(
         mod.deployedFiles && mod.deployedFiles.length > 0
           ? mod.deployedFiles
           : getAllFilesRecursive(mod.sourcePath, 3)
-              .filter((f) => /\.(pak|utoc|ucas)$/i.test(f))
+              .filter((f) => /\.(pak|utoc|ucas|sig)$/i.test(f))
               .map((f) => path.join(modPakDir, path.basename(f)));
       for (const dest of filesToRemove) {
         await removePathWithElevation(dest);
       }
-      // Remove per-mod subfolder under ~mods cleanly
       await removePathWithElevation(modPakDir);
       mod.deployedFiles = [];
       return undefined;
@@ -1034,6 +1050,7 @@ async function deployModFiles(
       const base = path.basename(relPath);
       if (isDocFile(base)) return false;
       if (isProtectedWin64File(base)) return false;
+      if (/^\.(ds_store|gitkeep)$/i.test(base)) return false;
       if (/\.(asi|dll|ini|json|toml|cfg|yaml|yml)$/i.test(base)) return true;
       if (/^plugins[\\/]/i.test(relPath)) return true;
       return false;
@@ -1046,7 +1063,6 @@ async function deployModFiles(
         const rel = path.relative(deployRoot, file);
         if (!isDeployableWin64File(rel)) continue;
         const dest = path.join(cfg.win64PluginsPath, rel);
-        // Back up any existing non-protected file before overwriting
         if (fs.existsSync(dest)) {
           const origBackup = path.join(win64OrigBackupRoot, rel);
           if (!fs.existsSync(origBackup)) {
@@ -1104,7 +1120,10 @@ export async function installModArchive(
   const roster = getFullRoster(cfg.customCharacters);
 
   ensureDirSync(cfg.managedLibraryPath);
-  const tempRoot = path.join(getTempDir(), `extract-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const tempRoot = path.join(
+    getTempDir(),
+    `extract-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  );
   ensureDirSync(tempRoot);
 
   try {
@@ -1148,6 +1167,9 @@ export async function installModArchive(
       resolvedCategory = guess.category;
     }
 
+    const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
+    const allowedNow = isModAllowedInMode(format, activeMode);
+
     const now = new Date().toISOString();
     const newMod: ModItem = {
       id: modId,
@@ -1158,11 +1180,18 @@ export async function installModArchive(
       category: resolvedCategory,
       format,
       enabled: true,
+      suspendedByMode: !allowedNow,
       favorite: false,
       locked: false,
       sizeBytes,
       tags: [
-        format === 'xxmi' ? 'XXMI' : format === 'ue5-pak' ? 'UE5 PAK' : format === 'win64-asi' ? 'Win64 ASI' : 'Mod',
+        format === 'xxmi'
+          ? 'XXMI'
+          : format === 'ue5-pak'
+            ? 'UE5 PAK'
+            : format === 'win64-asi'
+              ? 'Win64 ASI'
+              : 'Mod',
         ...(meta?.gbModId ? ['GameBanana'] : []),
       ],
       author: meta?.authorName,
@@ -1175,7 +1204,13 @@ export async function installModArchive(
       updatedAt: now,
     };
 
-    newMod.deployedPath = await deployModFiles(newMod, true, cfg);
+    if (allowedNow) {
+      newMod.deployedPath = await deployModFiles(newMod, true, cfg);
+      if (format === 'ue5-pak' && activeMode === 'hybrid') {
+        await deployBundledPakRuntime(cfg);
+      }
+    }
+
     db.mods.unshift(newMod);
     saveLibraryDb(db);
 
@@ -1186,7 +1221,7 @@ export async function installModArchive(
     };
     notifyLibraryUpdated(snapshot);
 
-    if (cfg.autoReloadOnToggle && format === 'xxmi') {
+    if (cfg.autoReloadOnToggle && format === 'xxmi' && allowedNow) {
       void triggerF10Reload(cfg.reloadKeyMode);
     }
 
@@ -1206,8 +1241,24 @@ export async function toggleMod(modId: string, enabled: boolean): Promise<Librar
   const mod = db.mods.find((m) => m.id === modId);
   if (!mod) return buildSnapshot(cfg);
 
+  const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
   mod.enabled = enabled;
-  mod.deployedPath = await deployModFiles(mod, enabled, cfg);
+
+  if (!enabled) {
+    mod.suspendedByMode = false;
+    mod.deployedPath = await deployModFiles(mod, false, cfg);
+  } else if (isModAllowedInMode(mod.format, activeMode)) {
+    mod.suspendedByMode = false;
+    mod.deployedPath = await deployModFiles(mod, true, cfg);
+    if (mod.format === 'ue5-pak' && activeMode === 'hybrid') {
+      await deployBundledPakRuntime(cfg);
+    }
+  } else {
+    mod.suspendedByMode = true;
+    await deployModFiles(mod, false, cfg);
+    mod.deployedPath = undefined;
+  }
+
   mod.updatedAt = new Date().toISOString();
   saveLibraryDb(db);
 
@@ -1218,7 +1269,7 @@ export async function toggleMod(modId: string, enabled: boolean): Promise<Librar
   };
   notifyLibraryUpdated(snapshot);
 
-  if (cfg.autoReloadOnToggle && mod.format === 'xxmi') {
+  if (cfg.autoReloadOnToggle && mod.format === 'xxmi' && !mod.suspendedByMode) {
     void triggerF10Reload(cfg.reloadKeyMode);
   }
   return snapshot;
@@ -1230,6 +1281,7 @@ export async function disableAllMods(): Promise<LibrarySnapshot> {
   for (const mod of db.mods) {
     if (mod.enabled && !mod.locked) {
       mod.enabled = false;
+      mod.suspendedByMode = false;
       mod.deployedPath = await deployModFiles(mod, false, cfg);
       mod.updatedAt = new Date().toISOString();
     }
@@ -1250,8 +1302,8 @@ export async function disableAllMods(): Promise<LibrarySnapshot> {
 export async function randomizeMods(): Promise<LibrarySnapshot> {
   const cfg = loadConfig();
   const db = loadLibraryDb(cfg);
+  const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
 
-  // Group unlocked character mods by characterId and pick 1 random mod per character
   const byChar = new Map<string, ModItem[]>();
   for (const mod of db.mods) {
     if (mod.locked) continue;
@@ -1265,11 +1317,22 @@ export async function randomizeMods(): Promise<LibrarySnapshot> {
   for (const list of byChar.values()) {
     const winnerIdx = Math.floor(Math.random() * list.length);
     for (let i = 0; i < list.length; i++) {
+      const targetMod = list[i];
       const shouldEnable = i === winnerIdx;
-      if (list[i].enabled !== shouldEnable) {
-        list[i].enabled = shouldEnable;
-        list[i].deployedPath = await deployModFiles(list[i], shouldEnable, cfg);
-        list[i].updatedAt = new Date().toISOString();
+      if (targetMod.enabled !== shouldEnable) {
+        targetMod.enabled = shouldEnable;
+        if (!shouldEnable) {
+          targetMod.suspendedByMode = false;
+          targetMod.deployedPath = await deployModFiles(targetMod, false, cfg);
+        } else if (isModAllowedInMode(targetMod.format, activeMode)) {
+          targetMod.suspendedByMode = false;
+          targetMod.deployedPath = await deployModFiles(targetMod, true, cfg);
+        } else {
+          targetMod.suspendedByMode = true;
+          await deployModFiles(targetMod, false, cfg);
+          targetMod.deployedPath = undefined;
+        }
+        targetMod.updatedAt = new Date().toISOString();
       }
     }
   }
@@ -1301,10 +1364,13 @@ export async function assignModCharacter(
     if (char) {
       mod.category = char.category;
     }
-    // Move deployed junction/folder to the new character folder if XXMI
     if (mod.format === 'xxmi' || mod.format === 'unknown') {
       if (mod.enabled || mod.deployedPath) {
-        mod.deployedPath = await deployModFiles(mod, mod.enabled, cfg);
+        mod.deployedPath = await deployModFiles(
+          mod,
+          Boolean(mod.enabled && !mod.suspendedByMode),
+          cfg
+        );
       }
     }
     mod.updatedAt = new Date().toISOString();
@@ -1315,7 +1381,7 @@ export async function assignModCharacter(
   return snapshot;
 }
 
-export function updateModMeta(
+export async function updateModMeta(
   modId: string,
   patch: Partial<
     Pick<
@@ -1331,12 +1397,26 @@ export function updateModMeta(
       | 'category'
     >
   >
-): LibrarySnapshot {
+): Promise<LibrarySnapshot> {
   const cfg = loadConfig();
   const db = loadLibraryDb(cfg);
   const mod = db.mods.find((m) => m.id === modId);
   if (mod) {
+    const locationChanged =
+      (patch.characterId !== undefined && patch.characterId !== mod.characterId) ||
+      (patch.category !== undefined && patch.category !== mod.category);
     Object.assign(mod, patch, { updatedAt: new Date().toISOString() });
+    if (
+      locationChanged &&
+      (mod.format === 'xxmi' || mod.format === 'unknown') &&
+      (mod.enabled || mod.deployedPath)
+    ) {
+      mod.deployedPath = await deployModFiles(
+        mod,
+        Boolean(mod.enabled && !mod.suspendedByMode),
+        cfg
+      );
+    }
     saveLibraryDb(db);
   }
   const snapshot = buildSnapshot(cfg);
@@ -1382,7 +1462,7 @@ export async function deleteMod(modId: string): Promise<LibrarySnapshot> {
   const idx = db.mods.findIndex((m) => m.id === modId);
   if (idx !== -1) {
     const mod = db.mods[idx];
-    if (mod.enabled) {
+    if (mod.enabled || mod.deployedPath) {
       await deployModFiles(mod, false, cfg);
     }
     try {
@@ -1449,7 +1529,7 @@ export function restoreRollbackBackup(modId: string): LibrarySnapshot {
   return snapshot;
 }
 
-export function autoSortUnassigned(): { moved: number; snapshot: LibrarySnapshot } {
+export async function autoSortUnassigned(): Promise<{ moved: number; snapshot: LibrarySnapshot }> {
   const cfg = loadConfig();
   const db = loadLibraryDb(cfg);
   const roster = getFullRoster(cfg.customCharacters);
@@ -1465,6 +1545,16 @@ export function autoSortUnassigned(): { moved: number; snapshot: LibrarySnapshot
       if (guess.characterId !== 'unassigned') {
         mod.characterId = guess.characterId;
         mod.category = guess.category;
+        if (
+          (mod.format === 'xxmi' || mod.format === 'unknown') &&
+          (mod.enabled || mod.deployedPath)
+        ) {
+          mod.deployedPath = await deployModFiles(
+            mod,
+            Boolean(mod.enabled && !mod.suspendedByMode),
+            cfg
+          );
+        }
         mod.updatedAt = new Date().toISOString();
         moved += 1;
       }
@@ -1554,7 +1644,7 @@ export async function saveModIniBinding(params: {
   const snapshot = buildSnapshot(cfg);
   notifyLibraryUpdated(snapshot);
 
-  if (cfg.autoReloadOnToggle && mod.enabled) {
+  if (cfg.autoReloadOnToggle && mod.enabled && !mod.suspendedByMode) {
     void triggerF10Reload(cfg.reloadKeyMode);
   }
   return snapshot;
@@ -1622,7 +1712,7 @@ export async function setModConstantValue(params: {
   const snapshot = buildSnapshot(cfg);
   notifyLibraryUpdated(snapshot);
 
-  if (cfg.autoReloadOnToggle && mod.enabled) {
+  if (cfg.autoReloadOnToggle && mod.enabled && !mod.suspendedByMode) {
     void triggerF10Reload(cfg.reloadKeyMode);
   }
   return snapshot;
@@ -1651,13 +1741,24 @@ export async function applyPreset(presetId: string): Promise<LibrarySnapshot> {
   const preset = db.presets.find((p) => p.id === presetId);
   if (!preset) return buildSnapshot(cfg);
 
+  const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
   const targetSet = new Set(preset.enabledModIds);
   for (const mod of db.mods) {
     if (mod.locked) continue;
     const shouldEnable = targetSet.has(mod.id);
     if (mod.enabled !== shouldEnable) {
       mod.enabled = shouldEnable;
-      mod.deployedPath = await deployModFiles(mod, shouldEnable, cfg);
+      if (!shouldEnable) {
+        mod.suspendedByMode = false;
+        mod.deployedPath = await deployModFiles(mod, false, cfg);
+      } else if (isModAllowedInMode(mod.format, activeMode)) {
+        mod.suspendedByMode = false;
+        mod.deployedPath = await deployModFiles(mod, true, cfg);
+      } else {
+        mod.suspendedByMode = true;
+        await deployModFiles(mod, false, cfg);
+        mod.deployedPath = undefined;
+      }
       mod.updatedAt = new Date().toISOString();
     }
   }
@@ -1680,6 +1781,75 @@ export function deletePreset(presetId: string): LibrarySnapshot {
   return snapshot;
 }
 
+export async function setModdingMode(mode: ModdingMode): Promise<{
+  ok: boolean;
+  mode: ModdingMode;
+  deployed: number;
+  withheld: number;
+  warnings: string[];
+  snapshot: LibrarySnapshot;
+  config: SilveriumConfig;
+}> {
+  const cfg = saveConfig({ moddingMode: mode });
+  const db = loadLibraryDb(cfg);
+  let deployed = 0;
+  let withheld = 0;
+  const warnings: string[] = [];
+
+  for (const mod of db.mods) {
+    if (!mod.enabled) {
+      mod.suspendedByMode = false;
+      continue;
+    }
+    const allowed = isModAllowedInMode(mod.format, mode);
+    try {
+      if (allowed) {
+        mod.suspendedByMode = false;
+        mod.deployedPath = await deployModFiles(mod, true, cfg);
+        deployed += 1;
+      } else {
+        await deployModFiles(mod, false, cfg);
+        mod.deployedPath = undefined;
+        mod.suspendedByMode = true;
+        withheld += 1;
+      }
+      mod.updatedAt = new Date().toISOString();
+    } catch (err) {
+      warnings.push(`${mod.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // Sync Silverium's bundled Win64 Pak Runtime with the selected mode
+  if (mode === 'safe' || mode === 'xxmi-only') {
+    await withdrawBundledPakRuntime(cfg);
+  } else if (mode === 'hybrid') {
+    const hasActivePak = db.mods.some(
+      (m) => m.enabled && !m.suspendedByMode && m.format === 'ue5-pak'
+    );
+    if (hasActivePak) {
+      await deployBundledPakRuntime(cfg);
+    }
+  }
+
+  saveLibraryDb(db);
+  const snapshot = buildSnapshot(cfg);
+  notifyLibraryUpdated(snapshot);
+
+  if (cfg.autoReloadOnToggle) {
+    void triggerF10Reload(cfg.reloadKeyMode);
+  }
+
+  return {
+    ok: true,
+    mode,
+    deployed,
+    withheld,
+    warnings,
+    snapshot,
+    config: cfg,
+  };
+}
+
 export async function syncCloudDb(): Promise<{
   ok: boolean;
   added: number;
@@ -1693,7 +1863,7 @@ export async function syncCloudDb(): Promise<{
   }
   try {
     const res = await fetch(cfg.cloudDbUrl, {
-      headers: { 'User-Agent': 'Silverium/1.0.0' },
+      headers: { 'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}` },
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
@@ -1702,7 +1872,7 @@ export async function syncCloudDb(): Promise<{
           ok: true,
           added: 0,
           updated: 0,
-          message: 'Silverium roster & definitions are up to date (v1.0.0).',
+          message: `Silverium roster & definitions are up to date (v${SILVERIUM_BRANDING.version}).`,
           config: cfg,
         };
       }
@@ -1753,15 +1923,14 @@ export async function syncCloudDb(): Promise<{
         ? payload.supporters
         : undefined;
 
-    // Optional fallback check to GitHub Releases API if latestVersion wasn't in cloud-db.json
     if (!latestRemoteVersion) {
       try {
         const relRes = await fetch(
-          'https://api.github.com/repos/Three2001/Silverium/releases/latest',
+          'https://api.github.com/repos/Three2001/Silverium---open-source/releases/latest',
           {
             headers: {
               Accept: 'application/vnd.github+json',
-              'User-Agent': 'Silverium/1.0.0',
+              'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}`,
             },
             signal: AbortSignal.timeout(5000),
           }

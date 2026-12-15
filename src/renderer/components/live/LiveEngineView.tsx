@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Check,
+  CheckCircle2,
   Cpu,
+  FolderOpen,
   Gauge,
   Keyboard,
   Layers,
@@ -38,12 +41,14 @@ export function LiveEngineView() {
     updateConfig,
     mods,
     gameStatus,
+    handleDeployPakRuntime,
     handleTriggerReload,
     refreshLibrary,
     notify,
   } = useApp();
 
   const [pulsing, setPulsing] = useState(false);
+  const [deployingRuntime, setDeployingRuntime] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, KeybindRowDraft>>({});
   const [savingBindingId, setSavingBindingId] = useState<string | null>(null);
 
@@ -55,7 +60,10 @@ export function LiveEngineView() {
 
   // Enabled mods that expose .ini keybinds
   const activeKeybindMods = useMemo(
-    () => mods.filter((m) => m.enabled && m.iniKeybinds && m.iniKeybinds.length > 0),
+    () =>
+      mods.filter(
+        (m) => m.enabled && !m.suspendedByMode && m.iniKeybinds && m.iniKeybinds.length > 0
+      ),
     [mods]
   );
 
@@ -116,6 +124,15 @@ export function LiveEngineView() {
       await handleTriggerReload(config?.reloadKeyMode ?? 'postmessage');
     } finally {
       setPulsing(false);
+    }
+  };
+
+  const onDeployRuntime = async () => {
+    setDeployingRuntime(true);
+    try {
+      await handleDeployPakRuntime();
+    } finally {
+      setDeployingRuntime(false);
     }
   };
 
@@ -207,6 +224,7 @@ export function LiveEngineView() {
   const overlayEnabled = config?.overlayEnabled ?? true;
   const overlayHotkey = config?.overlayHotkey || '+';
   const overlayOpacityPct = Math.round((config?.overlayOpacity ?? 0.9) * 100);
+  const pakStatus = gameStatus.pakLoader;
 
   const handleToggleOverlayHud = async () => {
     try {
@@ -228,10 +246,11 @@ export function LiveEngineView() {
             </div>
             <div>
               <h1 className="font-serif text-xl font-semibold tracking-wide text-[#dfe6f6]">
-                Live In-Game Bridge & UE5 Engine Suite
+                Live In-Game Bridge &amp; Native UE5 Engine Suite
               </h1>
               <p className="text-xs text-[#8f9bbd]">
-                Zero Alt-Tab F10 shader reload, live .ini hotkey rebinding, and Day-1 Unreal Engine 5 optimizations.
+                Standalone UE5 Pak Runtime diagnostics, zero Alt-Tab F10 shader reload, live .ini
+                rebinding, and Engine.ini optimizations.
               </p>
             </div>
           </div>
@@ -253,6 +272,100 @@ export function LiveEngineView() {
               : 'Staged Offline'}
           </div>
         </div>
+
+        {/* Section 0: Silverium Native UE5 Pak Runtime Diagnostics */}
+        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div
+                className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                  pakStatus?.canLoadUnsignedPaks
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    : 'bg-[#e5c17b]/12 border-[#e5c17b]/30 text-[#e5c17b]'
+                }`}
+              >
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                    Silverium Native UE5 Pak Runtime
+                  </h2>
+                  {pakStatus?.canLoadUnsignedPaks ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Runtime Active
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/35 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      <AlertTriangle className="h-3 w-3" />
+                      Awaiting Win64 Runtime
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-[#8f9bbd]">
+                  {pakStatus?.advice ||
+                    'Manages client-side Win64 ASI loader + UE5 IoStore Pak signature runtime automatically in Hybrid mode.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {pakStatus?.bundledRuntimeAvailable && !pakStatus?.canLoadUnsignedPaks && (
+                <button
+                  type="button"
+                  disabled={deployingRuntime}
+                  onClick={onDeployRuntime}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-md hover:brightness-110 disabled:opacity-55 transition-all"
+                >
+                  {deployingRuntime ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Zap className="h-3.5 w-3.5" />
+                  )}
+                  Deploy Pak Runtime
+                </button>
+              )}
+              {config?.win64PluginsPath && (
+                <button
+                  type="button"
+                  onClick={() => window.silverium.openPath(config.win64PluginsPath)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Open Binaries\Win64
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-2 border-t border-[#dfe6f6]/10 text-xs">
+            <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
+              <div className="text-[11px] text-[#8f9bbd]">Win64 ASI Proxy DLL</div>
+              <div className="mt-1 font-mono font-semibold text-[#dfe6f6]">
+                {pakStatus?.asiLoaderPresent
+                  ? pakStatus.asiLoaderFile
+                  : 'Not Installed (version.dll / winmm.dll)'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
+              <div className="text-[11px] text-[#8f9bbd]">Pak Signature Plugin (.ASI)</div>
+              <div className="mt-1 font-mono font-semibold text-[#dfe6f6]">
+                {pakStatus?.sigBypassPluginPresent
+                  ? pakStatus.sigBypassPluginFile
+                  : 'Not Detected in Win64 / Plugins'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
+              <div className="text-[11px] text-[#8f9bbd]">Active UE5 .PAK Containers</div>
+              <div className="mt-1 font-mono font-semibold text-[#e5c17b]">
+                {pakStatus?.pakModsEnabled ?? 0} Mounted in Content\Paks\~mods
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* Section 1: Live In-Game Hot-Reload Controller */}
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-5">
@@ -294,7 +407,8 @@ export function LiveEngineView() {
                 Pulse F10 Hot-Reload Now
               </button>
               <span className="text-[11px] text-[#8f9bbd]">
-                Last reload: <span className="text-[#dfe6f6]">{formatReloadTime(gameStatus.lastReloadAt)}</span>
+                Last reload:{' '}
+                <span className="text-[#dfe6f6]">{formatReloadTime(gameStatus.lastReloadAt)}</span>
               </span>
             </div>
           </div>
@@ -402,7 +516,8 @@ export function LiveEngineView() {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-[#8f9bbd]">
-                  Transparent draggable overlay ({overlayOpacityPct}% opacity) for toggling mods, pulsing F10, and switching visual variants mid-game without Alt-Tab.
+                  Transparent draggable overlay ({overlayOpacityPct}% opacity) for toggling mods,
+                  pulsing F10, and switching visual variants mid-game without Alt-Tab.
                 </p>
               </div>
             </div>
@@ -427,7 +542,7 @@ export function LiveEngineView() {
               </div>
               <div>
                 <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  Active Mod Hotkeys & Live .ini Switcher
+                  Active Mod Hotkeys &amp; Live .ini Switcher
                 </h2>
                 <p className="text-xs text-[#8f9bbd]">
                   Rebind XXMI toggle keys inline and push changes live with instant F10 reload.
@@ -435,18 +550,22 @@ export function LiveEngineView() {
               </div>
             </div>
             <span className="rounded-full bg-[#090b14]/80 border border-[#dfe6f6]/12 px-3 py-1 text-xs text-[#8f9bbd]">
-              {activeKeybindMods.length} active {activeKeybindMods.length === 1 ? 'mod' : 'mods'} with keybinds
+              {activeKeybindMods.length} active {activeKeybindMods.length === 1 ? 'mod' : 'mods'}{' '}
+              with keybinds
             </span>
           </div>
 
           {activeKeybindMods.length === 0 ? (
             <div className="rounded-xl bg-[#090b14]/65 border border-[#dfe6f6]/10 p-6 text-center">
               <p className="text-sm text-[#dfe6f6]">
-                No enabled mods currently have configurable <code className="font-mono text-[#e5c17b]">[Key...]</code> .ini sections.
+                No enabled mods currently have configurable{' '}
+                <code className="font-mono text-[#e5c17b]">[Key...]</code> .ini sections.
               </p>
               {disabledKeybindModCount > 0 && (
                 <p className="mt-1 text-xs text-[#8f9bbd]">
-                  You have {disabledKeybindModCount} disabled {disabledKeybindModCount === 1 ? 'mod' : 'mods'} with .ini hotkeys in your Library. Enable them to manage their live keybinds here.
+                  You have {disabledKeybindModCount} disabled{' '}
+                  {disabledKeybindModCount === 1 ? 'mod' : 'mods'} with .ini hotkeys in your
+                  Library. Enable them to manage their live keybinds here.
                 </p>
               )}
             </div>
@@ -542,7 +661,7 @@ export function LiveEngineView() {
                               ) : (
                                 <Save className="h-3.5 w-3.5" />
                               )}
-                              Save & F10
+                              Save &amp; F10
                             </button>
                           </div>
                         </div>
@@ -568,7 +687,8 @@ export function LiveEngineView() {
                 </h2>
                 <p className="text-xs text-[#8f9bbd] mt-0.5">
                   Curated Unreal Engine 5 console variables for Silver Palace. Automatically creates{' '}
-                  <code className="font-mono text-[#dfe6f6]/80">Engine.ini.silverium.bak</code> before writing.
+                  <code className="font-mono text-[#dfe6f6]/80">Engine.ini.silverium.bak</code>{' '}
+                  before writing.
                 </p>
               </div>
             </div>
@@ -652,17 +772,24 @@ export function LiveEngineView() {
 
                       <div className="flex flex-col items-end gap-1 shrink-0">
                         <span className="inline-flex items-center gap-1 rounded bg-[#12172a] border border-[#dfe6f6]/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#8f9bbd]">
-                          {tweak.category === 'clarity' && <Sparkles className="h-2.5 w-2.5 text-[#e5c17b]" />}
-                          {tweak.category === 'performance' && <Cpu className="h-2.5 w-2.5 text-[#6ec8f5]" />}
-                          {tweak.category === 'framerate' && <Gauge className="h-2.5 w-2.5 text-emerald-400" />}
+                          {tweak.category === 'clarity' && (
+                            <Sparkles className="h-2.5 w-2.5 text-[#e5c17b]" />
+                          )}
+                          {tweak.category === 'performance' && (
+                            <Cpu className="h-2.5 w-2.5 text-[#6ec8f5]" />
+                          )}
+                          {tweak.category === 'framerate' && (
+                            <Gauge className="h-2.5 w-2.5 text-emerald-400" />
+                          )}
                           {tweak.category}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-medium ${
-                            tweak.risk === 'safe' ? 'text-emerald-400' : 'text-amber-300'
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            tweak.risk === 'safe'
+                              ? 'text-emerald-300 bg-emerald-500/10'
+                              : 'text-amber-300 bg-amber-500/10'
                           }`}
                         >
-                          <ShieldCheck className="h-2.5 w-2.5" />
                           {tweak.risk === 'safe' ? 'Safe' : 'Moderate'}
                         </span>
                       </div>
@@ -670,14 +797,19 @@ export function LiveEngineView() {
 
                     {cvarEntries.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#dfe6f6]/8 pt-2.5">
-                        {cvarEntries.map(([cvar, val]) => (
+                        {cvarEntries.slice(0, 4).map(([k, v]) => (
                           <code
-                            key={cvar}
-                            className="rounded bg-[#090b14]/90 border border-[#dfe6f6]/8 px-2 py-0.5 font-mono text-[10px] text-[#8f9bbd]"
+                            key={k}
+                            className="rounded bg-[#090b14] border border-[#dfe6f6]/8 px-1.5 py-0.5 font-mono text-[10px] text-[#dfe6f6]/75"
                           >
-                            {cvar}={val}
+                            {k}={v}
                           </code>
                         ))}
+                        {cvarEntries.length > 4 && (
+                          <span className="px-1.5 py-0.5 font-mono text-[10px] text-[#8f9bbd]">
+                            +{cvarEntries.length - 4} more
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

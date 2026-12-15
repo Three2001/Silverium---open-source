@@ -45,6 +45,7 @@ export function LibraryView() {
     viewerMod,
     setViewerMod,
     handleSetModdingMode,
+    handleDeployPakRuntime,
     refreshLibrary,
     notify,
   } = useApp();
@@ -252,7 +253,10 @@ export function LibraryView() {
         await installPaths(paths);
       }
     } catch (err) {
-      notify(`Could not open archive picker: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(
+        `Could not open archive picker: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
     }
   };
 
@@ -495,7 +499,7 @@ export function LibraryView() {
             );
           })()}
 
-          {/* Unsigned UE5 .Pak Signature-Bypass Diagnostic Callout */}
+          {/* Standalone Silverium UE5 .Pak Runtime Diagnostic Callout */}
           {!pakCalloutDismissed &&
             (config?.moddingMode || gameStatus.moddingMode || 'hybrid') === 'hybrid' &&
             gameStatus.pakLoader &&
@@ -510,7 +514,7 @@ export function LibraryView() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-display text-xs font-semibold tracking-wider text-amber-200">
-                          UE5 .PAK Mod Deployed — Pak Signature Loader Required In-Game
+                          UE5 .PAK Mod Deployed — Silverium Pak Runtime Required In-Game
                         </h3>
                         <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
                           {gameStatus.pakLoader.pakModsEnabled} .PAK Active in Content\Paks\~mods
@@ -518,29 +522,43 @@ export function LibraryView() {
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[#b8c4e0]">
                         Your UE5 <span className="font-mono text-[#dfe6f6]">.pak / .utoc / .ucas</span>{' '}
-                        mod files are deployed on disk, but Silver Palace&apos;s UE5 IoStore ignores
-                        unsigned containers unless an active Pak Signature Loader (such as{' '}
-                        <strong className="text-[#e5c17b]">Aurora Launcher</strong> or a UE5 SigBypass{' '}
-                        <span className="font-mono text-[#dfe6f6]">.asi</span> plugin alongside{' '}
+                        containers are deployed on disk, and Silver Palace&apos;s UE5 IoStore requires a
+                        Win64 ASI proxy (e.g.{' '}
                         <span className="font-mono text-[#dfe6f6]">
-                          {gameStatus.pakLoader.asiLoaderFile || 'winmm.dll'}
+                          {gameStatus.pakLoader.asiLoaderFile || 'version.dll / winmm.dll'}
                         </span>
-                        ) is present.
+                        ) + client-side Pak Signature{' '}
+                        <span className="font-mono text-[#dfe6f6]">.asi</span> plugin in{' '}
+                        <span className="font-mono text-[#dfe6f6]">Binaries\Win64</span> to mount
+                        unsigned containers.
                       </p>
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        {gameStatus.pakLoader.bundledRuntimeAvailable && (
+                          <button
+                            onClick={handleDeployPakRuntime}
+                            className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
+                          >
+                            <Zap className="h-3.5 w-3.5" />
+                            Deploy Silverium Pak Runtime
+                          </button>
+                        )}
                         <button
                           onClick={() => setActiveTab('live')}
-                          className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
+                          className={`${
+                            gameStatus.pakLoader.bundledRuntimeAvailable
+                              ? 'btn-obsidian font-medium'
+                              : 'btn-gold'
+                          } inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]`}
                         >
                           <Zap className="h-3.5 w-3.5" />
-                          Open Live &amp; Engine Diagnostics
+                          Open Live &amp; Pak Diagnostics
                         </button>
                         <button
                           onClick={handleInstallPicker}
                           className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium"
                         >
                           <Archive className="h-3.5 w-3.5 text-[#e5c17b]" />
-                          Install Archive / .ASI
+                          Install Runtime Archive / .ASI
                         </button>
                       </div>
                     </div>

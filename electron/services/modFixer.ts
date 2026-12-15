@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { ModFixItemResult, ModFixReport } from '../../src/shared/types';
+import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { loadConfig, loadLibraryDb, saveLibraryDb } from './storage';
 import { createRollbackBackup, parseModIniFiles, toggleMod } from './modManager';
 
@@ -28,7 +29,7 @@ async function fetchHashMigrations(cloudDbUrl: string): Promise<Record<string, s
   if (!cloudDbUrl) return {};
   try {
     const res = await fetch(cloudDbUrl, {
-      headers: { 'User-Agent': 'Silverium/1.1.0' },
+      headers: { 'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}` },
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return {};
@@ -103,7 +104,6 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
       continue;
     }
 
-    // Always ensure a rollback backup exists before modifying mod files
     if (!mod.hasBackup) {
       createRollbackBackup(mod.id);
       actions.push('Created pre-fix rollback backup');
@@ -123,7 +123,7 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
         if (!/_p$/i.test(stem)) {
           const newStem = `${stem}_99_P`;
           fs.renameSync(pakPath, path.join(dir, `${newStem}.pak`));
-          for (const companionExt of ['.utoc', '.ucas']) {
+          for (const companionExt of ['.utoc', '.ucas', '.sig']) {
             const compOld = path.join(dir, `${stem}${companionExt}`);
             if (fs.existsSync(compOld)) {
               fs.renameSync(compOld, path.join(dir, `${newStem}${companionExt}`));
@@ -174,7 +174,6 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
           const trimmed = line.trim();
           if (!trimmed || trimmed.startsWith(';')) continue;
 
-          // 1. Apply cloud hash migrations
           const hashMatch = line.match(/^(\s*hash\s*=\s*)([0-9a-fA-F]{6,16})(.*)$/i);
           if (hashMatch) {
             const oldHash = hashMatch[2].toLowerCase();
@@ -185,7 +184,6 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
             }
           }
 
-          // 2. Normalize filename = paths for Windows 3DMigoto/XXMI
           const fileMatch = line.match(/^(\s*filename\s*=\s*)(.+)$/i);
           if (fileMatch) {
             const cleanVal = fileMatch[2]

@@ -1,160 +1,142 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   CheckCircle2,
   Cloud,
+  Compass,
   ExternalLink,
+  Eye,
+  EyeOff,
+  FileCode2,
   FolderOpen,
   FolderSearch,
-  Globe,
   HardDrive,
   Heart,
-  Keyboard,
   Layers,
-  Link2,
   Loader2,
   MessageSquare,
-  Play,
   RefreshCw,
   Rocket,
-  Settings,
+  Save,
+  Settings2,
+  Shield,
   ShieldCheck,
   Terminal,
+  Wand2,
 } from 'lucide-react';
 import type { LaunchTarget, SilveriumConfig } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import { useApp } from '../../state/AppContext';
 
-type PathConfigKey =
+type PathFieldKey =
   | 'launcherPath'
+  | 'xxmiLauncherExePath'
   | 'gameClientExePath'
   | 'shippingExePath'
-  | 'xxmiLauncherExePath'
   | 'xxmiModsPath'
   | 'ue5PakModsPath'
   | 'win64PluginsPath'
   | 'ue5ConfigDir'
   | 'managedLibraryPath';
 
-interface PathCardMeta {
-  key: PathConfigKey;
-  kind: 'exe' | 'folder';
+interface PathCardConfig {
+  key: PathFieldKey;
   label: string;
   description: string;
-  structureHint?: string;
-  detectedFlag?: 'launcher' | 'shippingExe' | 'xxmiMods' | 'ue5Paks' | 'ue5Config';
+  isFile?: boolean;
+  detectKey?: keyof NonNullable<ReturnType<typeof useApp>['gameStatus']>['pathsDetected'];
 }
 
-const PATH_CARDS: PathCardMeta[] = [
+const PATH_CARDS: PathCardConfig[] = [
   {
     key: 'launcherPath',
-    kind: 'exe',
-    label: 'Official Silver Palace Launcher',
-    description: 'Official Launcher.exe used for game updates, file verification, and repair.',
-    detectedFlag: 'launcher',
-  },
-  {
-    key: 'gameClientExePath',
-    kind: 'exe',
-    label: 'Direct Game Client — SilverPalaceClient.exe',
-    description: 'Mod-safe UE5 bootstrapper that launches Silver Palace directly without launcher file checks.',
-  },
-  {
-    key: 'shippingExePath',
-    kind: 'exe',
-    label: 'UE5 Shipping Binary',
-    description: 'SilverPalaceClient-Win64-Shipping.exe used for direct launch fallback & live F10 targeting.',
-    detectedFlag: 'shippingExe',
+    label: 'Silver Palace Official Launcher',
+    description:
+      'Launcher.exe inside SilverPalaceLauncherGlobal\\<version>\\ — authenticates your login session.',
+    isFile: true,
+    detectKey: 'launcher',
   },
   {
     key: 'xxmiLauncherExePath',
-    kind: 'exe',
-    label: 'XXMI Launcher.exe',
-    description: 'Auto-detected XXMI Launcher executable for 3DMigoto skin mods & direct launch.',
+    label: 'XXMI Launcher Executable',
+    description: 'XXMI Launcher.exe for 3DMigoto skin injection once SPMI releases.',
+    isFile: true,
+  },
+  {
+    key: 'gameClientExePath',
+    label: 'Silver Palace Game Client Bootstrapper',
+    description: 'SilverPalaceClient.exe (root bootstrapper — requires Official Launcher token).',
+    isFile: true,
+  },
+  {
+    key: 'shippingExePath',
+    label: 'Silver Palace Shipping Executable (DX12)',
+    description:
+      'SilverPalaceClient-Win64-Shipping.exe target monitored for live F10 hot-reload.',
+    isFile: true,
+    detectKey: 'shippingExe',
   },
   {
     key: 'xxmiModsPath',
-    kind: 'folder',
-    label: 'XXMI Mods Directory',
-    description: 'Target SPMI Mods folder organized cleanly into character & category subfolders.',
-    structureHint: 'XXMI Launcher\\SPMI\\Mods\\Playable Characters\\<Character>',
-    detectedFlag: 'xxmiMods',
+    label: 'XXMI / SPMI Mods Directory',
+    description: 'Active 3DMigoto / XXMI Mods directory where character junctions are deployed.',
+    detectKey: 'xxmiMods',
   },
   {
     key: 'ue5PakModsPath',
-    kind: 'folder',
-    label: 'UE5 Content\\Paks\\~mods',
-    description: 'Unreal Engine 5 pak mod directory (UAC-elevated automatically when required).',
-    detectedFlag: 'ue5Paks',
+    label: 'UE5 ~mods (.pak / .utoc / .ucas)',
+    description: 'SilverPalace/Content/Paks/~mods folder for Unreal Engine 5 package overrides.',
+    detectKey: 'ue5Paks',
   },
   {
     key: 'win64PluginsPath',
-    kind: 'folder',
-    label: 'Win64 Plugins (ASI / DLL)',
-    description: 'Binaries\\Win64 folder for advanced ASI/DLL engine plugins (official game binaries protected).',
+    label: 'Win64 Binaries & Pak Runtime Directory',
+    description:
+      'SilverPalace/Binaries/Win64 directory for ASI proxy DLLs & Pak Signature .asi plugins.',
   },
   {
     key: 'ue5ConfigDir',
-    kind: 'folder',
-    label: 'UE5 Saved Config Directory',
-    description: 'Contains Engine.ini for Day-1 Silverium clarity & stutter optimizations.',
-    detectedFlag: 'ue5Config',
+    label: 'UE5 WindowsClient Config Directory',
+    description: 'Saved/Config/WindowsClient folder containing Engine.ini & GameUserSettings.ini.',
+    detectKey: 'ue5Config',
   },
   {
     key: 'managedLibraryPath',
-    kind: 'folder',
-    label: 'Silverium Managed Library',
-    description: 'Always-writable local vault storing extracted mods, thumbnails, and rollback backups.',
+    label: 'Silverium Managed Mod Vault',
+    description: 'Safe staging vault in AppData where extracted archives & backups live.',
   },
 ];
 
 const LAUNCH_TARGET_OPTIONS: Array<{
   id: LaunchTarget;
   title: string;
-  badge: string;
-  description: string;
+  subtitle: string;
+  badge?: string;
 }> = [
   {
     id: 'auto',
     title: 'Smart Launch (Auto)',
+    subtitle:
+      'Wakes Official Launcher (deploying Silverium Pak Runtime in Hybrid mode) and switches to XXMI once SPMI is installed.',
     badge: 'Recommended',
-    description: 'Uses Direct Client today and switches to XXMI automatically once SPMI is installed.',
-  },
-  {
-    id: 'client',
-    title: 'Direct Client (Mod-Safe)',
-    badge: 'Day-1 .pak/.asi',
-    description: 'Launches SilverPalaceClient.exe directly, bypassing launcher integrity overwrites.',
   },
   {
     id: 'launcher',
     title: 'Official Launcher',
-    badge: 'Updates',
-    description: 'Opens Official Launcher.exe with --from-shortcut for patches and game repairs.',
+    subtitle: 'Opens or restores SilverPalaceLauncherGlobal\\Launcher.exe for authenticated login.',
   },
   {
     id: 'xxmi',
-    title: 'XXMI / Mod Loader',
-    badge: '3DMigoto',
-    description: 'Launches XXMI Launcher.exe for 3DMigoto character skins and F10 hot-reload.',
+    title: 'XXMI Launcher',
+    subtitle: 'Launches XXMI Launcher.exe (--nogui --xxmi SPMI) for 3DMigoto shader & model mods.',
+  },
+  {
+    id: 'client',
+    title: 'Direct Client (Advanced)',
+    subtitle:
+      'Runs SilverPalaceClient.exe directly — closes immediately unless passed a live session token.',
+    badge: 'Token Required',
   },
 ];
-
-function formatRecordedKey(e: React.KeyboardEvent): string | null {
-  if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return null;
-  const parts: string[] = [];
-  if (e.ctrlKey) parts.push('Ctrl');
-  if (e.altKey) parts.push('Alt');
-  if (e.shiftKey && e.key !== '+') parts.push('Shift');
-
-  let keyName = e.key;
-  if (keyName === ' ') keyName = 'Space';
-  else if (keyName === 'Add') keyName = '+';
-  else if (keyName.length === 1) keyName = keyName === '+' ? '+' : keyName.toUpperCase();
-
-  parts.push(keyName);
-  return parts.join('+');
-}
 
 export function SettingsView() {
   const {
@@ -163,43 +145,67 @@ export function SettingsView() {
     gameStatus,
     handleSyncCloudDb,
     openSupportModal,
+    setTransparencyOpen,
     notify,
   } = useApp();
 
+  const [pathDrafts, setPathDrafts] = useState<Record<PathFieldKey, string>>({
+    launcherPath: '',
+    xxmiLauncherExePath: '',
+    gameClientExePath: '',
+    shippingExePath: '',
+    xxmiModsPath: '',
+    ue5PakModsPath: '',
+    win64PluginsPath: '',
+    ue5ConfigDir: '',
+    managedLibraryPath: '',
+  });
+  const [cloudUrlDraft, setCloudUrlDraft] = useState('');
+  const [launchArgsDraft, setLaunchArgsDraft] = useState('');
+  const [overlayHotkeyDraft, setOverlayHotkeyDraft] = useState('+');
   const [detecting, setDetecting] = useState(false);
   const [locatingRoot, setLocatingRoot] = useState(false);
-  const [openingXxmi, setOpeningXxmi] = useState(false);
-  const [openingOverlay, setOpeningOverlay] = useState(false);
-  const [recordingHotkey, setRecordingHotkey] = useState(false);
-
-  const [launchArgsInput, setLaunchArgsInput] = useState(config?.customLaunchArgs ?? '');
-  const [cloudUrlInput, setCloudUrlInput] = useState(
-    config?.cloudDbUrl || SILVERIUM_BRANDING.defaultCloudDbUrl
-  );
+  const [savingPaths, setSavingPaths] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
 
-  useEffect(() => {
-    if (config?.cloudDbUrl !== undefined) {
-      setCloudUrlInput(config.cloudDbUrl);
-    }
-  }, [config?.cloudDbUrl]);
+  const applyConfigToDrafts = (cfg: SilveriumConfig) => {
+    setPathDrafts({
+      launcherPath: cfg.launcherPath || '',
+      xxmiLauncherExePath: cfg.xxmiLauncherExePath || '',
+      gameClientExePath: cfg.gameClientExePath || '',
+      shippingExePath: cfg.shippingExePath || '',
+      xxmiModsPath: cfg.xxmiModsPath || '',
+      ue5PakModsPath: cfg.ue5PakModsPath || '',
+      win64PluginsPath: cfg.win64PluginsPath || '',
+      ue5ConfigDir: cfg.ue5ConfigDir || '',
+      managedLibraryPath: cfg.managedLibraryPath || '',
+    });
+    setCloudUrlDraft(cfg.cloudDbUrl || SILVERIUM_BRANDING.defaultCloudDbUrl);
+    setLaunchArgsDraft(cfg.customLaunchArgs || '');
+    setOverlayHotkeyDraft(cfg.overlayHotkey || '+');
+  };
 
   useEffect(() => {
-    if (config?.customLaunchArgs !== undefined) {
-      setLaunchArgsInput(config.customLaunchArgs);
-    }
-  }, [config?.customLaunchArgs]);
+    if (!config) return;
+    applyConfigToDrafts(config);
+  }, [config]);
 
-  const handleDetectAll = async () => {
-    setDetecting(true);
+  const handleBrowsePath = async (card: PathCardConfig) => {
     try {
-      const detected = await window.silverium.detectPaths();
-      await updateConfig(detected);
-      notify('Completed multi-drive Silver Palace path auto-detection.', 'success');
+      const selected = card.isFile
+        ? await window.silverium.selectExecutable(`Select ${card.label}`, pathDrafts[card.key])
+        : await window.silverium.selectFolder(`Select ${card.label}`);
+      if (!selected) return;
+
+      setPathDrafts((prev) => ({ ...prev, [card.key]: selected }));
+      const saved = await window.silverium.saveConfig({ [card.key]: selected });
+      if (saved) {
+        await updateConfig(saved);
+        applyConfigToDrafts(saved);
+      }
+      notify(`Updated ${card.label}.`, 'success');
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Path detection failed.', 'error');
-    } finally {
-      setDetecting(false);
+      notify(err instanceof Error ? err.message : 'Could not open file browser.', 'error');
     }
   };
 
@@ -207,89 +213,63 @@ export function SettingsView() {
     setLocatingRoot(true);
     try {
       const updated = await window.silverium.locateGameRoot();
-      if (updated) {
-        await updateConfig(updated);
-        notify('Located Silver Palace installation and cascaded all game paths.', 'success');
-      }
+      if (!updated) return;
+      await updateConfig(updated);
+      applyConfigToDrafts(updated);
+      notify(
+        'Located Silver Palace installation and populated Client, Shipping, ~mods, Win64 & Config paths!',
+        'success'
+      );
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not locate custom game folder.', 'error');
+      notify(err instanceof Error ? err.message : 'Could not locate game folder.', 'error');
     } finally {
       setLocatingRoot(false);
     }
   };
 
-  const handleBrowsePath = async (meta: PathCardMeta) => {
+  const handleSaveAllPaths = async () => {
+    setSavingPaths(true);
     try {
-      const currentVal = config?.[meta.key] || undefined;
-      const chosen =
-        meta.kind === 'exe'
-          ? await window.silverium.selectExecutable(`Select ${meta.label}`, currentVal)
-          : await window.silverium.selectFolder(`Select ${meta.label}`);
-
-      if (chosen) {
-        await updateConfig({ [meta.key]: chosen } as Partial<SilveriumConfig>);
-        notify(`Updated ${meta.label}.`, 'success');
-      }
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not open file picker.', 'error');
+      await updateConfig({ ...pathDrafts });
+      notify('Saved Silver Palace path configuration.', 'success');
+    } finally {
+      setSavingPaths(false);
     }
   };
 
-  const handleOpenPath = async (targetPath: string) => {
-    if (!targetPath) {
-      notify('No path configured yet.', 'warning');
+  const handleDetectPaths = async () => {
+    setDetecting(true);
+    try {
+      const detected = await window.silverium.detectPaths();
+      if (detected) {
+        await updateConfig(detected);
+        applyConfigToDrafts(detected);
+        notify('Auto-detected Silver Palace installation & mod directories.', 'success');
+      }
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Path auto-detection failed.', 'error');
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  const handleOpenFolder = async (targetPath: string) => {
+    if (!targetPath.trim()) {
+      notify('Path is empty.', 'warning');
       return;
     }
     try {
       await window.silverium.openPath(targetPath);
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not open path in Explorer.', 'error');
+    } catch {
+      notify('Could not open path in Windows Explorer.', 'error');
     }
   };
 
-  const handleSaveLaunchArgs = async () => {
-    await updateConfig({ customLaunchArgs: launchArgsInput.trim() });
-    notify('Saved custom launch arguments.', 'success');
-  };
-
-  const handleOpenXxmiDirectly = async () => {
-    setOpeningXxmi(true);
-    try {
-      const res = await window.silverium.launchGame('xxmi');
-      if (res.ok) {
-        notify(res.note || `Opened ${res.launchedExe || 'XXMI Launcher.exe'}.`, 'success');
-      } else {
-        notify(res.error || 'Could not launch XXMI Launcher.exe.', 'warning');
-      }
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Failed to open XXMI Launcher.', 'error');
-    } finally {
-      setOpeningXxmi(false);
-    }
-  };
-
-  const handleTestOverlay = async () => {
-    setOpeningOverlay(true);
-    try {
-      await window.silverium.toggleOverlayWindow(true);
-      notify('Opened In-Game Transparent Overlay HUD.', 'success');
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not open overlay HUD.', 'error');
-    } finally {
-      setOpeningOverlay(false);
-    }
-  };
-
-  const handleSaveCloudUrl = async () => {
-    await updateConfig({ cloudDbUrl: cloudUrlInput.trim() });
-    notify('Saved Cloud DB Sync URL.', 'success');
-  };
-
-  const handleSyncNow = async () => {
+  const onSyncCloudClick = async () => {
     setSyncingCloud(true);
     try {
-      if (cloudUrlInput.trim() !== (config?.cloudDbUrl ?? '')) {
-        await updateConfig({ cloudDbUrl: cloudUrlInput.trim() });
+      if (cloudUrlDraft.trim() && cloudUrlDraft.trim() !== config?.cloudDbUrl) {
+        await updateConfig({ cloudDbUrl: cloudUrlDraft.trim() });
       }
       await handleSyncCloudDb();
     } finally {
@@ -298,244 +278,249 @@ export function SettingsView() {
   };
 
   const deployMethod = config?.deployMethod ?? 'junction';
-  const preferredLaunchTarget = config?.preferredLaunchTarget ?? 'auto';
-  const overlayEnabled = config?.overlayEnabled ?? true;
-  const overlayHotkey = config?.overlayHotkey || '+';
-  const overlayOpacityPct = Math.round((config?.overlayOpacity ?? 0.9) * 100);
+  const nsfwMode = config?.nsfwMode ?? 'blur';
+  const preferredLaunchTarget: LaunchTarget = config?.preferredLaunchTarget ?? 'auto';
   const discordRpcEnabled = config?.discordRpcEnabled ?? true;
+  const overlayEnabled = config?.overlayEnabled ?? true;
+  const overlayOpacity = config?.overlayOpacity ?? 0.9;
+  const spmiReady = Boolean(gameStatus.spmiReady);
 
   return (
     <div className="h-full overflow-y-auto bg-[#090b14] px-6 py-6">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-6 pb-8">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#dfe6f6]/10 pb-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e5c17b]/12 border border-[#e5c17b]/30 text-[#e5c17b]">
-              <Settings className="h-5 w-5" />
+              <Settings2 className="h-5 w-5" />
             </div>
             <div>
               <h1 className="font-serif text-xl font-semibold tracking-wide text-[#dfe6f6]">
-                Silverium Configuration & Paths
+                Settings &amp; Silver Palace Architecture
               </h1>
               <p className="text-xs text-[#8f9bbd]">
-                Manage Silver Palace executables, custom drive paths, launch mode, In-Game HUD, and Discord RPC.
+                Configure Silver Palace installation paths, Smart Launch, In-Game Overlay, Discord
+                RPC, and Cloud DB.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               disabled={locatingRoot}
               onClick={handleLocateGameRoot}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#12172a] border border-[#e5c17b]/35 px-3.5 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 disabled:opacity-55 transition-all"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_14px_rgba(229,193,123,0.22)] hover:brightness-110 disabled:opacity-60 transition-all"
+              title="Pick your Silver Palace install folder (e.g. D:\Silver Palace) to populate all game paths in 1 click"
             >
               {locatingRoot ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <HardDrive className="h-3.5 w-3.5" />
+                <Compass className="h-3.5 w-3.5" />
               )}
-              Locate Game Folder (D:\ / Custom Drive)
+              Locate Game Folder (1-Click)
             </button>
 
             <button
               type="button"
               disabled={detecting}
-              onClick={handleDetectAll}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_18px_rgba(229,193,123,0.24)] hover:brightness-110 disabled:opacity-55 transition-all"
+              onClick={handleDetectPaths}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#e5c17b]/15 border border-[#e5c17b]/40 px-3.5 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/25 disabled:opacity-60 transition-colors"
             >
               {detecting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <FolderSearch className="h-3.5 w-3.5" />
+                <Wand2 className="h-3.5 w-3.5" />
               )}
               Re-Detect All Paths
+            </button>
+
+            <button
+              type="button"
+              disabled={savingPaths}
+              onClick={handleSaveAllPaths}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#12172a] border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] disabled:opacity-60 transition-all"
+            >
+              {savingPaths ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              Save Paths
             </button>
           </div>
         </div>
 
         {/* Section 1: Game & Mod Loader Paths */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-sm font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
-              Game Executables & Mod Directories
-            </h2>
+        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <HardDrive className="h-4 w-4 text-[#e5c17b]" />
+              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                Game &amp; Mod Loader Paths
+              </h2>
+            </div>
             <span className="text-[11px] text-[#8f9bbd]">
-              Supports C:–Z: custom drives • UAC triggers only for protected Program Files
+              Tip: Installed on D:\ or E:\? Click{' '}
+              <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3">
+          <div className="space-y-3">
             {PATH_CARDS.map((card) => {
-              const value = config?.[card.key] ?? '';
-              const isDetected = card.detectedFlag
-                ? Boolean(gameStatus.pathsDetected?.[card.detectedFlag]) || Boolean(value)
-                : Boolean(value);
+              const value = pathDrafts[card.key] || '';
+              const detected = card.detectKey ? gameStatus.pathsDetected?.[card.detectKey] : Boolean(value);
 
               return (
                 <div
                   key={card.key}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 px-4 py-3.5 hover:border-[#dfe6f6]/20 transition-colors"
+                  className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5 space-y-2"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="text-sm font-semibold text-[#dfe6f6]">{card.label}</span>
-                      <span className="rounded bg-[#090b14]/80 border border-[#dfe6f6]/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#8f9bbd]">
-                        {card.kind === 'exe' ? '.exe' : 'folder'}
-                      </span>
-                      {isDetected ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Auto-Detected
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/35 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                          <AlertTriangle className="h-3 w-3" />
-                          Not Found
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-[#8f9bbd]">{card.description}</p>
-                    {card.structureHint && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-[#e5c17b]/90">
-                        <span className="text-[#8f9bbd]">Clean layout:</span>
-                        <code className="rounded bg-[#e5c17b]/10 border border-[#e5c17b]/25 px-1.5 py-0.5 font-mono text-[10px] text-[#e5c17b]">
-                          {card.structureHint}
-                        </code>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-[#dfe6f6]">{card.label}</span>
+                        {detected && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 border border-emerald-400/25 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                            <CheckCircle2 className="h-2.5 w-2.5" />
+                            Verified
+                          </span>
+                        )}
                       </div>
-                    )}
-                    <div className="truncate rounded-md bg-[#090b14]/80 border border-[#dfe6f6]/8 px-2.5 py-1 font-mono text-[11px] text-[#dfe6f6]/85">
-                      {value || 'Not configured — click Browse or Locate Game Folder'}
+                      <p className="text-[11px] text-[#8f9bbd]">{card.description}</p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleBrowsePath(card)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
+                      >
+                        {card.isFile ? (
+                          <>
+                            <FileCode2 className="h-3.5 w-3.5 text-[#e5c17b]" />
+                            Browse .exe
+                          </>
+                        ) : (
+                          <>
+                            <FolderSearch className="h-3.5 w-3.5" />
+                            Browse Folder
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenFolder(value)}
+                        title="Open in Windows Explorer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#8f9bbd] hover:text-[#dfe6f6] transition-colors"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                        Open
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleBrowsePath(card)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a223d] border border-[#dfe6f6]/15 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
-                    >
-                      <FolderSearch className="h-3.5 w-3.5" />
-                      {card.kind === 'exe' ? 'Browse .exe' : 'Browse'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!value}
-                      onClick={() => handleOpenPath(value)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#8f9bbd] hover:border-[#dfe6f6]/25 hover:text-[#dfe6f6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                      Open
-                    </button>
-                  </div>
+                  <input
+                    type="text"
+                    value={value}
+                    onChange={(e) =>
+                      setPathDrafts((prev) => ({ ...prev, [card.key]: e.target.value }))
+                    }
+                    placeholder="Path not set..."
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  />
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* Section 2: Game Launch Mode & Arguments */}
-        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Section 2: Launch Mode & Custom Arguments */}
+        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Rocket className="h-4 w-4 text-[#e5c17b]" />
-              <div>
-                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  Game Launch Mode & Arguments
-                </h2>
-                <p className="text-xs text-[#8f9bbd]">
-                  Choose how the top-bar Launch Game button starts Silver Palace.
-                </p>
-              </div>
+              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                Game Launch Mode &amp; Custom Arguments
+              </h2>
             </div>
-
-            <button
-              type="button"
-              disabled={openingXxmi}
-              onClick={handleOpenXxmiDirectly}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a223d] border border-[#e5c17b]/35 px-3.5 py-1.5 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 disabled:opacity-50 transition-colors"
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
+                spmiReady
+                  ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+              }`}
             >
-              {openingXxmi ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
-              )}
-              Open XXMI Launcher Directly
-            </button>
+              {spmiReady ? 'XXMI SPMI Installed' : 'SPMI Pending — Smart Launch wakes Official Launcher'}
+            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {LAUNCH_TARGET_OPTIONS.map((opt) => {
-              const selected = preferredLaunchTarget === opt.id;
+              const active = preferredLaunchTarget === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => updateConfig({ preferredLaunchTarget: opt.id })}
-                  className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-all ${
-                    selected
+                  className={`flex flex-col items-start rounded-xl border p-4 text-left transition-all ${
+                    active
                       ? 'bg-[#e5c17b]/12 border-[#e5c17b]/55'
                       : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-[#dfe6f6]">{opt.title}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        selected
-                          ? 'bg-[#e5c17b]/20 text-[#e5c17b]'
-                          : 'bg-[#dfe6f6]/10 text-[#8f9bbd]'
-                      }`}
-                    >
-                      {opt.badge}
-                    </span>
+                    {opt.badge && (
+                      <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2 py-0.5 text-[10px] font-medium text-[#e5c17b]">
+                        {opt.badge}
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-1 text-xs text-[#8f9bbd] leading-relaxed">{opt.description}</p>
+                  <p className="mt-1.5 text-xs text-[#8f9bbd] leading-relaxed">{opt.subtitle}</p>
                 </button>
               );
             })}
           </div>
 
-          {/* Custom Launch Arguments */}
-          <div className="flex flex-wrap items-center gap-2.5 border-t border-[#dfe6f6]/10 pt-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#8f9bbd]">
-              <Terminal className="h-3.5 w-3.5 text-[#e5c17b]" />
-              Custom Launch Arguments:
+          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#dfe6f6]">
+                <Terminal className="h-3.5 w-3.5 text-[#e5c17b]" />
+                Custom UE5 Launch Arguments (Optional)
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  updateConfig({ customLaunchArgs: launchArgsDraft.trim() });
+                  notify('Saved custom launch arguments.', 'success');
+                }}
+                className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:border-[#e5c17b]/45 transition-colors"
+              >
+                Save Args
+              </button>
             </div>
             <input
               type="text"
-              value={launchArgsInput}
-              onChange={(e) => setLaunchArgsInput(e.target.value)}
-              placeholder="e.g. -dx11 -windowed --nogui"
-              className="flex-1 min-w-[220px] rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/60 focus:outline-none"
+              value={launchArgsDraft}
+              onChange={(e) => setLaunchArgsDraft(e.target.value)}
+              placeholder="e.g. -fileopenlog -dx12"
+              className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={handleSaveLaunchArgs}
-              className="rounded-lg bg-[#1a223d] border border-[#dfe6f6]/15 px-3.5 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
-            >
-              Save
-            </button>
           </div>
         </section>
 
-        {/* Section 3: In-Game Transparent Overlay (+ HUD) & Discord RPC */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {/* In-Game Transparent Overlay Card */}
-          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <Layers className="mt-0.5 h-4 w-4 text-[#e5c17b]" />
-                <div>
-                  <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                    In-Game Transparent Overlay ({overlayHotkey} HUD)
-                  </h2>
-                  <p className="text-xs text-[#8f9bbd]">
-                    Toggle mods and visual variants directly over Silver Palace without Alt-Tab.
-                  </p>
-                </div>
+        {/* Section 3: In-Game Overlay HUD & Discord Rich Presence */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Overlay HUD Card */}
+          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Layers className="h-4 w-4 text-[#e5c17b]" />
+                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                  In-Game Overlay HUD
+                </h2>
               </div>
-
               <button
                 type="button"
                 role="switch"
@@ -553,362 +538,322 @@ export function SettingsView() {
               </button>
             </div>
 
-            {/* Interactive Keybind Recorder */}
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 px-3.5 py-2.5">
-              <div className="flex items-center gap-2 text-xs text-[#8f9bbd]">
-                <Keyboard className="h-3.5 w-3.5 text-[#e5c17b]" />
-                <span>Overlay Toggle Hotkey</span>
+            <p className="text-xs text-[#8f9bbd]">
+              Toggle mods, switch `.ini` variants, and pulse F10 directly over Silver Palace
+              (Borderless Windowed) without Alt-Tabbing.
+            </p>
+
+            <div className="space-y-3 rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#dfe6f6]">Global Hotkey</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={overlayHotkeyDraft}
+                    onChange={(e) => setOverlayHotkeyDraft(e.target.value)}
+                    placeholder="+"
+                    className="w-36 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-center font-mono text-xs font-semibold text-[#e5c17b] focus:border-[#e5c17b]/60 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = overlayHotkeyDraft.trim() || '+';
+                      setOverlayHotkeyDraft(clean);
+                      updateConfig({ overlayHotkey: clean });
+                      notify(`Overlay hotkey set to ${clean}.`, 'success');
+                    }}
+                    className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b]"
+                  >
+                    Bind
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#8f9bbd]">HUD Opacity</span>
+                  <span className="font-mono text-[#dfe6f6]">
+                    {Math.round(overlayOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={45}
+                  max={100}
+                  value={Math.round(overlayOpacity * 100)}
+                  onChange={(e) =>
+                    updateConfig({ overlayOpacity: Number(e.target.value) / 100 })
+                  }
+                  className="w-full accent-[#e5c17b]"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Discord Rich Presence Card */}
+          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <MessageSquare className="h-4 w-4 text-[#a884f3]" />
+                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                  Discord Rich Presence
+                </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setRecordingHotkey((v) => !v)}
-                onBlur={() => setRecordingHotkey(false)}
-                onKeyDown={(e) => {
-                  if (!recordingHotkey) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (e.key === 'Escape') {
-                    setRecordingHotkey(false);
-                    return;
-                  }
-                  const combo = formatRecordedKey(e);
-                  if (combo) {
-                    updateConfig({ overlayHotkey: combo });
-                    setRecordingHotkey(false);
-                    notify(`Overlay hotkey updated to [${combo}].`, 'success');
-                  }
-                }}
-                className={`min-w-[112px] rounded-lg border px-3 py-1 font-mono text-xs font-semibold transition-all ${
-                  recordingHotkey
-                    ? 'bg-[#e5c17b]/25 border-[#e5c17b] text-[#e5c17b] animate-pulse'
-                    : 'bg-[#12172a] border-[#dfe6f6]/15 text-[#dfe6f6] hover:border-[#e5c17b]/45'
+                role="switch"
+                aria-checked={discordRpcEnabled}
+                onClick={() => updateConfig({ discordRpcEnabled: !discordRpcEnabled })}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  discordRpcEnabled ? 'bg-[#e5c17b]' : 'bg-[#1f2947]'
                 }`}
               >
-                {recordingHotkey ? 'Press any key…' : `[ ${overlayHotkey} ]`}
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-[#090b14] transition-transform ${
+                    discordRpcEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
               </button>
             </div>
 
-            {/* Opacity Slider */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#8f9bbd]">HUD Glass Opacity</span>
-                <span className="font-mono text-[#e5c17b]">{overlayOpacityPct}%</span>
-              </div>
-              <input
-                type="range"
-                min={45}
-                max={98}
-                step={1}
-                value={overlayOpacityPct}
-                onChange={(e) =>
-                  updateConfig({ overlayOpacity: Number(e.target.value) / 100 })
-                }
-                className="w-full accent-[#e5c17b]"
-              />
-            </div>
+            <p className="text-xs text-[#8f9bbd]">
+              Displays your active Silver Palace session and enabled mod count on Discord via local
+              IPC pipe (zero external telemetry, zero network tokens).
+            </p>
 
-            <button
-              type="button"
-              disabled={openingOverlay}
-              onClick={handleTestOverlay}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 disabled:opacity-50 transition-colors"
-            >
-              {openingOverlay ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Layers className="h-3.5 w-3.5" />
-              )}
-              Open / Test In-Game Overlay
-            </button>
-          </section>
-
-          {/* Discord Rich Presence (RPC) Card */}
-          <section className="flex flex-col justify-between rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-5 space-y-4">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <MessageSquare className="mt-0.5 h-4 w-4 text-[#a884f3]" />
-                  <div>
-                    <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                      Discord Rich Presence (RPC)
-                    </h2>
-                    <p className="text-xs text-[#8f9bbd]">
-                      Displays Silverium v{SILVERIUM_BRANDING.version} • by 3, active mod count, and Silver Palace session status on your Discord profile.
-                    </p>
-                  </div>
+            <div className="flex items-center justify-between rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5 text-xs">
+              <div>
+                <div className="font-semibold text-[#dfe6f6]">Local Discord IPC Status</div>
+                <div className="mt-0.5 font-mono text-[11px] text-[#8f9bbd]">
+                  App ID: {SILVERIUM_BRANDING.discordClientId}
                 </div>
-
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={discordRpcEnabled}
-                  onClick={() => updateConfig({ discordRpcEnabled: !discordRpcEnabled })}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    discordRpcEnabled ? 'bg-[#a884f3]' : 'bg-[#1f2947]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-[#090b14] transition-transform ${
-                      discordRpcEnabled ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
               </div>
-
-              <div className="flex items-center justify-between rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 px-3.5 py-2.5 text-xs">
-                <span className="text-[#8f9bbd]">Local Discord IPC Pipe</span>
-                {gameStatus.rpcConnected ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    Connected
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#12172a] border border-[#dfe6f6]/12 px-2.5 py-0.5 text-[11px] text-[#8f9bbd]">
-                    {discordRpcEnabled ? 'Waiting for Discord Desktop' : 'Disabled'}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-[#090b14]/60 border border-[#dfe6f6]/8 p-3 text-[11px] text-[#8f9bbd] leading-relaxed">
-              Communicates strictly over local Windows named pipes (<code className="font-mono text-[#dfe6f6]/80">\\?\pipe\discord-ipc-*</code>). Zero Discord tokens or account credentials are ever read.
+              <span
+                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+                  gameStatus.rpcConnected
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    : discordRpcEnabled
+                      ? 'bg-[#12172a] border-[#dfe6f6]/15 text-[#8f9bbd]'
+                      : 'bg-rose-500/10 border-rose-400/25 text-rose-300'
+                }`}
+              >
+                {gameStatus.rpcConnected
+                  ? 'Connected to Discord'
+                  : discordRpcEnabled
+                    ? 'Standby (Open Discord)'
+                    : 'Disabled'}
+              </span>
             </div>
           </section>
         </div>
 
-        {/* Section 4: Deployment Method */}
-        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-5 space-y-4">
-          <div className="flex items-center gap-2.5">
-            <HardDrive className="h-4 w-4 text-[#e5c17b]" />
-            <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-              Mod Deployment Method
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => updateConfig({ deployMethod: 'junction' })}
-              className={`flex flex-col items-start rounded-xl border p-4 text-left transition-all ${
-                deployMethod === 'junction'
-                  ? 'bg-[#e5c17b]/12 border-[#e5c17b]/55'
-                  : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
-              }`}
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#dfe6f6]">
-                  <Link2 className="h-4 w-4 text-[#e5c17b]" />
-                  Windows Directory Junctions
-                </span>
-                <span className="rounded-full bg-emerald-500/15 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                  Zero Disk Space
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-[#8f9bbd] leading-relaxed">
-                Links mods from your Managed Library into XXMI Mods/ instantly with zero file duplication and no Admin prompt needed.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => updateConfig({ deployMethod: 'disabled-prefix' })}
-              className={`flex flex-col items-start rounded-xl border p-4 text-left transition-all ${
-                deployMethod === 'disabled-prefix'
-                  ? 'bg-[#e5c17b]/12 border-[#e5c17b]/55'
-                  : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
-              }`}
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-[#dfe6f6]">
-                  DISABLED_ Folder Renaming
-                </span>
-                <span className="rounded-full bg-[#dfe6f6]/10 px-2 py-0.5 text-[10px] font-medium text-[#8f9bbd]">
-                  Classic XXMI
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-[#8f9bbd] leading-relaxed">
-                Toggles mods in-place by prefixing inactive mod folders with{' '}
-                <code className="font-mono text-[#dfe6f6]/80">DISABLED_</code> for legacy loader compatibility.
-              </p>
-            </button>
-          </div>
-        </section>
-
-        {/* Section 5: Cloud DB Sync URL */}
-        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-5 space-y-3.5">
-          <div className="flex items-center gap-2.5">
-            <Cloud className="h-4 w-4 text-[#e5c17b]" />
-            <div>
+        {/* Section 4: Deployment Method & NSFW Controls */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Deployment Method */}
+          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Shield className="h-4 w-4 text-[#e5c17b]" />
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Cloud Roster & Hash Database Sync
+                Mod Deployment Method
               </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Pulls new Silver Palace characters, hash migrations, and Honor Roll updates without reinstalling Silverium.
-              </p>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <input
-              type="url"
-              value={cloudUrlInput}
-              onChange={(e) => setCloudUrlInput(e.target.value)}
-              placeholder={SILVERIUM_BRANDING.defaultCloudDbUrl}
-              className="flex-1 min-w-[260px] rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 px-3 py-2 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/60 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleSaveCloudUrl}
-              className="rounded-lg bg-[#1a223d] border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
-            >
-              Save URL
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => updateConfig({ deployMethod: 'junction' })}
+                className={`w-full rounded-xl border p-4 text-left transition-all ${
+                  deployMethod === 'junction'
+                    ? 'bg-[#e5c17b]/12 border-[#e5c17b]/50'
+                    : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-[#dfe6f6]">
+                    Windows Directory Junctions
+                  </span>
+                  <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                    Recommended • 0 Disk Duplication
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#8f9bbd]">
+                  Instant, non-destructive NTFS directory junctions without requiring Administrator
+                  elevation. Keeps your game folder spotless.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateConfig({ deployMethod: 'disabled-prefix' })}
+                className={`w-full rounded-xl border p-4 text-left transition-all ${
+                  deployMethod === 'disabled-prefix'
+                    ? 'bg-[#e5c17b]/12 border-[#e5c17b]/50'
+                    : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-[#dfe6f6]">
+                    Classic DISABLED_ Folder Prefix
+                  </span>
+                  <span className="rounded-full bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-0.5 text-[10px] text-[#8f9bbd]">
+                    3DMigoto Standard
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#8f9bbd]">
+                  Toggles mods in-place by renaming folders with the{' '}
+                  <code className="font-mono text-[#dfe6f6]/80">DISABLED_</code> prefix understood
+                  by XXMI.
+                </p>
+              </button>
+            </div>
+          </section>
+
+          {/* NSFW Content Filter */}
+          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+            <div className="flex items-center gap-2.5">
+              <EyeOff className="h-4 w-4 text-[#e5c17b]" />
+              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                NSFW &amp; Mature Preview Filter
+              </h2>
+            </div>
+
+            <div className="space-y-2.5">
+              {(
+                [
+                  {
+                    id: 'blur',
+                    title: 'Blur NSFW Thumbnails (Click to Reveal)',
+                    desc: 'Applies frosted-glass blur on mature GameBanana & Library cards until clicked.',
+                    icon: EyeOff,
+                  },
+                  {
+                    id: 'hide',
+                    title: 'Hide NSFW Mods Completely',
+                    desc: 'Filters mature-flagged submissions out of the Discover feed.',
+                    icon: Shield,
+                  },
+                  {
+                    id: 'show',
+                    title: 'Show All Previews Unfiltered',
+                    desc: 'Displays all mod thumbnails without blurring.',
+                    icon: Eye,
+                  },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = nsfwMode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => updateConfig({ nsfwMode: item.id })}
+                    className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                      active
+                        ? 'bg-[#e5c17b]/12 border-[#e5c17b]/50'
+                        : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
+                    }`}
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#e5c17b]" />
+                    <div>
+                      <div className="text-xs font-semibold text-[#dfe6f6]">{item.title}</div>
+                      <p className="mt-0.5 text-[11px] text-[#8f9bbd]">{item.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        {/* Section 5: Cloud Roster & Shader Hash Database */}
+        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Cloud className="h-4 w-4 text-[#e5c17b]" />
+              <div>
+                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                  Cloud Roster &amp; Shader Hash Database
+                </h2>
+                <p className="text-xs text-[#8f9bbd]">
+                  Pull new Silver Palace characters, hash migration maps, and patch definitions
+                  without reinstalling Silverium.
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
               disabled={syncingCloud}
-              onClick={handleSyncNow}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 disabled:opacity-50 transition-colors"
+              onClick={onSyncCloudClick}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 disabled:opacity-50 transition-colors"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
-              Sync Now
+              Sync Cloud DB Now
             </button>
           </div>
+
+          <input
+            type="url"
+            value={cloudUrlDraft}
+            onChange={(e) => setCloudUrlDraft(e.target.value)}
+            placeholder={SILVERIUM_BRANDING.defaultCloudDbUrl}
+            className="w-full rounded-xl bg-[#090b14] border border-[#dfe6f6]/12 px-3.5 py-2 font-mono text-xs text-[#dfe6f6] focus:border-[#e5c17b]/55 focus:outline-none"
+          />
         </section>
 
-        {/* Section 6: About Silverium — Created by 3 Signature Card */}
-        <section className="rounded-2xl bg-gradient-to-br from-[#151a30]/95 via-[#11162a]/95 to-[#1b1728]/90 border border-[#e5c17b]/35 p-5 shadow-[0_14px_40px_rgba(4,6,14,0.45)]">
+        {/* Section 6: About, Transparency & Creator Attribution */}
+        <section className="rounded-2xl bg-gradient-to-br from-[#12172a]/90 via-[#0f1324]/95 to-[#171326]/90 border border-[#e5c17b]/25 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.5)]">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-[#e5c17b]/45 bg-[#090b14] shadow-[0_6px_22px_rgba(229,193,123,0.18)]">
-                <img
-                  src="./icon.png"
-                  alt="Silverium Icon"
-                  className="h-full w-full object-cover"
-                />
-              </div>
+            <div className="flex items-center gap-3.5">
+              <img
+                src={SILVERIUM_BRANDING.appIconUrl}
+                alt="Silverium"
+                className="h-12 w-12 rounded-2xl border border-[#e5c17b]/45 object-cover shadow-[0_0_20px_rgba(229,193,123,0.2)]"
+              />
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-serif text-lg font-semibold tracking-wide text-[#dfe6f6]">
-                    About {SILVERIUM_BRANDING.appName} — Created by 3
+                <div className="flex items-center gap-2">
+                  <h2 className="font-serif text-lg font-bold text-[#dfe6f6]">
+                    {SILVERIUM_BRANDING.appName}
                   </h2>
-                  <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#e5c17b]">
+                  <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#e5c17b]">
                     v{SILVERIUM_BRANDING.version}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-[#8f9bbd] max-w-xl leading-relaxed">
-                  Handcrafted by <span className="font-semibold text-[#e5c17b]">3</span> for the Silver Palace modding community — featuring 3D mesh & .DDS inspection, clean{' '}
-                  <code className="font-mono text-[#dfe6f6]/85">XXMI Launcher\SPMI\Mods\Playable Characters\&lt;Character&gt;</code>{' '}
-                  organization, transparent in-game HUD, and live F10 hot-reload.
+                <p className="text-xs text-[#8f9bbd]">
+                  Crafted {SILVERIUM_BRANDING.creatorLabel} • Dedicated Mod Manager for{' '}
+                  {SILVERIUM_BRANDING.gameTitle}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={openSupportModal}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_18px_rgba(229,193,123,0.24)] hover:brightness-110 transition-all"
-            >
-              <Heart className="h-3.5 w-3.5" />
-              Support 3
-            </button>
-          </div>
-        </section>
-
-        {/* Section 7: Updates, Vault & Official Community */}
-        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5c17b]/12 border border-[#e5c17b]/30 text-[#e5c17b]">
-                <Globe className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  Updates, Vault & Official Community
-                </h2>
-                <p className="mt-0.5 text-xs text-[#8f9bbd]">
-                  {SILVERIUM_BRANDING.appName} v{SILVERIUM_BRANDING.version} • Public Release
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => window.__silveriumSetView?.('transparency')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a223d] border border-[#e5c17b]/35 px-3.5 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors"
+                onClick={() => setTransparencyOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#12172a] border border-[#e5c17b]/35 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                View v1.1.0 Changelog & Code Transparency
+                View v{SILVERIUM_BRANDING.version} Changelog &amp; Code Transparency
               </button>
+
               <button
                 type="button"
-                disabled={syncingCloud}
-                onClick={handleSyncNow}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-3.5 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 disabled:opacity-50 transition-colors"
+                onClick={openSupportModal}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_16px_rgba(229,193,123,0.25)] hover:brightness-110 transition-all"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
-                Check for Updates & Sync Cloud
+                <Heart className="h-3.5 w-3.5 fill-current" />
+                Support 3 &amp; Community Links
               </button>
+
               <button
                 type="button"
-                disabled={!config?.managedLibraryPath}
-                onClick={() => handleOpenPath(config?.managedLibraryPath ?? '')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a223d] border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                onClick={() => window.silverium.openExternal(SILVERIUM_BRANDING.githubRepoUrl)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
               >
-                <FolderOpen className="h-3.5 w-3.5" />
-                Open Silverium AppData Vault
+                GitHub
+                <ExternalLink className="h-3 w-3" />
               </button>
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 text-xs">
-            {SILVERIUM_BRANDING.supportLinks.map((link) => (
-              <button
-                key={link.id}
-                type="button"
-                onClick={() => window.silverium.openExternal(link.url)}
-                className="group flex items-center justify-between gap-2 rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 px-3.5 py-3 text-left hover:border-[#e5c17b]/40 hover:bg-[#0f1324] transition-all"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: link.accent }}
-                    />
-                    <span className="truncate font-semibold text-[#dfe6f6] group-hover:text-[#e5c17b] transition-colors">
-                      {link.label}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-[#8f9bbd]">
-                    {link.url.replace(/^https?:\/\/(www\.)?/, '')}
-                  </p>
-                </div>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#8f9bbd] group-hover:text-[#e5c17b] transition-colors" />
-              </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={() =>
-                window.silverium.openExternal(
-                  `https://gamebanana.com/games/${SILVERIUM_BRANDING.gameBananaGameId}`
-                )
-              }
-              className="group flex items-center justify-between gap-2 rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 px-3.5 py-3 text-left hover:border-[#e5c17b]/40 hover:bg-[#0f1324] transition-all"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#e5c17b]" />
-                  <span className="truncate font-semibold text-[#dfe6f6] group-hover:text-[#e5c17b] transition-colors">
-                    GameBanana Hub
-                  </span>
-                </div>
-                <p className="mt-0.5 truncate text-[11px] text-[#8f9bbd]">
-                  gamebanana.com/games/{SILVERIUM_BRANDING.gameBananaGameId}
-                </p>
-              </div>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#8f9bbd] group-hover:text-[#e5c17b] transition-colors" />
-            </button>
           </div>
         </section>
       </div>

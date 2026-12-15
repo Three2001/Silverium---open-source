@@ -12,11 +12,13 @@ import type {
   DownloadProgressEvent,
   GameLiveStatus,
   ModClash,
+  ModdingMode,
   ModItem,
   ModPreset,
   NavTab,
   SilveriumConfig,
 } from '../../shared/types';
+import { SILVERIUM_BRANDING } from '../../shared/branding';
 import { SILVER_PALACE_ROSTER } from '../../shared/roster';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
@@ -40,6 +42,8 @@ export interface AppContextValue {
   downloads: Record<number, DownloadProgressEvent>;
   refreshLibrary: () => Promise<void>;
   handleToggleMod: (modId: string, enabled?: boolean) => Promise<void>;
+  handleSetModdingMode: (mode: ModdingMode) => Promise<void>;
+  handleDeployPakRuntime: () => Promise<void>;
   handleTriggerReload: (mode?: 'postmessage' | 'sendinput') => Promise<void>;
   handleSyncCloudDb: () => Promise<void>;
   openSupportModal: () => void;
@@ -101,16 +105,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const notify = useCallback(
-    (message: string, tone: ToastTone = 'info') => {
-      const id = `toast-${Date.now()}-${++toastCounter.current}`;
-      setToasts((prev) => [...prev.slice(-4), { id, message, tone }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
-    },
-    []
-  );
+  const notify = useCallback((message: string, tone: ToastTone = 'info') => {
+    const id = `toast-${Date.now()}-${++toastCounter.current}`;
+    setToasts((prev) => [...prev.slice(-4), { id, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
 
   const applySnapshot = useCallback(
     (snap: { mods: ModItem[]; presets: ModPreset[]; clashes: ModClash[] } | null | undefined) => {
@@ -175,6 +176,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [mods, applySnapshot, notify]
   );
 
+  const handleSetModdingMode = useCallback(
+    async (mode: ModdingMode) => {
+      try {
+        if (!window.silverium?.setModdingMode) return;
+        const res = await window.silverium.setModdingMode(mode);
+        if (res.config) setConfig(res.config);
+        if (res.snapshot) applySnapshot(res.snapshot);
+
+        const label =
+          mode === 'safe' ? 'Safe Mode' : mode === 'xxmi-only' ? 'XXMI-Only Mode' : 'Hybrid Mode';
+        if (res.warnings && res.warnings.length > 0) {
+          notify(`${label} active (${res.warnings[0]})`, 'warning');
+        } else if (mode === 'safe') {
+          notify(
+            `Switched to Safe Mode — ${res.withheld} mod(s) held cleanly off disk.`,
+            'success'
+          );
+        } else {
+          notify(
+            `Switched to ${label} (${res.deployed} deployed${
+              res.withheld > 0 ? `, ${res.withheld} paused` : ''
+            }).`,
+            'success'
+          );
+        }
+      } catch (err) {
+        notify(
+          `Mode switch failed: ${err instanceof Error ? err.message : String(err)}`,
+          'error'
+        );
+      }
+    },
+    [applySnapshot, notify]
+  );
+
+  const handleDeployPakRuntime = useCallback(async () => {
+    try {
+      if (!window.silverium?.deployBundledPakRuntime) return;
+      const res = await window.silverium.deployBundledPakRuntime();
+      const freshStatus = await window.silverium.getGameStatus();
+      if (freshStatus) setGameStatus(freshStatus);
+      if (res.ok) {
+        notify(
+          `Deployed Silverium Pak Runtime (${res.deployedFiles.length} file${
+            res.deployedFiles.length === 1 ? '' : 's'
+          }) to Binaries\\Win64.`,
+          'success'
+        );
+      } else {
+        notify(res.error || 'Could not deploy Pak Runtime.', 'warning');
+      }
+    } catch (err) {
+      notify(
+        `Runtime deploy failed: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }, [notify]);
+
   const handleTriggerReload = useCallback(
     async (mode?: 'postmessage' | 'sendinput') => {
       try {
@@ -237,7 +297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sizeBytes: 18_432_000,
       tags: ['showcase', '3d-stage', 'victorian'],
       author: '3',
-      version: '1.1.0',
+      version: SILVERIUM_BRANDING.version,
       shaderHashes: ['a8f4c210', '9e3b7d42'],
       iniKeybinds: [],
       hasBackup: false,
@@ -382,6 +442,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       downloads,
       refreshLibrary,
       handleToggleMod,
+      handleSetModdingMode,
+      handleDeployPakRuntime,
       handleTriggerReload,
       handleSyncCloudDb,
       openSupportModal,
@@ -414,6 +476,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       downloads,
       refreshLibrary,
       handleToggleMod,
+      handleSetModdingMode,
+      handleDeployPakRuntime,
       handleTriggerReload,
       handleSyncCloudDb,
       openSupportModal,

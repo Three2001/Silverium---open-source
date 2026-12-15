@@ -23,7 +23,6 @@ import { useApp } from '../../state/AppContext';
 const LAUNCH_LABELS: Record<LaunchTarget, string> = {
   auto: 'Smart Launch (Auto)',
   launcher: 'Official Launcher',
-  aurora: 'Aurora Pak Launcher',
   xxmi: 'XXMI / Mod Loader',
   client: 'Direct Client (Advanced)',
 };
@@ -83,7 +82,7 @@ export function TopBar() {
   const preferredTarget: LaunchTarget = config?.preferredLaunchTarget || 'auto';
   const activeMode: ModdingMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
   const spmiReady = Boolean(gameStatus.spmiReady);
-  const auroraDetected = Boolean(gameStatus.pakLoader?.auroraDetected || config?.auroraExePath);
+  const pakRuntimeActive = Boolean(gameStatus.pakLoader?.canLoadUnsignedPaks);
   const overlayHotkey = config?.overlayHotkey || '+';
 
   useEffect(() => {
@@ -200,7 +199,7 @@ export function TopBar() {
         <button
           onClick={() => setTransparencyOpen(true)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-2.5 py-1.5 text-xs font-medium text-[#e5c17b] transition hover:border-[#e5c17b]/50 hover:bg-[#e5c17b]/18"
-          title="View v1.2.0 Changelog & Code Safety Transparency"
+          title={`View v${SILVERIUM_BRANDING.version} Changelog & Code Safety Transparency`}
         >
           <ShieldCheck className="h-3.5 w-3.5" />
           v{SILVERIUM_BRANDING.version} &amp; Safety
@@ -320,9 +319,16 @@ export function TopBar() {
                 <div className="flex items-start gap-2.5">
                   <Wand2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
                   <div>
-                    <div className="font-semibold">Smart Launch (Auto)</div>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <span>Smart Launch (Auto)</span>
+                      {pakRuntimeActive && (
+                        <span className="rounded border border-[#4ade80]/35 bg-[#4ade80]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#86efac]">
+                          Pak Runtime Ready
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[10px] text-[#8f9bbd]">
-                      Official Launcher / Aurora handshake (Mod-Ready)
+                      Wakes Official Launcher / XXMI + Native Pak Runtime
                     </div>
                   </div>
                 </div>
@@ -341,46 +347,11 @@ export function TopBar() {
                   <div>
                     <div className="font-semibold">Official Launcher</div>
                     <div className="text-[10px] text-[#8f9bbd]">
-                      Launcher.exe • Authenticated game start
+                      Launcher.exe • Authenticated session &amp; tray wake
                     </div>
                   </div>
                 </div>
                 {preferredTarget === 'launcher' && (
-                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
-                )}
-              </button>
-
-              {/* Aurora Pak Launcher */}
-              <button
-                onClick={() => {
-                  if (auroraDetected) void handleLaunch('aurora', true);
-                }}
-                disabled={!auroraDetected}
-                className={`flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition ${
-                  auroraDetected
-                    ? 'text-[#dfe6f6] hover:bg-[#e5c17b]/15'
-                    : 'cursor-not-allowed text-[#8f9bbd] opacity-50'
-                }`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
-                  <div>
-                    <div className="flex items-center gap-1.5 font-semibold">
-                      <span>Aurora Pak Launcher</span>
-                      {!auroraDetected && (
-                        <span className="rounded border border-amber-400/35 bg-amber-400/12 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
-                          Not Installed
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-[#8f9bbd]">
-                      {auroraDetected
-                        ? 'Aurora.exe • Mounts unsigned UE5 .pak / .utoc mods'
-                        : 'Locate Aurora.exe in Settings for unsigned .pak bypass'}
-                    </div>
-                  </div>
-                </div>
-                {auroraDetected && preferredTarget === 'aurora' && (
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
                 )}
               </button>

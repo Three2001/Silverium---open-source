@@ -163,11 +163,11 @@ function sendActivityUpdate(): void {
         buttons: [
           {
             label: 'Get Silverium',
-            url: 'https://github.com/Three2001/Silverium/releases/latest',
+            url: SILVERIUM_BRANDING.githubReleasesUrl,
           },
           {
             label: 'Join Discord',
-            url: 'https://discord.gg/52KjpjsNu9',
+            url: SILVERIUM_BRANDING.discordInviteUrl,
           },
         ],
       },

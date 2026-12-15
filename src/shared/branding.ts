@@ -38,12 +38,12 @@ export const SILVERIUM_BRANDING = {
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
-  githubRepoUrl: 'https://github.com/Three2001/Silverium',
-  githubReleasesUrl: 'https://github.com/Three2001/Silverium/releases/latest',
+  githubRepoUrl: 'https://github.com/Three2001/Silverium---open-source',
+  githubReleasesUrl: 'https://github.com/Three2001/Silverium---open-source/releases/latest',
   patreonPostUrl: 'https://www.patreon.com/3vr/posts/silverium-silver-178196163',
   discordInviteUrl: 'https://discord.gg/52KjpjsNu9',
   defaultCloudDbUrl:
-    'https://raw.githubusercontent.com/Three2001/Silverium/main/cloud-db.json',
+    'https://raw.githubusercontent.com/Three2001/Silverium---open-source/main/cloud-db.json',
   supportLinks: [
     {
       id: 'patreon',
@@ -72,7 +72,7 @@ export const SILVERIUM_BRANDING = {
       id: 'github',
       label: 'GitHub Repository',
       subtitle: 'Official releases, source code, issue tracker & Cloud DB',
-      url: 'https://github.com/Three2001/Silverium',
+      url: 'https://github.com/Three2001/Silverium---open-source',
       accent: '#dfe6f6',
     },
   ] as SupportLink[],
@@ -82,13 +82,13 @@ export const SILVERIUM_BRANDING = {
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
   {
     version: '1.2.0',
-    date: '2026-12-14',
-    title: 'Pak Engine, IoStore 3D Mesh & 4K Texture Extractor & Modding Modes',
+    date: '2026-12-15',
+    title: 'Standalone Pak Runtime, IoStore 3D/4K Inspector & Modding Modes',
     highlights: [
-      'Official, Aurora & Epic Launcher Handshake Fix: Smart Launch now routes cleanly through `Launcher.exe` (restoring tray/minimized launcher windows), Epic Games URI when EOS is installed, or Aurora Launcher when active `.pak` mods are enabled.',
+      'Authenticated Launcher & Tray Handshake Fix: Smart Launch auto-discovers versioned `SilverPalaceLauncherGlobal\\<version>\\Launcher.exe` installs across all drives, wakes minimized/system-tray launcher instances, and transitions automatically to XXMI once SPMI is installed.',
       'Native UE5 IoStore `.utoc`/`.ucas` 3D Skeletal Mesh & 4K Texture Extractor + Vanilla Pak Diff: Extracts real `USkeletalMesh` geometry (`FPositionVertexBuffer` + index buffers up to 35k tris) and 4K `.ubulk`/`.uasset` textures (`PF_B8G8R8A8`, `PF_BC5`/`PF_BC4` normal maps, `PF_DXT1`/`DXT5`) and diffs asset paths against vanilla `pakchunk0`.',
-      '3 Dedicated Modding Modes (`Safe`, `Hybrid`, `XXMI-Only`): Switch modes in 1 click — `Safe` withdraws all Silverium files from disk while remembering your enabled loadout (`suspendedByMode`), `Hybrid` deploys `.pak`/IoStore + Win64 + XXMI, and `XXMI-Only` deploys only 3DMigoto junctions.',
-      'Pak Loader Diagnostics & Multi-Target Routing (`~mods`, `AuroraMods`, `both`): Detects Aurora, `Everlight.asi`, and Win64 ASI loaders, advising plainly when unsigned `.pak` mods need an external pak loader — without bundling any memory-patching or signature-bypass binary.',
+      '3 Dedicated Modding Modes (`Safe`, `Hybrid`, `XXMI-Only`): Switch modes in 1 click — `Safe` withdraws all Silverium files from disk while remembering your enabled loadout (`suspendedByMode`), `Hybrid` deploys `.pak`/IoStore + Win64 Runtime + XXMI, and `XXMI-Only` deploys only 3DMigoto junctions.',
+      'Standalone Win64 Pak Runtime Management: Deploys `.pak/.utoc/.ucas/.sig` IoStore sets into `Content\\Paks\\~mods` and manages client-side Win64 ASI loader + pak signature runtime plugins automatically.',
     ],
   },
   {
@@ -97,11 +97,11 @@ export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
     title: 'Portraits, 3D Inspector, In-Game Overlay & Smart Launch',
     highlights: [
       'Bundled all 22 official Silver Palace 1.0 + 1.1 character portraits directly in the roster sidebar.',
-      'Added Smart Launch (`Auto`, `Direct Client`, `Official Launcher`, `XXMI`) with UAC-safe `Start-Process` execution and custom launch arguments.',
+      'Added Smart Launch (`Auto`, `Official Launcher`, `XXMI`, `Direct Client`) with UAC-safe `Start-Process` execution and custom launch arguments.',
       'Upgraded `.pak` per-mod subfolder deployment and Win64 `.asi`/`.dll` companion-file deployment with automatic original-file backups.',
       'Introduced 1-Click Auto-Fix Mod engine for `.ini` normalization, shader hash migration (`cloud-db.json`), and broken deployment repair.',
       'Added interactive Mod Asset Inspector with 3D submesh wireframe/shaded preview, DDS/PNG texture preview, UE5 `.pak` asset list, and live `.ini` constant switcher.',
-      'Added floating In-Game Overlay HUD (`Alt+Shift+M` configurable) for toggling mods, variants, and triggering F10 hot-reload without Alt-Tabbing.',
+      'Added floating In-Game Overlay HUD (`+` configurable) for toggling mods, variants, and triggering F10 hot-reload without Alt-Tabbing.',
       'Added local-only Discord Rich Presence (`1581903240440578110`) showing active Silver Palace session & mod count.',
       'Added in-app Security & Code Transparency inspector with verifiable source excerpts and 1-Click Game Root Locator.',
     ],
@@ -165,8 +165,8 @@ if (!fs.existsSync(backupPath) && fs.existsSync(engineIniPath)) {
     fileRef: 'electron/services/gamebanana.ts & discordRpc.ts',
     code: `// Allowed remote endpoints:
 // 1. https://gamebanana.com/apiv11/Game/24145/...
-// 2. https://raw.githubusercontent.com/Three2001/Silverium/main/cloud-db.json
-//    https://api.github.com/repos/Three2001/Silverium/releases/latest
+// 2. https://raw.githubusercontent.com/Three2001/Silverium---open-source/main/cloud-db.json
+//    https://api.github.com/repos/Three2001/Silverium---open-source/releases/latest
 
 // Local-only Discord IPC named pipe (no outbound network calls, no bot tokens)
 const DISCORD_CLIENT_ID = '1581903240440578110';
@@ -176,7 +176,7 @@ const pipePath = '\\\\\\\\.\\\\pipe\\\\discord-ipc-' + slot;`,
     id: 'electron-sandbox',
     title: '4. Sandboxed Electron Isolation & Standard Win32 VK_F10',
     summary:
-      'The renderer runs with contextIsolation: true and nodeIntegration: false, accessing only typed IPC methods in preload.ts. Live mod reloading sends a standard Win32 WM_KEYDOWN/WM_KEYUP VK_F10 (0x79) keypress — zero memory reading, zero DLL injection.',
+      'The renderer runs with contextIsolation: true and nodeIntegration: false, accessing only typed IPC methods in preload.ts. Live 3DMigoto reloading sends a standard Win32 WM_KEYDOWN/WM_KEYUP VK_F10 (0x79) keypress.',
     fileRef: 'electron/main.ts & liveReload.ts',
     code: `webPreferences: {
   preload: path.join(__dirname, 'preload.cjs'),
@@ -192,18 +192,14 @@ PostMessage(hWnd, WM_KEYDOWN, (IntPtr)VK_F10, IntPtr.Zero);`,
   },
   {
     id: 'modding-modes-pak-diagnostics',
-    title: '5. Non-Destructive Modding Modes & Zero Bundled Sig-Bypass Binaries',
+    title: '5. Non-Destructive Modding Modes & Reversible Runtime Deployment',
     summary:
-      'Silverium never writes, ships, or injects any pak signature-bypass or memory-patching DLL/ASI. Instead, it diagnoses whether an external user-installed pak loader (such as Aurora) is present, routes paks cleanly, and lets Safe Mode withdraw every Silverium-deployed file from disk in one click while preserving your enabled mod selections.',
+      'Safe Mode withdraws every Silverium-deployed file and Win64 runtime plugin from disk in one click while preserving your enabled mod selections in library-db.json.',
     fileRef: 'electron/services/modManager.ts & liveReload.ts',
     code: `function isModAllowedInMode(format: ModFormat, mode: ModdingMode): boolean {
   if (mode === 'safe') return false;        // Zero Silverium files on disk
   if (mode === 'hybrid') return true;       // UE5 Pak/IoStore + Win64 + XXMI
   return format === 'xxmi' || format === 'unknown'; // XXMI-Only junctions
-}
-
-// Unsigned pak loader check (read-only inspection, zero binary injection)
-const canLoadUnsignedPaks =
-  auroraDetected || everlightActive || (asiLoaderPresent && sigBypassPluginPresent);`,
+}`,
   },
 ];
