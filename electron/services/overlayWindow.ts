@@ -5,6 +5,7 @@ import { loadConfig, saveConfig } from './storage';
 let overlayWin: BrowserWindow | null = null;
 let onOverlayStateChange: ((open: boolean) => void) | null = null;
 let registeredAccelerators: string[] = [];
+let topmostKeepAlive: NodeJS.Timeout | null = null;
 
 export function isOverlayOpen(): boolean {
   return Boolean(overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible());
@@ -16,10 +17,27 @@ function notifyState(): void {
   }
 }
 
+function startTopmostKeepAlive(): void {
+  if (topmostKeepAlive) clearInterval(topmostKeepAlive);
+  topmostKeepAlive = setInterval(() => {
+    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
+      overlayWin.setAlwaysOnTop(true, 'screen-saver', 1);
+    }
+  }, 1500);
+}
+
+function stopTopmostKeepAlive(): void {
+  if (topmostKeepAlive) {
+    clearInterval(topmostKeepAlive);
+    topmostKeepAlive = null;
+  }
+}
+
 function createOverlayWindow(): BrowserWindow {
   const cfg = loadConfig();
-  const display = screen.getPrimaryDisplay();
-  const workArea = display.workArea;
+  const cursorPt = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+  const workArea = display.bounds;
 
   const width = 390;
   const height = 540;
@@ -41,6 +59,7 @@ function createOverlayWindow(): BrowserWindow {
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: true,
+    fullscreenable: false,
     hasShadow: false,
     backgroundColor: '#00000000',
     show: false,
@@ -52,7 +71,7 @@ function createOverlayWindow(): BrowserWindow {
     },
   });
 
-  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setAlwaysOnTop(true, 'screen-saver', 1);
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -73,9 +92,16 @@ function createOverlayWindow(): BrowserWindow {
     }, 350);
   });
 
-  win.on('show', notifyState);
-  win.on('hide', notifyState);
+  win.on('show', () => {
+    startTopmostKeepAlive();
+    notifyState();
+  });
+  win.on('hide', () => {
+    stopTopmostKeepAlive();
+    notifyState();
+  });
   win.on('closed', () => {
+    stopTopmostKeepAlive();
     overlayWin = null;
     notifyState();
   });
@@ -98,8 +124,9 @@ export function toggleOverlayWindow(forceOpen?: boolean): { open: boolean } {
     const win = createOverlayWindow();
     win.once('ready-to-show', () => {
       if (!win.isDestroyed()) {
-        win.setAlwaysOnTop(true, 'screen-saver');
+        win.setAlwaysOnTop(true, 'screen-saver', 1);
         win.show();
+        win.moveTop();
         win.focus();
       }
     });
@@ -108,8 +135,9 @@ export function toggleOverlayWindow(forceOpen?: boolean): { open: boolean } {
 
   const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !overlayWin.isVisible();
   if (shouldOpen) {
-    overlayWin.setAlwaysOnTop(true, 'screen-saver');
+    overlayWin.setAlwaysOnTop(true, 'screen-saver', 1);
     overlayWin.show();
+    overlayWin.moveTop();
     overlayWin.focus();
   } else {
     overlayWin.hide();
@@ -138,14 +166,14 @@ export function unregisterOverlayShortcuts(): void {
 function mapHotkeyToAccelerators(hotkey: string): string[] {
   const trimmed = (hotkey || '+').trim();
   if (!trimmed || trimmed === '+' || trimmed === '=' || trimmed.toLowerCase() === 'plus') {
-    return ['numadd', 'Shift+=', 'Plus'];
+    // Supports Numpad +, Shift+= (top-row +), F7, and Alt+Shift+M
+    return ['numadd', 'Shift+=', 'F7', 'Alt+Shift+M'];
   }
-  // Normalize friendly labels
   const normalized = trimmed
     .replace(/\bCtrl\b/gi, 'CommandOrControl')
     .replace(/\bNum\+\b/gi, 'numadd')
     .replace(/\bNumpadAdd\b/gi, 'numadd');
-  return [normalized];
+  return [normalized, 'Alt+Shift+M'];
 }
 
 export function registerOverlayShortcuts(onStateChange?: (open: boolean) => void): void {
@@ -155,7 +183,6 @@ export function registerOverlayShortcuts(onStateChange?: (open: boolean) => void
   unregisterOverlayShortcuts();
 
   if (process.env.SILVERIUM_SCREENSHOT_DIR) return;
-
   const cfg = loadConfig();
   if (cfg.overlayEnabled === false) return;
 
@@ -169,12 +196,13 @@ export function registerOverlayShortcuts(onStateChange?: (open: boolean) => void
         registeredAccelerators.push(acc);
       }
     } catch {
-      // Some accelerators like 'Plus' may throw on certain Electron/Windows builds
+      // ignore unsupported key names on specific layouts
     }
   }
 }
 
 export function closeOverlayWindow(): void {
+  stopTopmostKeepAlive();
   unregisterOverlayShortcuts();
   if (overlayWin && !overlayWin.isDestroyed()) {
     overlayWin.destroy();

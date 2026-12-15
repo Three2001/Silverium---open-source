@@ -1008,29 +1008,43 @@ async function deployModFiles(
     }
   }
 
-  if (mod.format === 'ue5-pak') {
+      if (mod.format === 'ue5-pak') {
     const modPakDir = path.join(cfg.ue5PakModsPath, mod.folderName);
     if (enabled) {
+      if (fs.existsSync(modPakDir)) {
+        await removePathWithElevation(modPakDir);
+      }
       const pakFiles = getAllFilesRecursive(mod.sourcePath, 3).filter((f) =>
         /\.(pak|utoc|ucas|sig)$/i.test(f)
       );
-      const deployed: string[] = [];
+      const byStem = new Map<string, string[]>();
       for (const file of pakFiles) {
-        const dest = path.join(modPakDir, path.basename(file));
-        const res = await copyFileWithElevation(file, dest);
-        if (res.ok) deployed.push(dest);
+        const ext = path.extname(file);
+        const stem = path.basename(file, ext);
+        const list = byStem.get(stem) || [];
+        list.push(file);
+        byStem.set(stem, list);
+      }
+
+      const deployed: string[] = [];
+      for (const [stem, groupFiles] of byStem.entries()) {
+        // Keep original stem if it already ends in _P or uses pakchunk naming (required by UE5 IoStore)
+        const keepOriginal = /_p$/i.test(stem) || /^pakchunk\d+/i.test(stem);
+        const targetStem = keepOriginal ? stem : `${stem}_P`;
+        for (const file of groupFiles) {
+          const ext = path.extname(file).toLowerCase();
+          const dest = path.join(modPakDir, `${targetStem}${ext}`);
+          const res = await copyFileWithElevation(file, dest);
+          if (res.ok) deployed.push(dest);
+        }
       }
       mod.deployedFiles = deployed;
       return modPakDir;
     } else {
-      const filesToRemove =
-        mod.deployedFiles && mod.deployedFiles.length > 0
-          ? mod.deployedFiles
-          : getAllFilesRecursive(mod.sourcePath, 3)
-              .filter((f) => /\.(pak|utoc|ucas|sig)$/i.test(f))
-              .map((f) => path.join(modPakDir, path.basename(f)));
-      for (const dest of filesToRemove) {
-        await removePathWithElevation(dest);
+      if (mod.deployedFiles && mod.deployedFiles.length > 0) {
+        for (const dest of mod.deployedFiles) {
+          await removePathWithElevation(dest);
+        }
       }
       await removePathWithElevation(modPakDir);
       mod.deployedFiles = [];
