@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build & release outputs
+dist/
+dist-electron/
+release/
+press-kit/
+
+# Local secrets & environment overrides
+.env
+.env.*
+*.local.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

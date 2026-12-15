@@ -1,0 +1,442 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type {
+  CharacterDef,
+  DownloadProgressEvent,
+  GameLiveStatus,
+  ModClash,
+  ModItem,
+  ModPreset,
+  NavTab,
+  SilveriumConfig,
+} from '../../shared/types';
+import { SILVER_PALACE_ROSTER } from '../../shared/roster';
+
+export type ToastTone = 'info' | 'success' | 'warning' | 'error';
+
+export interface ToastMessage {
+  id: string;
+  message: string;
+  tone: ToastTone;
+}
+
+export interface AppContextValue {
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+  config: SilveriumConfig | null;
+  updateConfig: (partial: Partial<SilveriumConfig>) => Promise<void>;
+  characters: CharacterDef[];
+  mods: ModItem[];
+  presets: ModPreset[];
+  clashes: ModClash[];
+  gameStatus: GameLiveStatus;
+  downloads: Record<number, DownloadProgressEvent>;
+  refreshLibrary: () => Promise<void>;
+  handleToggleMod: (modId: string, enabled?: boolean) => Promise<void>;
+  handleTriggerReload: (mode?: 'postmessage' | 'sendinput') => Promise<void>;
+  handleSyncCloudDb: () => Promise<void>;
+  openSupportModal: () => void;
+  notify: (message: string, tone?: ToastTone) => void;
+  // Shell modal & overlay state
+  supportOpen: boolean;
+  setSupportOpen: (open: boolean) => void;
+  guidesOpen: boolean;
+  setGuidesOpen: (open: boolean) => void;
+  transparencyOpen: boolean;
+  setTransparencyOpen: (open: boolean) => void;
+  troubleshooterOpen: boolean;
+  setTroubleshooterOpen: (open: boolean) => void;
+  viewerMod: ModItem | null;
+  setViewerMod: (mod: ModItem | null) => void;
+  overlayPreviewOpen: boolean;
+  setOverlayPreviewOpen: (open: boolean) => void;
+  toasts: ToastMessage[];
+  dismissToast: (id: string) => void;
+  isLoading: boolean;
+}
+
+const DEFAULT_GAME_STATUS: GameLiveStatus = {
+  running: false,
+  processName: 'SilverPalaceClient-Win64-Shipping.exe',
+  pathsDetected: {
+    launcher: false,
+    shippingExe: false,
+    xxmiMods: false,
+    ue5Paks: false,
+    ue5Config: false,
+  },
+};
+
+const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [activeTab, setActiveTab] = useState<NavTab>('library');
+  const [config, setConfig] = useState<SilveriumConfig | null>(null);
+  const [mods, setMods] = useState<ModItem[]>([]);
+  const [presets, setPresets] = useState<ModPreset[]>([]);
+  const [clashes, setClashes] = useState<ModClash[]>([]);
+  const [gameStatus, setGameStatus] = useState<GameLiveStatus>(DEFAULT_GAME_STATUS);
+  const [downloads, setDownloads] = useState<Record<number, DownloadProgressEvent>>({});
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [guidesOpen, setGuidesOpen] = useState(false);
+  const [transparencyOpen, setTransparencyOpen] = useState(false);
+  const [troubleshooterOpen, setTroubleshooterOpen] = useState(false);
+  const [viewerMod, setViewerMod] = useState<ModItem | null>(null);
+  const [overlayPreviewOpen, setOverlayPreviewOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const toastCounter = useRef(0);
+  const modsRef = useRef<ModItem[]>([]);
+  modsRef.current = mods;
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (message: string, tone: ToastTone = 'info') => {
+      const id = `toast-${Date.now()}-${++toastCounter.current}`;
+      setToasts((prev) => [...prev.slice(-4), { id, message, tone }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4200);
+    },
+    []
+  );
+
+  const applySnapshot = useCallback(
+    (snap: { mods: ModItem[]; presets: ModPreset[]; clashes: ModClash[] } | null | undefined) => {
+      if (!snap) return;
+      setMods(Array.isArray(snap.mods) ? snap.mods : []);
+      setPresets(Array.isArray(snap.presets) ? snap.presets : []);
+      setClashes(Array.isArray(snap.clashes) ? snap.clashes : []);
+    },
+    []
+  );
+
+  const refreshLibrary = useCallback(async () => {
+    try {
+      if (!window.silverium?.getLibrary) return;
+      const snap = await window.silverium.getLibrary();
+      applySnapshot(snap);
+    } catch (err) {
+      notify(
+        `Failed to load mod library: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }, [applySnapshot, notify]);
+
+  const updateConfig = useCallback(
+    async (partial: Partial<SilveriumConfig>) => {
+      try {
+        if (!window.silverium?.saveConfig) return;
+        const updated = await window.silverium.saveConfig(partial);
+        setConfig(updated);
+      } catch (err) {
+        notify(
+          `Failed to save settings: ${err instanceof Error ? err.message : String(err)}`,
+          'error'
+        );
+      }
+    },
+    [notify]
+  );
+
+  const handleToggleMod = useCallback(
+    async (modId: string, enabled?: boolean) => {
+      const target = mods.find((m) => m.id === modId);
+      const nextState = typeof enabled === 'boolean' ? enabled : !(target?.enabled ?? false);
+      try {
+        if (!window.silverium?.toggleMod) return;
+        const snap = await window.silverium.toggleMod(modId, nextState);
+        applySnapshot(snap);
+        if (target) {
+          notify(
+            `${nextState ? 'Enabled' : 'Disabled'} ${target.name}`,
+            nextState ? 'success' : 'info'
+          );
+        }
+      } catch (err) {
+        notify(
+          `Toggle failed: ${err instanceof Error ? err.message : String(err)}`,
+          'error'
+        );
+      }
+    },
+    [mods, applySnapshot, notify]
+  );
+
+  const handleTriggerReload = useCallback(
+    async (mode?: 'postmessage' | 'sendinput') => {
+      try {
+        if (!window.silverium?.triggerF10Reload) return;
+        const res = await window.silverium.triggerF10Reload(mode ?? config?.reloadKeyMode);
+        if (res && !res.ok) {
+          notify(res.error || 'Game process not active for F10 reload.', 'warning');
+        } else {
+          setGameStatus((prev) => ({ ...prev, lastReloadAt: Date.now() }));
+          notify('Sent F10 live hot-reload pulse to Silver Palace.', 'success');
+        }
+      } catch (err) {
+        notify(
+          `F10 reload failed: ${err instanceof Error ? err.message : String(err)}`,
+          'error'
+        );
+      }
+    },
+    [config?.reloadKeyMode, notify]
+  );
+
+  const handleSyncCloudDb = useCallback(async () => {
+    try {
+      if (!window.silverium?.syncCloudDb) return;
+      notify('Syncing Silver Palace Cloud Hash DB...', 'info');
+      const res = await window.silverium.syncCloudDb();
+      if (res.config) {
+        setConfig(res.config);
+      } else {
+        const updatedCfg = await window.silverium.getConfig();
+        setConfig(updatedCfg);
+      }
+      await refreshLibrary();
+      notify(res.message || 'Cloud DB synchronized.', res.ok ? 'success' : 'warning');
+    } catch (err) {
+      notify(
+        `Cloud DB sync failed: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }, [notify, refreshLibrary]);
+
+  const openSupportModal = useCallback(() => {
+    setSupportOpen(true);
+  }, []);
+
+  // Register screenshot/automation view switcher
+  useEffect(() => {
+    const virtualShowcaseMod: ModItem = {
+      id: '__silverium-showcase__',
+      name: 'Cinderella (Ashley) — Silverium 3D Stage',
+      folderName: 'Silverium_3D_Showcase',
+      sourcePath: '',
+      characterId: 'cinderella',
+      category: 'characters',
+      format: 'xxmi',
+      enabled: true,
+      favorite: true,
+      locked: false,
+      sizeBytes: 18_432_000,
+      tags: ['showcase', '3d-stage', 'victorian'],
+      author: '3',
+      version: '1.1.0',
+      shaderHashes: ['a8f4c210', '9e3b7d42'],
+      iniKeybinds: [],
+      hasBackup: false,
+      installedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    window.__silveriumSetView = (view: string) => {
+      setGuidesOpen(false);
+      setSupportOpen(false);
+      setTransparencyOpen(false);
+      setOverlayPreviewOpen(false);
+      setViewerMod(null);
+
+      if (view === 'support') {
+        setActiveTab('library');
+        setSupportOpen(true);
+      } else if (view === 'transparency') {
+        setActiveTab('library');
+        setTransparencyOpen(true);
+      } else if (view === 'overlay') {
+        setActiveTab('library');
+        setOverlayPreviewOpen(true);
+      } else if (view === 'viewer') {
+        setActiveTab('library');
+        const firstMod = modsRef.current[0];
+        setViewerMod(firstMod ?? virtualShowcaseMod);
+      } else if (
+        view === 'library' ||
+        view === 'discover' ||
+        view === 'live' ||
+        view === 'settings'
+      ) {
+        setActiveTab(view);
+      }
+    };
+    return () => {
+      delete window.__silveriumSetView;
+    };
+  }, []);
+
+  // Initial bootstrap + IPC subscriptions
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        if (!window.silverium) return;
+        const [cfg, snap, status] = await Promise.all([
+          window.silverium.getConfig(),
+          window.silverium.getLibrary(),
+          window.silverium.getGameStatus(),
+        ]);
+        if (!active) return;
+        setConfig(cfg);
+        applySnapshot(snap);
+        if (status) setGameStatus(status);
+
+        // Silent background Cloud DB & update check (no toast spam)
+        if (window.silverium.syncCloudDb) {
+          window.silverium
+            .syncCloudDb()
+            .then((res) => {
+              if (!active) return;
+              if (res?.config) {
+                setConfig(res.config);
+              }
+            })
+            .catch(() => {
+              // Swallow background sync errors silently
+            });
+        }
+      } catch (err) {
+        if (active) {
+          notify(
+            `Initialization warning: ${err instanceof Error ? err.message : String(err)}`,
+            'warning'
+          );
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    init();
+
+    const unsubMods = window.silverium?.onModsUpdated?.((snap) => {
+      applySnapshot(snap);
+    });
+    const unsubStatus = window.silverium?.onGameStatus?.((status) => {
+      if (status) setGameStatus(status);
+    });
+    const unsubDl = window.silverium?.onDownloadProgress?.((evt) => {
+      setDownloads((prev) => {
+        const next = { ...prev, [evt.modId]: evt };
+        return next;
+      });
+      if (evt.status === 'installed') {
+        notify(`Installed "${evt.modName}" from GameBanana.`, 'success');
+        window.setTimeout(() => {
+          setDownloads((prev) => {
+            const copy = { ...prev };
+            delete copy[evt.modId];
+            return copy;
+          });
+        }, 3500);
+      } else if (evt.status === 'error') {
+        notify(`Download error for ${evt.modName}: ${evt.error ?? 'Unknown error'}`, 'error');
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubMods?.();
+      unsubStatus?.();
+      unsubDl?.();
+    };
+  }, [applySnapshot, notify]);
+
+  const characters = useMemo<CharacterDef[]>(() => {
+    const custom = config?.customCharacters ?? [];
+    const seen = new Set(SILVER_PALACE_ROSTER.map((c) => c.id));
+    const merged = [...SILVER_PALACE_ROSTER];
+    for (const c of custom) {
+      if (!seen.has(c.id)) {
+        merged.push(c);
+        seen.add(c.id);
+      }
+    }
+    return merged;
+  }, [config?.customCharacters]);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      activeTab,
+      setActiveTab,
+      config,
+      updateConfig,
+      characters,
+      mods,
+      presets,
+      clashes,
+      gameStatus,
+      downloads,
+      refreshLibrary,
+      handleToggleMod,
+      handleTriggerReload,
+      handleSyncCloudDb,
+      openSupportModal,
+      notify,
+      supportOpen,
+      setSupportOpen,
+      guidesOpen,
+      setGuidesOpen,
+      transparencyOpen,
+      setTransparencyOpen,
+      troubleshooterOpen,
+      setTroubleshooterOpen,
+      viewerMod,
+      setViewerMod,
+      overlayPreviewOpen,
+      setOverlayPreviewOpen,
+      toasts,
+      dismissToast,
+      isLoading,
+    }),
+    [
+      activeTab,
+      config,
+      updateConfig,
+      characters,
+      mods,
+      presets,
+      clashes,
+      gameStatus,
+      downloads,
+      refreshLibrary,
+      handleToggleMod,
+      handleTriggerReload,
+      handleSyncCloudDb,
+      openSupportModal,
+      notify,
+      supportOpen,
+      guidesOpen,
+      transparencyOpen,
+      troubleshooterOpen,
+      viewerMod,
+      overlayPreviewOpen,
+      toasts,
+      dismissToast,
+      isLoading,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside <AppProvider>');
+  }
+  return ctx;
+}

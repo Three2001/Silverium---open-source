@@ -1,0 +1,602 @@
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type {
+  DownloadProgressEvent,
+  GameLiveStatus,
+  LaunchTarget,
+  LibrarySnapshot,
+  ModItem,
+  SilveriumConfig,
+} from '../src/shared/types';
+import {
+  detectSilverPalacePaths,
+  ensureDirSync,
+  fromMediaUrl,
+  loadConfig,
+  locateGameRoot,
+  saveConfig,
+} from './services/storage';
+import {
+  applyPreset,
+  assignModCharacter,
+  autoSortUnassigned,
+  createRollbackBackup,
+  deleteMod,
+  deletePreset,
+  disableAllMods,
+  generateCharacterFolders,
+  getLibrary,
+  installModArchive,
+  randomizeMods,
+  restoreRollbackBackup,
+  saveModIniBinding,
+  savePreset,
+  scanDisk,
+  setLibraryChangeListener,
+  setModConstantValue,
+  setModThumbnail,
+  startLibraryWatcher,
+  stopLibraryWatcher,
+  syncCloudDb,
+  toggleMod,
+  updateModMeta,
+} from './services/modManager';
+import {
+  getCachedGameStatus,
+  launchGame,
+  queryGameStatus,
+  startGameStatusPolling,
+  stopGameStatusPolling,
+  triggerF10Reload,
+} from './services/liveReload';
+import {
+  gbDownloadAndInstall,
+  gbGetCategories,
+  gbGetFeed,
+  gbGetModDetail,
+} from './services/gamebanana';
+import {
+  applyUe5Tweaks,
+  getUe5Tweaks,
+  restoreUe5ConfigBackup,
+} from './services/ue5Optimizer';
+import { autoFixMod } from './services/modFixer';
+import { inspectModAssets } from './services/modInspector';
+import { refreshDiscordRpc, startDiscordRpc, stopDiscordRpc } from './services/discordRpc';
+import {
+  closeOverlayWindow,
+  registerOverlayShortcuts,
+  sendToOverlay,
+  toggleOverlayWindow,
+} from './services/overlayWindow';
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'silverium-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      bypassCSP: true,
+    },
+  },
+]);
+
+let mainWindow: BrowserWindow | null = null;
+
+function sendToRenderer<T>(channel: string, payload: T): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+  sendToOverlay(channel, payload);
+}
+
+function getMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.svg':
+      return 'image/svg+xml';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+function registerMediaProtocol(): void {
+  protocol.handle('silverium-media', (request) => {
+    const localPath = fromMediaUrl(request.url);
+    if (!localPath || !fs.existsSync(localPath)) {
+      return new Response('Not Found', { status: 404 });
+    }
+    try {
+      const data = fs.readFileSync(localPath);
+      return new Response(data, {
+        status: 200,
+        headers: {
+          'Content-Type': getMimeType(localPath),
+          'Cache-Control': 'no-cache',
+        },
+      });
+    } catch {
+      return new Response('Forbidden', { status: 403 });
+    }
+  });
+}
+
+function registerIpcHandlers(): void {
+  // Window chrome controls
+  ipcMain.handle('window:minimize', () => {
+    mainWindow?.minimize();
+  });
+  ipcMain.handle('window:maximize', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+  });
+  ipcMain.handle('window:close', () => {
+    mainWindow?.close();
+  });
+
+  // Config & path management
+  ipcMain.handle('config:get', () => loadConfig());
+  ipcMain.handle('config:save', (_e, partial: Partial<SilveriumConfig>) => {
+    const updated = saveConfig(partial);
+    if (
+      partial.overlayEnabled !== undefined ||
+      partial.overlayHotkey !== undefined
+    ) {
+      registerOverlayShortcuts(() => {
+        sendToRenderer('game:status', getCachedGameStatus());
+      });
+    }
+    if (partial.discordRpcEnabled !== undefined) {
+      refreshDiscordRpc();
+    }
+    return updated;
+  });
+  ipcMain.handle('config:detectPaths', () => {
+    const current = loadConfig();
+    const detected = detectSilverPalacePaths({
+      deployMethod: current.deployMethod,
+      autoReloadOnToggle: current.autoReloadOnToggle,
+      reloadKeyMode: current.reloadKeyMode,
+      nsfwMode: current.nsfwMode,
+      cloudDbUrl: current.cloudDbUrl,
+      customCharacters: current.customCharacters,
+      appliedUe5Tweaks: current.appliedUe5Tweaks,
+      preferredLaunchTarget: current.preferredLaunchTarget,
+      customLaunchArgs: current.customLaunchArgs,
+      discordRpcEnabled: current.discordRpcEnabled,
+      overlayEnabled: current.overlayEnabled,
+      overlayHotkey: current.overlayHotkey,
+      overlayOpacity: current.overlayOpacity,
+      overlayBounds: current.overlayBounds,
+    });
+    return saveConfig(detected);
+  });
+  ipcMain.handle('dialog:selectFolder', async (_e, title?: string) => {
+    const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+      title: title || 'Select Folder',
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+  ipcMain.handle(
+    'dialog:selectExecutable',
+    async (_e, title?: string, defaultPath?: string) => {
+      const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+        title: title || 'Select Executable',
+        defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined,
+        properties: ['openFile'],
+        filters: [
+          { name: 'Windows Executables', extensions: ['exe', 'bat', 'cmd', 'lnk'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      });
+      if (result.canceled || result.filePaths.length === 0) return null;
+      return result.filePaths[0];
+    }
+  );
+  ipcMain.handle('config:locateGameRoot', async (_e, folderPath?: string) => {
+    let target = folderPath;
+    if (!target) {
+      const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+        title: 'Locate Silver Palace Game Folder (e.g. D:\\Silver Palace)',
+        properties: ['openDirectory'],
+      });
+      if (result.canceled || result.filePaths.length === 0) return null;
+      target = result.filePaths[0];
+    }
+    return locateGameRoot(target);
+  });
+  ipcMain.handle('dialog:selectArchive', async () => {
+    const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+      title: 'Select Silver Palace Mod Archive(s)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: 'Mod Archives & Packages',
+          extensions: ['zip', '7z', 'rar', 'pak', 'asi', 'dll', 'ini'],
+        },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled) return [];
+    return result.filePaths;
+  });
+  ipcMain.handle('shell:openPath', async (_e, targetPath: string) => {
+    if (!targetPath) return;
+    if (!fs.existsSync(targetPath)) {
+      const parent = path.dirname(targetPath);
+      if (fs.existsSync(parent)) {
+        await shell.openPath(parent);
+      }
+      return;
+    }
+    const stat = fs.statSync(targetPath);
+    if (stat.isFile()) {
+      shell.showItemInFolder(targetPath);
+    } else {
+      await shell.openPath(targetPath);
+    }
+  });
+  ipcMain.handle('shell:openExternal', async (_e, url: string) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+    }
+  });
+
+  // Mod library management
+  ipcMain.handle('mods:getLibrary', () => getLibrary());
+  ipcMain.handle('mods:scanDisk', () => scanDisk());
+  ipcMain.handle('mods:generateCharacterFolders', () => generateCharacterFolders());
+  ipcMain.handle('mods:installArchive', (_e, filePath: string, characterId?: string) =>
+    installModArchive(filePath, characterId)
+  );
+  ipcMain.handle('mods:toggle', (_e, modId: string, enabled: boolean) =>
+    toggleMod(modId, enabled)
+  );
+  ipcMain.handle('mods:disableAll', () => disableAllMods());
+  ipcMain.handle('mods:randomize', () => randomizeMods());
+  ipcMain.handle('mods:assignCharacter', (_e, modId: string, characterId: string) =>
+    assignModCharacter(modId, characterId)
+  );
+  ipcMain.handle(
+    'mods:updateMeta',
+    (
+      _e,
+      modId: string,
+      patch: Partial<
+        Pick<
+          ModItem,
+          | 'name'
+          | 'favorite'
+          | 'locked'
+          | 'tags'
+          | 'author'
+          | 'version'
+          | 'notes'
+          | 'characterId'
+          | 'category'
+        >
+      >
+    ) => updateModMeta(modId, patch)
+  );
+  ipcMain.handle('mods:setThumbnail', (_e, modId: string, imageDataUrlOrPath: string) =>
+    setModThumbnail(modId, imageDataUrlOrPath)
+  );
+  ipcMain.handle('mods:delete', (_e, modId: string) => deleteMod(modId));
+  ipcMain.handle('mods:createBackup', (_e, modId: string) => createRollbackBackup(modId));
+  ipcMain.handle('mods:restoreBackup', (_e, modId: string) => restoreRollbackBackup(modId));
+  ipcMain.handle('mods:autoSort', () => autoSortUnassigned());
+
+  // INI keybind & constant editor
+  ipcMain.handle(
+    'mods:saveIniBinding',
+    (
+      _e,
+      params: {
+        modId: string;
+        fileRelPath: string;
+        section: string;
+        key: string;
+        activeValue?: string;
+      }
+    ) => saveModIniBinding(params)
+  );
+  ipcMain.handle(
+    'mods:setConstantValue',
+    (
+      _e,
+      params: {
+        modId: string;
+        fileRelPath: string;
+        varName: string;
+        value: string;
+      }
+    ) => setModConstantValue(params)
+  );
+
+  // v1.1.0 Auto-Fixer, 3D Asset Inspector & Overlay
+  ipcMain.handle('mods:autoFix', (_e, modId?: string) => autoFixMod(modId));
+  ipcMain.handle('mods:inspectAssets', (_e, modId: string) => inspectModAssets(modId));
+  ipcMain.handle('overlay:toggle', (_e, forceOpen?: boolean) => {
+    const res = toggleOverlayWindow(forceOpen);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
+
+  // Loadout presets
+  ipcMain.handle('presets:save', (_e, name: string, description?: string) =>
+    savePreset(name, description)
+  );
+  ipcMain.handle('presets:apply', (_e, presetId: string) => applyPreset(presetId));
+  ipcMain.handle('presets:delete', (_e, presetId: string) => deletePreset(presetId));
+
+  // Live game bridge
+  ipcMain.handle('game:getStatus', () => queryGameStatus());
+  ipcMain.handle('game:triggerF10Reload', (_e, mode?: 'postmessage' | 'sendinput') =>
+    triggerF10Reload(mode, (status: GameLiveStatus) => {
+      sendToRenderer('game:status', status);
+    })
+  );
+  ipcMain.handle('game:launch', (_e, target?: LaunchTarget) => launchGame(target));
+
+  // GameBanana integration
+  ipcMain.handle('gb:getCategories', () => gbGetCategories());
+  ipcMain.handle(
+    'gb:getFeed',
+    (
+      _e,
+      params: {
+        page?: number;
+        perPage?: number;
+        sort?: string;
+        categoryId?: number;
+        search?: string;
+      }
+    ) => gbGetFeed(params || {})
+  );
+  ipcMain.handle('gb:getModDetail', (_e, modId: number) => gbGetModDetail(modId));
+  ipcMain.handle(
+    'gb:downloadAndInstall',
+    (
+      _e,
+      params: {
+        modId: number;
+        fileId: number;
+        downloadUrl: string;
+        fileName: string;
+        modName: string;
+        authorName?: string;
+        thumbnailUrl?: string;
+        characterId?: string;
+      }
+    ) =>
+      gbDownloadAndInstall(params, (event: DownloadProgressEvent) => {
+        sendToRenderer('download:progress', event);
+      })
+  );
+
+  // Cloud DB & UE5 Engine tweaks
+  ipcMain.handle('cloud:syncDb', () => syncCloudDb());
+  ipcMain.handle('ue5:getTweaks', () => getUe5Tweaks());
+  ipcMain.handle('ue5:applyTweaks', (_e, tweakIds: string[]) => applyUe5Tweaks(tweakIds));
+  ipcMain.handle('ue5:restoreBackup', () => restoreUe5ConfigBackup());
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runScreenshotCaptureMode(
+  win: BrowserWindow,
+  screenshotDir: string
+): Promise<void> {
+  try {
+    ensureDirSync(screenshotDir);
+    // Ensure window is painted & initial IPC library snapshot has hydrated
+    await sleep(2500);
+    await win.webContents.executeJavaScript(
+      `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
+    );
+
+    const targets: Array<[string, string]> = [
+      ['library', 'library.png'],
+      ['viewer', 'viewer.png'],
+      ['transparency', 'transparency.png'],
+      ['overlay', 'overlay.png'],
+      ['settings', 'settings.png'],
+    ];
+
+    for (const [view, fileName] of targets) {
+      await win.webContents.executeJavaScript(
+        `window.__silveriumSetView && window.__silveriumSetView('${view}')`
+      );
+      // Give Discover extra time to finish fetching live GameBanana cards & thumbnails
+      await sleep(view === 'discover' ? 3200 : 1200);
+      await win.webContents.executeJavaScript(
+        `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
+      );
+      await sleep(120);
+      const image = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(screenshotDir, fileName), image.toPNG());
+    }
+    app.exit(0);
+  } catch (err) {
+    console.error('[silverium] Screenshot capture failed:', err);
+    app.exit(1);
+  }
+}
+
+function resolveWindowIcon(): string | undefined {
+  const candidates = [
+    path.join(process.resourcesPath, 'icon.ico'),
+    path.join(__dirname, '..', 'build', 'icon.ico'),
+    path.join(__dirname, '..', 'public', 'icon.png'),
+    path.join(__dirname, '..', 'dist', 'icon.png'),
+    path.join(__dirname, '..', 'build', 'icon.png'),
+  ];
+  return candidates.find((p) => Boolean(p) && fs.existsSync(p));
+}
+
+function createMainWindow(): void {
+  const screenshotDir = process.env.SILVERIUM_SCREENSHOT_DIR;
+  const isScreenshotMode = Boolean(screenshotDir);
+  const iconPath = resolveWindowIcon();
+  const appIcon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
+
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1120,
+    minHeight: 720,
+    frame: false,
+    show: true,
+    paintWhenInitiallyHidden: true,
+    backgroundColor: '#090b14',
+    title: 'Silverium — Silver Palace Mod Hub',
+    icon: appIcon && !appIcon.isEmpty() ? appIcon : iconPath,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  if (appIcon && !appIcon.isEmpty()) {
+    mainWindow.setIcon(appIcon);
+  }
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devServerUrl) {
+    void mainWindow.loadURL(devServerUrl);
+  } else {
+    const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
+    void mainWindow.loadFile(indexPath);
+  }
+
+  if (isScreenshotMode && screenshotDir) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      if (mainWindow) {
+        void runScreenshotCaptureMode(mainWindow, screenshotDir);
+      }
+    });
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+app.setAppUserModelId('com.creator3.silverium');
+
+// Register silverium:// protocol handler cleanly when packaged
+try {
+  if (!process.defaultApp) {
+    app.setAsDefaultProtocolClient('silverium');
+  }
+} catch {
+  // ignore protocol registration errors
+}
+
+const isVerifyScreenshotRun = Boolean(process.env.SILVERIUM_SCREENSHOT_DIR);
+if (isVerifyScreenshotRun) {
+  // Isolate userData in automated screenshot runs so we never collide with an open Silverium.exe
+  app.setPath('userData', path.join(os.tmpdir(), 'silverium-verify-profile'));
+} else {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on('second-instance', () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+      }
+    });
+  }
+}
+
+app.whenReady().then(() => {
+  // Initialize config & demo library seed if empty
+  const cfg = loadConfig();
+  getLibrary();
+  // Ensure clean XXMI category & character folders exist in SPMI\Mods
+  generateCharacterFolders();
+
+  registerMediaProtocol();
+  registerIpcHandlers();
+
+  setLibraryChangeListener((snapshot: LibrarySnapshot) => {
+    sendToRenderer('mods:updated', snapshot);
+    refreshDiscordRpc();
+  });
+
+  createMainWindow();
+
+  if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
+    startLibraryWatcher();
+    startGameStatusPolling((status: GameLiveStatus) => {
+      sendToRenderer('game:status', status);
+      refreshDiscordRpc();
+    }, 4000);
+    registerOverlayShortcuts(() => {
+      sendToRenderer('game:status', getCachedGameStatus());
+    });
+    startDiscordRpc(
+      () => {
+        const lib = getLibrary();
+        const st = getCachedGameStatus();
+        return {
+          activeModCount: lib.mods.filter((m) => m.enabled).length,
+          totalModCount: lib.mods.length,
+          gameRunning: st.running,
+        };
+      },
+      () => {
+        sendToRenderer('game:status', getCachedGameStatus());
+      }
+    );
+  }
+
+  // Ensure managedLibraryPath exists
+  ensureDirSync(cfg.managedLibraryPath);
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  stopLibraryWatcher();
+  stopGameStatusPolling();
+  stopDiscordRpc();
+  closeOverlayWindow();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

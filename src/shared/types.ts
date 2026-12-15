@@ -1,0 +1,456 @@
+export type NavTab = 'library' | 'discover' | 'live' | 'settings';
+
+export type ModdingMode = 'safe' | 'hybrid' | 'xxmi-only';
+
+export type LaunchTarget = 'auto' | 'launcher' | 'aurora' | 'xxmi' | 'client';
+
+export type ModFormat = 'xxmi' | 'ue5-pak' | 'win64-asi' | 'unknown';
+
+export type ModCategoryTab = 'characters' | 'npcs' | 'weapons' | 'system';
+
+export type ReactorAttribute =
+  | 'Ignis'
+  | 'Glacies'
+  | 'Radiatio'
+  | 'Alba'
+  | 'Gravitas'
+  | 'Fulmen'
+  | 'Ferrugo'
+  | 'Neutral';
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  title: string;
+  attribute: ReactorAttribute;
+  rarity: 5 | 4;
+  role: string;
+  faction: string;
+  aliases: string[];
+  category: ModCategoryTab;
+  accentColor: string;
+  avatarUrl?: string;
+  isCustom?: boolean;
+}
+
+export interface ModIniKeybind {
+  id: string;
+  fileRelPath: string;
+  section: string;
+  key: string;
+  back?: string;
+  vars: Record<string, string>;
+  activeValue?: string;
+}
+
+export interface ModItem {
+  id: string;
+  name: string;
+  folderName: string;
+  sourcePath: string;
+  deployedPath?: string;
+  deployedFiles?: string[];
+  characterId: string;
+  category: ModCategoryTab;
+  format: ModFormat;
+  enabled: boolean;
+  suspendedByMode?: boolean;
+  favorite: boolean;
+  locked: boolean;
+  sizeBytes: number;
+  tags: string[];
+  author?: string;
+  version?: string;
+  gbModId?: number;
+  thumbnailUrl?: string;
+  shaderHashes: string[];
+  iniKeybinds: ModIniKeybind[];
+  hasBackup: boolean;
+  backupDate?: string;
+  installedAt: string;
+  updatedAt: string;
+  notes?: string;
+}
+
+export interface ModClash {
+  modIds: string[];
+  reason: 'shader-hash' | 'same-character' | 'file-collision';
+  detail: string;
+}
+
+export interface ModPreset {
+  id: string;
+  name: string;
+  description?: string;
+  enabledModIds: string[];
+  createdAt: string;
+}
+
+export interface SilveriumConfig {
+  launcherPath: string;
+  xxmiLauncherExePath?: string;
+  gameClientExePath: string;
+  shippingExePath: string;
+  xxmiModsPath: string;
+  ue5PakModsPath: string;
+  win64PluginsPath: string;
+  ue5ConfigDir: string;
+  managedLibraryPath: string;
+  deployMethod: 'junction' | 'disabled-prefix';
+  autoReloadOnToggle: boolean;
+  reloadKeyMode: 'postmessage' | 'sendinput';
+  nsfwMode: 'blur' | 'hide' | 'show';
+  cloudDbUrl: string;
+  customCharacters: CharacterDef[];
+  appliedUe5Tweaks: string[];
+  cloudSupporters?: Array<{ name: string; tier: string; since?: string }>;
+  latestRemoteVersion?: string;
+  latestReleaseUrl?: string;
+  preferredLaunchTarget?: LaunchTarget;
+  customLaunchArgs?: string;
+  discordRpcEnabled?: boolean;
+  overlayEnabled?: boolean;
+  overlayHotkey?: string;
+  overlayOpacity?: number;
+  overlayBounds?: { x: number; y: number };
+  moddingMode?: ModdingMode;
+  pakDeployFolder?: '~mods' | 'AuroraMods' | 'both';
+  auroraExePath?: string;
+}
+
+export interface PakLoaderStatus {
+  auroraDetected: boolean;
+  auroraExePath?: string;
+  everlightActive: boolean;
+  asiLoaderPresent: boolean;
+  asiLoaderFile?: string;
+  sigBypassPluginPresent: boolean;
+  sigBypassPluginFile?: string;
+  pakModsEnabled: number;
+  canLoadUnsignedPaks: boolean;
+  advice: string;
+}
+
+export interface GameLiveStatus {
+  running: boolean;
+  pid?: number;
+  processName: string;
+  pathsDetected: {
+    launcher: boolean;
+    shippingExe: boolean;
+    xxmiMods: boolean;
+    ue5Paks: boolean;
+    ue5Config: boolean;
+  };
+  lastReloadAt?: number;
+  spmiReady?: boolean;
+  overlayOpen?: boolean;
+  rpcConnected?: boolean;
+  moddingMode?: ModdingMode;
+  pakLoader?: PakLoaderStatus;
+}
+
+export interface GbCategory {
+  id: number;
+  name: string;
+  itemCount: number;
+  url?: string;
+}
+
+export interface GbModSummary {
+  id: number;
+  name: string;
+  profileUrl: string;
+  thumbnailUrl?: string;
+  images: string[];
+  authorName: string;
+  authorAvatar?: string;
+  categoryName: string;
+  likeCount: number;
+  viewCount: number;
+  postCount: number;
+  dateAdded: number;
+  dateModified: number;
+  isNsfw: boolean;
+  wasFeatured: boolean;
+  hasFiles: boolean;
+  version?: string;
+}
+
+export interface GbFileEntry {
+  id: number;
+  fileName: string;
+  filesize: number;
+  downloadUrl: string;
+  downloadCount: number;
+  md5?: string;
+  avResult?: string;
+  dateAdded: number;
+}
+
+export interface GbModDetail extends GbModSummary {
+  descriptionHtml: string;
+  files: GbFileEntry[];
+}
+
+export interface DownloadProgressEvent {
+  modId: number;
+  fileId: number;
+  modName: string;
+  percent: number;
+  status: 'downloading' | 'extracting' | 'installed' | 'error';
+  error?: string;
+}
+
+export interface Ue5TweakPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: 'clarity' | 'performance' | 'framerate';
+  risk: 'safe' | 'moderate';
+  applied: boolean;
+  cvars: Record<string, string>;
+}
+
+export interface LibrarySnapshot {
+  mods: ModItem[];
+  presets: ModPreset[];
+  clashes: ModClash[];
+}
+
+export interface ModFixItemResult {
+  modId: string;
+  modName: string;
+  fixed: boolean;
+  actions: string[];
+}
+
+export interface ModFixReport {
+  ok: boolean;
+  checkedCount: number;
+  fixedCount: number;
+  results: ModFixItemResult[];
+  summary: string;
+}
+
+export interface ModSubmeshPreview {
+  name: string;
+  vertexCount: number;
+  triangleCount: number;
+  positions: number[];
+  normals: number[];
+  indices: number[];
+}
+
+export interface ModTextureEntry {
+  name: string;
+  relPath: string;
+  ext: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  format?: string;
+  previewDataUrl?: string;
+}
+
+export interface IoStoreAssetEntry {
+  path: string;
+  sizeBytes: number;
+  kind: 'texture' | 'mesh' | 'material' | 'animation' | 'other';
+  overridesVanilla?: boolean;
+  pixelFormat?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface IoStoreSummary {
+  containerFile: string;
+  tocVersion: number;
+  compression: string[];
+  encrypted: boolean;
+  signed: boolean;
+  indexed: boolean;
+  mountPoint: string;
+  chunkCount: number;
+  assets: IoStoreAssetEntry[];
+  parseError?: string;
+}
+
+export interface ModInspectionData {
+  modId: string;
+  modName: string;
+  format: ModFormat;
+  totalFiles: number;
+  totalSizeBytes: number;
+  files: Array<{ relPath: string; sizeBytes: number; ext: string }>;
+  meshes: ModSubmeshPreview[];
+  textures: ModTextureEntry[];
+  pakMountPoint?: string;
+  pakAssetPaths: string[];
+  shaderHashes: string[];
+  iniConstants: Array<{
+    fileRelPath: string;
+    name: string;
+    currentValue: string;
+    options: string[];
+    sectionHint?: string;
+  }>;
+  ioStore?: IoStoreSummary[];
+  galleryImages?: string[];
+  previewSource?: 'xxmi-buffers' | 'ue5-skeletal-mesh' | 'procedural';
+}
+
+export interface SilveriumAPI {
+  // Window chrome controls
+  minimizeWindow(): Promise<void>;
+  maximizeWindow(): Promise<void>;
+  closeWindow(): Promise<void>;
+
+  // Config & path management
+  getConfig(): Promise<SilveriumConfig>;
+  saveConfig(partial: Partial<SilveriumConfig>): Promise<SilveriumConfig>;
+  detectPaths(): Promise<SilveriumConfig>;
+  selectFolder(title?: string): Promise<string | null>;
+  selectExecutable(title?: string, defaultPath?: string): Promise<string | null>;
+  locateGameRoot(folderPath?: string): Promise<SilveriumConfig | null>;
+  selectArchive(): Promise<string[]>;
+  openPath(targetPath: string): Promise<void>;
+  openExternal(url: string): Promise<void>;
+
+  // Mod library management
+  getLibrary(): Promise<LibrarySnapshot>;
+  scanDisk(): Promise<LibrarySnapshot>;
+  generateCharacterFolders(): Promise<{ created: number; basePath: string }>;
+  installModArchive(filePath: string, characterId?: string): Promise<ModItem>;
+  toggleMod(modId: string, enabled: boolean): Promise<LibrarySnapshot>;
+  disableAllMods(): Promise<LibrarySnapshot>;
+  randomizeMods(): Promise<LibrarySnapshot>;
+  assignModCharacter(modId: string, characterId: string): Promise<LibrarySnapshot>;
+  updateModMeta(
+    modId: string,
+    patch: Partial<
+      Pick<
+        ModItem,
+        | 'name'
+        | 'favorite'
+        | 'locked'
+        | 'tags'
+        | 'author'
+        | 'version'
+        | 'notes'
+        | 'characterId'
+        | 'category'
+      >
+    >
+  ): Promise<LibrarySnapshot>;
+  setModThumbnail(modId: string, imageDataUrlOrPath: string): Promise<LibrarySnapshot>;
+  deleteMod(modId: string): Promise<LibrarySnapshot>;
+  createRollbackBackup(modId: string): Promise<LibrarySnapshot>;
+  restoreRollbackBackup(modId: string): Promise<LibrarySnapshot>;
+  autoSortUnassigned(): Promise<{ moved: number; snapshot: LibrarySnapshot }>;
+
+  // INI keybind editor & Mod Inspector / Auto-Fix / Overlay
+  saveModIniBinding(params: {
+    modId: string;
+    fileRelPath: string;
+    section: string;
+    key: string;
+    activeValue?: string;
+  }): Promise<LibrarySnapshot>;
+  setModConstantValue(params: {
+    modId: string;
+    fileRelPath: string;
+    varName: string;
+    value: string;
+  }): Promise<LibrarySnapshot>;
+  autoFixMod(modId?: string): Promise<ModFixReport>;
+  inspectModAssets(modId: string): Promise<ModInspectionData>;
+  toggleOverlayWindow(forceOpen?: boolean): Promise<{ open: boolean }>;
+
+  // Loadout presets
+  savePreset(name: string, description?: string): Promise<LibrarySnapshot>;
+  applyPreset(presetId: string): Promise<LibrarySnapshot>;
+  deletePreset(presetId: string): Promise<LibrarySnapshot>;
+
+  // Modding modes & Pak loader diagnostics
+  setModdingMode(mode: ModdingMode): Promise<{
+    ok: boolean;
+    mode: ModdingMode;
+    deployed: number;
+    withheld: number;
+    warnings: string[];
+    snapshot: LibrarySnapshot;
+    config: SilveriumConfig;
+  }>;
+  getPakLoaderStatus(): Promise<PakLoaderStatus>;
+
+  // Live game bridge
+  getGameStatus(): Promise<GameLiveStatus>;
+  triggerF10Reload(
+    mode?: 'postmessage' | 'sendinput'
+  ): Promise<{ ok: boolean; method: string; error?: string }>;
+  launchGame(target?: LaunchTarget): Promise<{
+    ok: boolean;
+    launchedExe?: string;
+    usedTarget?: LaunchTarget;
+    note?: string;
+    error?: string;
+  }>;
+
+  // GameBanana integration
+  gbGetCategories(): Promise<GbCategory[]>;
+  gbGetFeed(params: {
+    page?: number;
+    perPage?: number;
+    sort?: string;
+    categoryId?: number;
+    search?: string;
+  }): Promise<{
+    items: GbModSummary[];
+    total: number;
+    page: number;
+    isComplete: boolean;
+  }>;
+  gbGetModDetail(modId: number): Promise<GbModDetail>;
+  gbDownloadAndInstall(params: {
+    modId: number;
+    fileId: number;
+    downloadUrl: string;
+    fileName: string;
+    modName: string;
+    authorName?: string;
+    thumbnailUrl?: string;
+    characterId?: string;
+  }): Promise<ModItem>;
+
+  // Cloud DB & UE5 Engine tweaks
+  syncCloudDb(): Promise<{
+    ok: boolean;
+    added: number;
+    updated: number;
+    message: string;
+    config?: SilveriumConfig;
+  }>;
+  getUe5Tweaks(): Promise<Ue5TweakPreset[]>;
+  applyUe5Tweaks(tweakIds: string[]): Promise<{
+    ok: boolean;
+    configPath: string;
+    tweaks: Ue5TweakPreset[];
+    error?: string;
+  }>;
+  restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: string }>;
+
+  // Main -> Renderer push events
+  onModsUpdated(cb: (snapshot: LibrarySnapshot) => void): () => void;
+  onGameStatus(cb: (status: GameLiveStatus) => void): () => void;
+  onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    silverium: SilveriumAPI;
+    __silveriumSetView?: (
+      view: NavTab | 'support' | 'viewer' | 'transparency' | 'overlay'
+    ) => void;
+  }
+}
