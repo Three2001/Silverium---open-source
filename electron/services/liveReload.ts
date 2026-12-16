@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type {
@@ -30,7 +31,7 @@ const BLOCKED_PROXY_DLLS = ['version.dll'];
 
 const UNIVERSAL_SIG_BYPASS_URL =
   'https://github.com/rm-NoobInCoding/UniversalSigBypasser/releases/download/v1.2/SigBypasser_v1.2.zip';
-const ULTIMATE_ASI_LOADER_FALLBACK_URL =
+const ULTIMATE_ASI_LOADER_URL =
   'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip';
 
 let lastReloadAt: number | undefined;
@@ -38,6 +39,31 @@ let cachedStatus: GameLiveStatus | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
 let launchGuardianTimer: NodeJS.Timeout | null = null;
 let lastInMemoryAsiVerified = false;
+
+function sha256FileSync(filePath: string): string | null {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+function hasVerifiedUalWinmm(dirPath: string): boolean {
+  const dllHash = sha256FileSync(path.join(dirPath, 'winmm.dll'));
+  const stampPath = path.join(dirPath, 'ual-winmm.sha256');
+  if (!dllHash || !fs.existsSync(stampPath)) return false;
+  return fs.readFileSync(stampPath, 'utf-8').trim() === dllHash;
+}
+
+function getExpectedUalWinmmHash(): string | null {
+  for (const dir of [getBundledRuntimeDir(), getRuntimeVaultDir()]) {
+    if (dir && hasVerifiedUalWinmm(dir)) {
+      return fs.readFileSync(path.join(dir, 'ual-winmm.sha256'), 'utf-8').trim();
+    }
+  }
+  return null;
+}
 
 function findFileRecursiveSync(
   dir: string,
@@ -58,16 +84,18 @@ function findFileRecursiveSync(
 
 async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   const existing = getBundledRuntimeDir();
-  if (existing) {
-    const files = fs.readdirSync(existing).map((f) => f.toLowerCase());
-    if (files.includes('winmm.dll') && files.some((f) => f.endsWith('.asi'))) {
-      return existing;
-    }
+  if (
+    existing &&
+    hasVerifiedUalWinmm(existing) &&
+    fs.existsSync(path.join(existing, 'UniversalSigBypasser.asi'))
+  ) {
+    return existing;
   }
 
   const vaultDir = getRuntimeVaultDir();
   ensureDirSync(vaultDir);
   const winmmDest = path.join(vaultDir, 'winmm.dll');
+  const stampDest = path.join(vaultDir, 'ual-winmm.sha256');
   const asiDest = path.join(vaultDir, 'UniversalSigBypasser.asi');
 
   // Remove any old blocked version.dll in vault
@@ -80,7 +108,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
     }
   }
 
-  if (fs.existsSync(winmmDest) && fs.existsSync(asiDest)) {
+  if (hasVerifiedUalWinmm(vaultDir) && fs.existsSync(asiDest)) {
     return vaultDir;
   }
 
@@ -113,18 +141,27 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   };
 
   try {
-    const asiDir = await downloadZipAndExtract(UNIVERSAL_SIG_BYPASS_URL, 'bypasser');
-    const asi = findFileRecursiveSync(asiDir, (n) => /\.asi$/i.test(n));
-    if (asi) fs.copyFileSync(asi, asiDest);
+    if (!hasVerifiedUalWinmm(vaultDir)) {
+      const loaderDir = await downloadZipAndExtract(ULTIMATE_ASI_LOADER_URL, 'loader');
+      const dinput8 = findFileRecursiveSync(
+        loaderDir,
+        (n) => n.toLowerCase() === 'dinput8.dll'
+      );
+      if (!dinput8) {
+        throw new Error('dinput8.dll missing from Ultimate-ASI-Loader_x64.zip');
+      }
+      fs.copyFileSync(dinput8, winmmDest);
+      const hash = sha256FileSync(winmmDest);
+      if (hash) fs.writeFileSync(stampDest, hash, 'utf-8');
+    }
 
-    // SigBypasser_v1.2.zip includes Ultimate ASI Loader x64 as dsound.dll -> copy as winmm.dll
-    const bundledDll = findFileRecursiveSync(asiDir, (n) => /\.dll$/i.test(n));
-    if (bundledDll) {
-      fs.copyFileSync(bundledDll, winmmDest);
-    } else if (!fs.existsSync(winmmDest)) {
-      const loaderDir = await downloadZipAndExtract(ULTIMATE_ASI_LOADER_FALLBACK_URL, 'loader');
-      const dll = findFileRecursiveSync(loaderDir, (n) => /\.dll$/i.test(n));
-      if (dll) fs.copyFileSync(dll, winmmDest);
+    if (!fs.existsSync(asiDest)) {
+      const asiDir = await downloadZipAndExtract(UNIVERSAL_SIG_BYPASS_URL, 'bypasser');
+      const asi = findFileRecursiveSync(
+        asiDir,
+        (n) => n.toLowerCase() === 'universalsigbypasser.asi'
+      );
+      if (asi) fs.copyFileSync(asi, asiDest);
     }
   } finally {
     try {
@@ -134,7 +171,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
     }
   }
 
-  return fs.existsSync(winmmDest) && fs.existsSync(asiDest) ? vaultDir : getBundledRuntimeDir();
+  return hasVerifiedUalWinmm(vaultDir) && fs.existsSync(asiDest) ? vaultDir : null;
 }
 
 export function isXxmiSpmiInstalled(cfg: SilveriumConfig): boolean {
@@ -164,6 +201,7 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
   let asiLoaderFile: string | undefined;
   let sigBypassPluginFile: string | undefined;
   let hasBlockedVersionDll = false;
+  let hasStaleWinmmDll = false;
 
   if (cfg.win64PluginsPath && fs.existsSync(cfg.win64PluginsPath)) {
     try {
@@ -174,17 +212,20 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
       asiLoaderFile = rootFiles.find((f) =>
         ALLOWED_ASI_PROXY_DLLS.includes(f.toLowerCase())
       );
+      if (asiLoaderFile && asiLoaderFile.toLowerCase() === 'winmm.dll') {
+        const expectedHash = getExpectedUalWinmmHash();
+        const deployedHash = sha256FileSync(path.join(cfg.win64PluginsPath, asiLoaderFile));
+        if (expectedHash && deployedHash !== expectedHash) {
+          hasStaleWinmmDll = true;
+        }
+      }
 
-      const pluginsSub = path.join(cfg.win64PluginsPath, 'Plugins');
-      const subFiles = fs.existsSync(pluginsSub) ? fs.readdirSync(pluginsSub) : [];
-      const allFiles = [...rootFiles, ...subFiles];
-
-      sigBypassPluginFile =
-        allFiles.find((f) =>
-          /(universalsigbypasser|silverium|sigbypass|pakbypass|utocbypass|pakloader).*\.asi$/i.test(
-            f
-          )
-        ) || allFiles.find((f) => /\.asi$/i.test(f));
+      // ThirteenAG Ultimate ASI Loader scans Binaries\Win64\, scripts\, and plugins\
+      sigBypassPluginFile = rootFiles.find((f) =>
+        /(universalsigbypasser|silverium|sigbypass|pakbypass|utocbypass|pakloader).*\.asi$/i.test(
+          f
+        )
+      );
     } catch {
       // ignore read errors
     }
@@ -192,13 +233,25 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
 
   const asiLoaderPresent = Boolean(asiLoaderFile);
   const sigBypassPluginPresent = Boolean(sigBypassPluginFile);
-  const canLoadUnsignedPaks = asiLoaderPresent && sigBypassPluginPresent && !hasBlockedVersionDll;
+  const gameRunningWithoutAsi = Boolean(cachedStatus?.running) && !lastInMemoryAsiVerified;
+  const canLoadUnsignedPaks =
+    asiLoaderPresent &&
+    sigBypassPluginPresent &&
+    !hasBlockedVersionDll &&
+    !hasStaleWinmmDll &&
+    !gameRunningWithoutAsi;
 
   let advice = lastInMemoryAsiVerified
     ? `Verified in memory! ${asiLoaderFile} + ${sigBypassPluginFile} are loaded inside SilverPalaceClient-Win64-Shipping.exe.`
     : `winmm.dll + ${sigBypassPluginFile || 'UniversalSigBypasser.asi'} deployed in Binaries\\Win64 — restart Silver Palace after toggling .pak mods.`;
 
-  if (hasBlockedVersionDll) {
+  if (gameRunningWithoutAsi && asiLoaderPresent) {
+    advice =
+      'WARNING: winmm.dll is loaded, but 0 .asi plugins initialized in SilverPalaceClient-Win64-Shipping.exe. Close game and click "Deploy Pak Runtime" to refresh Ultimate ASI Loader.';
+  } else if (hasStaleWinmmDll) {
+    advice =
+      'Outdated/non-UAL winmm.dll detected in Binaries\\Win64 — click "Deploy Pak Runtime" to replace with official ThirteenAG x64 Ultimate ASI Loader.';
+  } else if (hasBlockedVersionDll) {
     advice =
       'Blocked version.dll detected in Binaries\\Win64 — click "Deploy Pak Runtime" to swap it for Silver Palace-compatible winmm.dll.';
   } else if (!canLoadUnsignedPaks) {
@@ -209,7 +262,11 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
   return {
     bundledRuntimeAvailable: true,
     asiLoaderPresent,
-    asiLoaderFile: hasBlockedVersionDll ? 'version.dll (Blocked — needs winmm.dll)' : asiLoaderFile,
+    asiLoaderFile: hasBlockedVersionDll
+      ? 'version.dll (Blocked — needs winmm.dll)'
+      : hasStaleWinmmDll
+        ? 'winmm.dll (Outdated — click Deploy)'
+        : asiLoaderFile,
     sigBypassPluginPresent,
     sigBypassPluginFile,
     pakModsEnabled,
@@ -264,22 +321,18 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
   }
 
   const deployedFiles: string[] = [];
-  const entries = fs.readdirSync(runtimeDir, { withFileTypes: true });
-  for (const entry of entries) {
-    if (!entry.isFile() || !/\.(dll|asi|ini)$/i.test(entry.name)) continue;
-    if (BLOCKED_PROXY_DLLS.includes(entry.name.toLowerCase())) continue;
-
-    const src = path.join(runtimeDir, entry.name);
-    // If the runtime folder still had dsound.dll/dinput8.dll, deploy it as winmm.dll
-    const outName = /\.dll$/i.test(entry.name) ? 'winmm.dll' : entry.name;
-    const dst = path.join(cfg.win64PluginsPath, outName);
+  // Deploy winmm.dll + UniversalSigBypasser.asi directly into Binaries\Win64\ (UAL pass-1 scan root)
+  for (const fileName of ['winmm.dll', 'UniversalSigBypasser.asi']) {
+    const src = path.join(runtimeDir, fileName);
+    if (!fs.existsSync(src)) continue;
+    const dst = path.join(cfg.win64PluginsPath, fileName);
     const res = await copyFileWithElevation(src, dst);
     if (!res.ok) {
       return {
         ok: false,
         deployedFiles,
         status: getPakLoaderStatus(cfg),
-        error: res.error || `Failed to deploy ${outName}`,
+        error: res.error || `Failed to deploy ${fileName}`,
       };
     }
     deployedFiles.push(dst);
@@ -625,7 +678,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
   const launcherExe = cfg.launcherPath && fs.existsSync(cfg.launcherPath) ? cfg.launcherPath : '';
   const customArgs = (cfg.customLaunchArgs || '').trim();
 
-  // Deploy winmm.dll + UniversalSigBypasser.asi and guard against Launcher file sweeps!
+  // Deploy official ThirteenAG winmm.dll + UniversalSigBypasser.asi and guard against Launcher file sweeps!
   if (mode === 'hybrid') {
     await deployBundledPakRuntime(cfg);
     startLaunchRuntimeGuardian(cfg);

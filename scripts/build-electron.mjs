@@ -1,8 +1,10 @@
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   unlinkSync,
@@ -70,49 +72,66 @@ async function downloadAndExtractZip(url, destDir) {
   }
 }
 
+function sha256File(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
 async function ensureNativePakRuntime() {
   const winmmPath = join(runtimeDir, 'winmm.dll');
+  const stampPath = join(runtimeDir, 'ual-winmm.sha256');
   const asiPath = join(runtimeDir, 'UniversalSigBypasser.asi');
-  if (existsSync(winmmPath) && existsSync(asiPath)) {
-    console.log('[build-electron] Native UE5 Pak Runtime (winmm.dll + UniversalSigBypasser.asi) ready.');
+
+  const validStamp =
+    existsSync(winmmPath) &&
+    existsSync(stampPath) &&
+    readFileSync(stampPath, 'utf-8').trim() === sha256File(winmmPath);
+
+  if (validStamp && existsSync(asiPath)) {
+    console.log(
+      '[build-electron] Official ThirteenAG winmm.dll + UniversalSigBypasser.asi verified in resources/runtime/'
+    );
     return;
   }
 
-  console.log('[build-electron] Fetching UE5 Pak Runtime (winmm.dll + UniversalSigBypasser.asi)...');
+  console.log(
+    '[build-electron] Fetching official ThirteenAG Ultimate-ASI-Loader_x64.zip (dinput8.dll -> winmm.dll) + UniversalSigBypasser.asi...'
+  );
   const tmpDir = resolve(rootDir, '.tmp-runtime-fetch');
   try {
     rmSync(tmpDir, { recursive: true, force: true });
 
-    // SigBypasser_v1.2.zip contains BOTH Ultimate ASI Loader x64 (dsound.dll) and UniversalSigBypasser.asi
+    // 1. Official ThirteenAG x64 Ultimate ASI Loader: dinput8.dll -> winmm.dll
+    const loaderTmp = join(tmpDir, 'loader');
+    await downloadAndExtractZip(
+      'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip',
+      loaderTmp
+    );
+    const officialDinput8 = findFileRecursive(
+      loaderTmp,
+      (n) => n.toLowerCase() === 'dinput8.dll'
+    );
+    if (!officialDinput8) {
+      throw new Error('dinput8.dll not found inside Ultimate-ASI-Loader_x64.zip');
+    }
+    copyFileSync(officialDinput8, winmmPath);
+    writeFileSync(stampPath, sha256File(winmmPath), 'utf-8');
+
+    // 2. Extract ONLY UniversalSigBypasser.asi from SigBypasser_v1.2.zip (do NOT touch its dsound.dll)
     const bypassTmp = join(tmpDir, 'bypasser');
     await downloadAndExtractZip(
       'https://github.com/rm-NoobInCoding/UniversalSigBypasser/releases/download/v1.2/SigBypasser_v1.2.zip',
       bypassTmp
     );
-
-    const foundAsi = findFileRecursive(bypassTmp, (n) => /\.asi$/i.test(n));
+    const foundAsi = findFileRecursive(
+      bypassTmp,
+      (n) => n.toLowerCase() === 'universalsigbypasser.asi'
+    );
     if (foundAsi) {
       copyFileSync(foundAsi, asiPath);
     }
 
-    // Rename the bundled x64 Ultimate ASI Loader DLL -> winmm.dll (allowed by Silver Palace)
-    const bundledLoaderDll = findFileRecursive(bypassTmp, (n) => /\.dll$/i.test(n));
-    if (bundledLoaderDll) {
-      copyFileSync(bundledLoaderDll, winmmPath);
-    } else if (!existsSync(winmmPath)) {
-      const loaderTmp = join(tmpDir, 'loader');
-      await downloadAndExtractZip(
-        'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip',
-        loaderTmp
-      );
-      const fallbackDll = findFileRecursive(loaderTmp, (n) => /\.dll$/i.test(n));
-      if (fallbackDll) {
-        copyFileSync(fallbackDll, winmmPath);
-      }
-    }
-
     console.log(
-      `[build-electron] Bundled winmm.dll (${existsSync(winmmPath)}) + UniversalSigBypasser.asi (${existsSync(asiPath)})`
+      `[build-electron] Bundled official winmm.dll (${existsSync(winmmPath)}) + UniversalSigBypasser.asi (${existsSync(asiPath)})`
     );
   } catch (err) {
     console.warn(
