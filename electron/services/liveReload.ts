@@ -32,7 +32,6 @@ const execFileAsync = promisify(execFile);
 
 const SHIPPING_PROCESS_NAME = 'SilverPalaceClient-Win64-Shipping';
 const SILVERIUM_RUNTIME_ASI = 'SilveriumRuntime.asi';
-// Note: version.dll and dxgi.dll are blocked by Silver Palace ACE; winmm.dll / dsound.dll are allowed.
 const ALLOWED_ASI_PROXY_DLLS = ['winmm.dll', 'dsound.dll', 'dinput8.dll'];
 const BLOCKED_OR_LEGACY_WIN64_FILES = [
   'version.dll',
@@ -98,33 +97,26 @@ function findFileRecursiveSync(
 
 async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   const bundled = getBundledRuntimeDir();
-  if (
-    bundled &&
-    hasVerifiedUalWinmm(bundled) &&
-    fs.existsSync(path.join(bundled, SILVERIUM_RUNTIME_ASI))
-  ) {
-    return bundled;
-  }
-
   const vaultDir = getRuntimeVaultDir();
   ensureDirSync(vaultDir);
+
   const winmmDest = path.join(vaultDir, 'winmm.dll');
   const stampDest = path.join(vaultDir, 'ual-winmm.sha256');
   const asiDest = path.join(vaultDir, SILVERIUM_RUNTIME_ASI);
 
-  // Copy bundled winmm.dll / SilveriumRuntime.asi if either already exists locally
-  if (bundled) {
-    if (!hasVerifiedUalWinmm(vaultDir) && hasVerifiedUalWinmm(bundled)) {
-      fs.copyFileSync(path.join(bundled, 'winmm.dll'), winmmDest);
-      fs.copyFileSync(path.join(bundled, 'ual-winmm.sha256'), stampDest);
-    }
-    const bundledAsi = path.join(bundled, SILVERIUM_RUNTIME_ASI);
-    if (!fs.existsSync(asiDest) && fs.existsSync(bundledAsi)) {
-      fs.copyFileSync(bundledAsi, asiDest);
-    }
+  // Always prefer fresh bundled resources/runtime if present (e.g. after git pull)
+  if (
+    bundled &&
+    path.resolve(bundled).toLowerCase() !== path.resolve(vaultDir).toLowerCase() &&
+    hasVerifiedUalWinmm(bundled) &&
+    fs.existsSync(path.join(bundled, SILVERIUM_RUNTIME_ASI))
+  ) {
+    fs.copyFileSync(path.join(bundled, 'winmm.dll'), winmmDest);
+    fs.copyFileSync(path.join(bundled, 'ual-winmm.sha256'), stampDest);
+    fs.copyFileSync(path.join(bundled, SILVERIUM_RUNTIME_ASI), asiDest);
+    return bundled;
   }
 
-  // Clean out legacy files in vault
   for (const oldFile of ['version.dll', 'UniversalSigBypasser.asi']) {
     const p = path.join(vaultDir, oldFile);
     if (fs.existsSync(p)) {
@@ -146,7 +138,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   try {
     if (!hasVerifiedUalWinmm(vaultDir)) {
       const res = await fetch(ULTIMATE_ASI_LOADER_URL, {
-        headers: { 'User-Agent': 'Silverium/1.3.0' },
+        headers: { 'User-Agent': 'Silverium/1.3.1' },
         redirect: 'follow',
         signal: AbortSignal.timeout(25000),
       });
@@ -182,7 +174,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
       for (const candidateUrl of [SILVERIUM_RUNTIME_RAW_URL, SILVERIUM_RUNTIME_RELEASE_URL]) {
         try {
           const res = await fetch(candidateUrl, {
-            headers: { 'User-Agent': 'Silverium/1.3.0' },
+            headers: { 'User-Agent': 'Silverium/1.3.1' },
             redirect: 'follow',
             signal: AbortSignal.timeout(20000),
           });
@@ -269,55 +261,55 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
 
   const telemetry = readRuntimeTelemetry(cfg.win64PluginsPath);
   const runningPid = cachedStatus?.running ? cachedStatus.pid : undefined;
-  const telemetryMatchesLiveSession = Boolean(
-    telemetry && (!runningPid || telemetry.pid === runningPid)
+  const telemetryMatchesRunningPid = Boolean(
+    runningPid && telemetry && telemetry.pid === runningPid
   );
+  const inMemoryActive = Boolean(lastInMemoryAsiVerified || telemetryMatchesRunningPid);
 
-  const fpakPatched = telemetryMatchesLiveSession ? telemetry?.fpakPatched : undefined;
-  const iostorePatched = telemetryMatchesLiveSession ? telemetry?.iostorePatched : undefined;
-  const unmountProtected = telemetryMatchesLiveSession
-    ? Boolean(telemetry?.unmountHooked || telemetry?.mountHooked)
-    : undefined;
+  const fpakPatched = telemetry?.fpakPatched;
+  const iostorePatched = telemetry?.iostorePatched;
+  const unmountProtected = Boolean(telemetry?.unmountHooked || telemetry?.mountHooked);
+
   const patternMismatch = Boolean(
-    telemetryMatchesLiveSession &&
+    telemetryMatchesRunningPid &&
       telemetry &&
-      (!telemetry.fpakPatched || !telemetry.iostorePatched)
+      (!telemetry.fpakPatched || !telemetry.iostorePatched || !telemetry.mountHooked)
   );
 
   const asiLoaderPresent = Boolean(asiLoaderFile);
   const sigBypassPluginPresent = Boolean(sigBypassPluginFile);
-  const gameRunningWithoutAsi = Boolean(cachedStatus?.running) && !lastInMemoryAsiVerified;
+  const gameRunningWithoutAsi = Boolean(cachedStatus?.running) && !inMemoryActive;
 
-  const canLoadUnsignedPaks =
+  const filesDeployedCleanly =
     asiLoaderPresent &&
     sigBypassPluginPresent &&
     !hasBlockedProxyDll &&
     !hasLegacyBypassAsi &&
     !hasStaleWinmmDll &&
-    !gameRunningWithoutAsi &&
-    !patternMismatch;
+    !gameRunningWithoutAsi;
+
+  const canLoadUnsignedPaks = filesDeployedCleanly;
 
   let advice =
-    lastInMemoryAsiVerified && telemetryMatchesLiveSession && !patternMismatch
-      ? `Verified in 1.0.1.11+ memory! FPak + IoStore + Unmount Shield active (${telemetry?.mountedPaks ?? 0} container(s) mounted, ${telemetry?.blockedUnmounts ?? 0} unmount sweeps blocked).`
+    inMemoryActive && !patternMismatch
+      ? `Verified in 1.0.1.11+ memory (PID ${runningPid})! FPak + IoStore + Unmount Shield active (${telemetry?.mountedPaks ?? 0} container(s) mounted, ${telemetry?.blockedUnmounts ?? 0} unmount sweeps blocked).`
       : `winmm.dll + ${SILVERIUM_RUNTIME_ASI} staged in Binaries\\Win64 — mods mount automatically from SilveriumMods on game boot.`;
 
-  if (patternMismatch) {
-    advice =
-      'Silver Palace binary updated and one or more signature hooks missed — click "Sync Cloud DB" in Settings to pull updated patterns.';
+  if (patternMismatch && telemetry) {
+    advice = `SilveriumRuntime v${telemetry.runtimeVersion} attached to PID ${telemetry.pid} — unmatched hooks: [${telemetry.unmatchedTargets.join(', ')}]. Check Binaries\\Win64\\SilveriumProbe.txt or click Sync Cloud Patterns.`;
   } else if (hasLegacyBypassAsi) {
     advice =
-      'Legacy UniversalSigBypasser.asi detected (incompatible with 1.0.1.11 unmount sweep) — click "Deploy Pak Runtime" to upgrade to SilveriumRuntime.asi.';
+      'Legacy UniversalSigBypasser.asi detected (incompatible with 1.0.1.11) — click "Verify / Refresh Runtime" to upgrade.';
   } else if (gameRunningWithoutAsi && asiLoaderPresent) {
     advice =
-      'WARNING: Game is running, but SilveriumRuntime.asi is not loaded in memory. Close Silver Palace (and clear any stuck background PID) then click "Deploy Pak Runtime".';
+      'Game started before runtime was deployed — close Silver Palace once and relaunch so winmm.dll attaches.';
   } else if (hasStaleWinmmDll) {
     advice =
-      'Outdated/non-UAL winmm.dll detected in Binaries\\Win64 — click "Deploy Pak Runtime" to refresh Ultimate ASI Loader.';
+      'Outdated winmm.dll detected in Binaries\\Win64 — click "Deploy Pak Runtime" to refresh.';
   } else if (hasBlockedProxyDll) {
     advice =
-      'ACE-blocked proxy DLL (version.dll / dxgi.dll) detected in Binaries\\Win64 — click "Deploy Pak Runtime" to clean it automatically.';
-  } else if (!canLoadUnsignedPaks) {
+      'ACE-blocked proxy DLL (version.dll / dxgi.dll) detected — click "Deploy Pak Runtime" to clean.';
+  } else if (!filesDeployedCleanly) {
     advice =
       'Click "Deploy Pak Runtime" (or Launch Game in Hybrid mode) to install winmm.dll + SilveriumRuntime.asi into Binaries\\Win64.';
   }
@@ -326,13 +318,13 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
     bundledRuntimeAvailable: true,
     asiLoaderPresent,
     asiLoaderFile: hasBlockedProxyDll
-      ? 'Blocked Proxy DLL Detected (click Deploy to clean)'
+      ? 'Blocked Proxy DLL Detected (click Deploy)'
       : hasStaleWinmmDll
         ? 'winmm.dll (Outdated — click Deploy)'
         : asiLoaderFile,
     sigBypassPluginPresent,
     sigBypassPluginFile: hasLegacyBypassAsi
-      ? 'UniversalSigBypasser.asi (Outdated — click Deploy)'
+      ? 'UniversalSigBypasser.asi (Outdated)'
       : sigBypassPluginFile,
     pakModsEnabled,
     canLoadUnsignedPaks,
@@ -363,7 +355,6 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
     };
   }
 
-  // Sweep blocked proxy DLLs and obsolete UniversalSigBypasser.asi first
   for (const obsolete of BLOCKED_OR_LEGACY_WIN64_FILES) {
     for (const candidate of [
       path.join(cfg.win64PluginsPath, obsolete),
@@ -442,6 +433,7 @@ export async function withdrawBundledPakRuntime(cfgInput?: SilveriumConfig): Pro
     SILVERIUM_PATTERNS_FILENAME,
     SILVERIUM_TELEMETRY_FILENAME,
     'SilveriumRuntime.log',
+    'SilveriumProbe.txt',
   ]);
 
   const runtimeDir = getBundledRuntimeDir();
@@ -561,9 +553,13 @@ if ($procs.Count -gt 0) {
     // Process not running or PowerShell check timed out
   }
 
-  lastInMemoryAsiVerified = running && asiLoadedInProcess;
+  // Also check telemetry PID directly so elevated C:\Program Files game sessions
+  // (where non-admin PowerShell cannot read $active.Modules) still verify cleanly.
+  const telemetry = readRuntimeTelemetry(cfg.win64PluginsPath);
+  const verifiedByTelemetry = Boolean(running && pid && telemetry && telemetry.pid === pid);
+  lastInMemoryAsiVerified = running && (asiLoadedInProcess || verifiedByTelemetry);
 
-  const status: GameLiveStatus = {
+  cachedStatus = {
     running,
     pid,
     zombiePids: zombiePids.length > 0 ? zombiePids : undefined,
@@ -574,10 +570,9 @@ if ($procs.Count -gt 0) {
     overlayOpen: isOverlayOpen(),
     rpcConnected: isDiscordRpcConnected(),
     moddingMode: cfg.moddingMode || 'hybrid',
-    pakLoader: getPakLoaderStatus(cfg),
   };
-  cachedStatus = status;
-  return status;
+  cachedStatus.pakLoader = getPakLoaderStatus(cfg);
+  return cachedStatus;
 }
 
 export async function killZombieProcesses(): Promise<{
