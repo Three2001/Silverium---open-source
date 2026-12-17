@@ -15,6 +15,7 @@ import type {
   ModIniKeybind,
   ModItem,
   ModPreset,
+  RuntimePatternConfig,
   SilveriumConfig,
 } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
@@ -38,6 +39,7 @@ import {
   triggerF10Reload,
   withdrawBundledPakRuntime,
 } from './liveReload';
+import { syncPatternsToDisk } from './runtimePatterns';
 
 const execFileAsync = promisify(execFile);
 
@@ -51,6 +53,15 @@ const PROTECTED_WIN64_FILES = new Set([
   'tbb.dll',
   'tbb12.dll',
   'tbbmalloc.dll',
+  // Silverium Runtime & ACE-blocked proxy guardrails
+  'winmm.dll',
+  'silveriumruntime.asi',
+  'silveriumpatterns.json',
+  'silveriumruntime.json',
+  'silveriumruntime.log',
+  'universalsigbypasser.asi',
+  'version.dll',
+  'dxgi.dll',
 ]);
 
 const CATEGORY_FOLDER_NAMES = new Set([
@@ -1008,7 +1019,7 @@ async function deployModFiles(
     }
   }
 
-      if (mod.format === 'ue5-pak') {
+  if (mod.format === 'ue5-pak') {
     const modPakDir = path.join(cfg.ue5PakModsPath, mod.folderName);
     if (enabled) {
       if (fs.existsSync(modPakDir)) {
@@ -1028,8 +1039,10 @@ async function deployModFiles(
 
       const deployed: string[] = [];
       for (const [stem, groupFiles] of byStem.entries()) {
-        // Keep original stem if it already ends in _P or uses pakchunk naming (required by UE5 IoStore)
-        const keepOriginal = /_p$/i.test(stem) || /^pakchunk\d+/i.test(stem);
+        const hasIoStoreCompanion = groupFiles.some((f) => /\.(utoc|ucas)$/i.test(f));
+        // Never rename cooked UE5.4 IoStore (.utoc/.ucas) stems or pakchunk* containers
+        const keepOriginal =
+          hasIoStoreCompanion || /_p$/i.test(stem) || /^pakchunk\d+/i.test(stem);
         const targetStem = keepOriginal ? stem : `${stem}_P`;
         for (const file of groupFiles) {
           const ext = path.extname(file).toLowerCase();
@@ -1065,8 +1078,8 @@ async function deployModFiles(
       if (isDocFile(base)) return false;
       if (isProtectedWin64File(base)) return false;
       if (/^\.(ds_store|gitkeep)$/i.test(base)) return false;
-      if (/\.(asi|dll|ini|json|toml|cfg|yaml|yml)$/i.test(base)) return true;
-      if (/^plugins[\\/]/i.test(relPath)) return true;
+      if (/\.(asi|dll|ini|json|toml|cfg|yaml|yml|lua)$/i.test(base)) return true;
+      if (/^(plugins|scripts|mods|ue4ss)[\\/]/i.test(relPath)) return true;
       return false;
     };
 
@@ -1905,6 +1918,7 @@ export async function syncCloudDb(): Promise<{
           releaseUrl?: string;
           characters?: CharacterDef[];
           supporters?: Array<{ name: string; tier: string; since?: string }>;
+          runtimePatterns?: RuntimePatternConfig;
         }
       | CharacterDef[];
 
@@ -1965,13 +1979,18 @@ export async function syncCloudDb(): Promise<{
     if (cloudSupporters) patch.cloudSupporters = cloudSupporters;
     if (latestRemoteVersion) patch.latestRemoteVersion = latestRemoteVersion;
     if (latestReleaseUrl) patch.latestReleaseUrl = latestReleaseUrl;
+    if (!Array.isArray(payload) && payload.runtimePatterns?.targets?.length) {
+      patch.runtimePatterns = payload.runtimePatterns;
+    }
 
     const nextConfig = saveConfig(patch);
+    await syncPatternsToDisk(nextConfig);
+
     return {
       ok: true,
       added,
       updated,
-      message: `Synced Cloud DB: ${added} added, ${updated} updated${
+      message: `Synced Cloud DB & Runtime Patterns: ${added} added, ${updated} updated${
         latestRemoteVersion ? ` (latest v${latestRemoteVersion})` : ''
       }.`,
       config: nextConfig,
@@ -1984,5 +2003,59 @@ export async function syncCloudDb(): Promise<{
       message: `Cloud DB sync unreachable (${err instanceof Error ? err.message : String(err)}). Using built-in Silver Palace roster.`,
       config: cfg,
     };
+  }
+}
+
+export async function migrateLegacyPakDeployments(): Promise<void> {
+  const cfg = loadConfig();
+  const db = loadLibraryDb(cfg);
+  if (!cfg.win64PluginsPath) return;
+
+  // Derive SilverPalace\Content\Paks\~mods from SilverPalace\Binaries\Win64
+  const silverPalaceDir = path.resolve(cfg.win64PluginsPath, '..', '..');
+  const legacyTildeMods = path.join(silverPalaceDir, 'Content', 'Paks', '~mods');
+
+  let changed = false;
+  for (const mod of db.mods) {
+    if (mod.format !== 'ue5-pak') continue;
+    const legacyModDir = path.join(legacyTildeMods, mod.folderName);
+    const hasStaleLegacyDir = fs.existsSync(legacyModDir);
+    const pointsToLegacy = Boolean(
+      mod.deployedPath && /[\\/]content[\\/]paks[\\/]~?mods/i.test(mod.deployedPath)
+    );
+
+    if (hasStaleLegacyDir) {
+      await removePathWithElevation(legacyModDir);
+    }
+    if (pointsToLegacy || hasStaleLegacyDir) {
+      const activeMode = cfg.moddingMode || 'hybrid';
+      if (mod.enabled && isModAllowedInMode(mod.format, activeMode)) {
+        mod.deployedPath = await deployModFiles(mod, true, cfg);
+      } else {
+        mod.deployedPath = undefined;
+        mod.deployedFiles = [];
+      }
+      changed = true;
+    }
+  }
+
+  // Remove ~mods folder itself if empty so Content\Paks is completely clean for 1.0.1.11+
+  if (fs.existsSync(legacyTildeMods)) {
+    try {
+      if (fs.readdirSync(legacyTildeMods).length === 0) {
+        await removePathWithElevation(legacyTildeMods);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if ((cfg.moddingMode || 'hybrid') === 'hybrid') {
+    await syncPatternsToDisk(cfg);
+  }
+
+  if (changed) {
+    saveLibraryDb(db);
+    notifyLibraryUpdated(buildSnapshot(cfg));
   }
 }

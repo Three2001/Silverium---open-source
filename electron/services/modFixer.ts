@@ -120,32 +120,37 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
       for (const pakPath of pakFiles) {
         const dir = path.dirname(pakPath);
         const stem = path.basename(pakPath, path.extname(pakPath));
-        if (!/_p$/i.test(stem)) {
+        const hasIoStoreCompanion =
+          fs.existsSync(path.join(dir, `${stem}.utoc`)) ||
+          fs.existsSync(path.join(dir, `${stem}.ucas`));
+
+        // Never rename UE5.4 IoStore (.utoc/.ucas) containers or pakchunk* stems —
+        // renaming cooked IoStore containers breaks internal container header resolution.
+        if (!hasIoStoreCompanion && !/_p$/i.test(stem) && !/^pakchunk\d+/i.test(stem)) {
           const newStem = `${stem}_99_P`;
           fs.renameSync(pakPath, path.join(dir, `${newStem}.pak`));
-          for (const companionExt of ['.utoc', '.ucas', '.sig']) {
-            const compOld = path.join(dir, `${stem}${companionExt}`);
-            if (fs.existsSync(compOld)) {
-              fs.renameSync(compOld, path.join(dir, `${newStem}${companionExt}`));
-            }
+          const sigOld = path.join(dir, `${stem}.sig`);
+          if (fs.existsSync(sigOld)) {
+            fs.renameSync(sigOld, path.join(dir, `${newStem}.sig`));
           }
           actions.push(`Added UE5 patch suffix: ${stem}.pak -> ${newStem}.pak`);
         }
       }
 
-      if (mod.enabled && actions.length > 0) {
+      const didModifySource = actions.some((a) => !a.startsWith('Created pre-fix rollback'));
+      if (mod.enabled && didModifySource) {
         await toggleMod(mod.id, true);
-        actions.push('Refreshed ~mods deployment');
+        actions.push('Refreshed SilveriumMods deployment');
       }
     } else if (mod.format === 'win64-asi') {
       const companions = getAllFiles(mod.sourcePath, 3).filter((f) =>
-        /\.(ini|json|toml|cfg|yaml|yml)$/i.test(f)
+        /\.(ini|json|toml|cfg|yaml|yml|lua)$/i.test(f)
       );
       if (mod.enabled) {
         await toggleMod(mod.id, true);
         if (companions.length > 0) {
           actions.push(
-            `Synced ${companions.length} companion config file(s) with Binaries\\Win64`
+            `Synced ${companions.length} companion config/script file(s) with Binaries\\Win64`
           );
         }
       }

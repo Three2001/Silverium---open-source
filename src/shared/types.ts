@@ -86,6 +86,40 @@ export interface ModPreset {
   createdAt: string;
 }
 
+export interface RuntimePatternTarget {
+  id: 'fpak_sig' | 'iostore_sig' | 'fpak_mount' | 'fpak_unmount' | string;
+  description?: string;
+  action: 'patch' | 'hook_mount' | 'hook_unmount' | 'ret_true';
+  offset?: number;
+  patchHex?: string;
+  patterns: string[];
+}
+
+export interface RuntimePatternConfig {
+  schemaVersion: number;
+  gameVersion: string;
+  updatedAt: string;
+  enableHeuristicFallback?: boolean;
+  pakMountOrderBase?: number;
+  targets: RuntimePatternTarget[];
+}
+
+export interface RuntimeTelemetryReport {
+  runtimeVersion: string;
+  pid: number;
+  timestamp: string;
+  exeSha256?: string;
+  exeSize?: number;
+  fpakPatched: boolean;
+  iostorePatched: boolean;
+  mountHooked: boolean;
+  unmountHooked: boolean;
+  mountedPaks: number;
+  blockedUnmounts: number;
+  matchedTargets: string[];
+  unmatchedTargets: string[];
+}
+
 export interface SilveriumConfig {
   launcherPath: string;
   xxmiLauncherExePath?: string;
@@ -114,7 +148,8 @@ export interface SilveriumConfig {
   overlayOpacity?: number;
   overlayBounds?: { x: number; y: number };
   moddingMode?: ModdingMode;
-  pakDeployFolder?: '~mods';
+  pakDeployFolder?: '~mods' | 'SilveriumMods';
+  runtimePatterns?: RuntimePatternConfig;
 }
 
 export interface PakLoaderStatus {
@@ -126,11 +161,19 @@ export interface PakLoaderStatus {
   pakModsEnabled: number;
   canLoadUnsignedPaks: boolean;
   advice: string;
+  runtimeVersion?: string;
+  fpakPatched?: boolean;
+  iostorePatched?: boolean;
+  unmountProtected?: boolean;
+  mountedPakCount?: number;
+  blockedUnmountCount?: number;
+  patternMismatch?: boolean;
 }
 
 export interface GameLiveStatus {
   running: boolean;
   pid?: number;
+  zombiePids?: number[];
   processName: string;
   pathsDetected: {
     launcher: boolean;
@@ -389,6 +432,7 @@ export interface SilveriumAPI {
 
   // Live game bridge
   getGameStatus(): Promise<GameLiveStatus>;
+  killZombieProcesses(): Promise<{ ok: boolean; killed: number; error?: string }>;
   triggerF10Reload(
     mode?: 'postmessage' | 'sendinput'
   ): Promise<{ ok: boolean; method: string; error?: string }>;

@@ -20,10 +20,11 @@ import {
   Settings2,
   Shield,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Wand2,
 } from 'lucide-react';
-import type { LaunchTarget, SilveriumConfig } from '../../../shared/types';
+import type { LaunchTarget, ModdingMode, SilveriumConfig } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import { useApp } from '../../state/AppContext';
 
@@ -83,15 +84,16 @@ const PATH_CARDS: PathCardConfig[] = [
   },
   {
     key: 'ue5PakModsPath',
-    label: 'UE5 ~mods (.pak / .utoc / .ucas)',
-    description: 'SilverPalace/Content/Paks/~mods folder for Unreal Engine 5 package overrides.',
+    label: 'UE5 SilveriumMods (.pak / .utoc / .ucas)',
+    description:
+      'SilverPalace/Binaries/Win64/SilveriumMods unmount-safe staging folder for 1.0.1.11+.',
     detectKey: 'ue5Paks',
   },
   {
     key: 'win64PluginsPath',
     label: 'Win64 Binaries & Pak Runtime Directory',
     description:
-      'SilverPalace/Binaries/Win64 directory for ASI proxy DLLs & Pak Signature .asi plugins.',
+      'SilverPalace/Binaries/Win64 directory for winmm.dll, SilveriumRuntime.asi & Win64 plugins.',
   },
   {
     key: 'ue5ConfigDir',
@@ -116,7 +118,7 @@ const LAUNCH_TARGET_OPTIONS: Array<{
     id: 'auto',
     title: 'Smart Launch (Auto)',
     subtitle:
-      'Wakes Official Launcher (deploying Silverium Pak Runtime in Hybrid mode) and switches to XXMI once SPMI is installed.',
+      'Wakes Official Launcher (deploying SilveriumRuntime.asi in Hybrid mode) and switches to XXMI once SPMI is installed.',
     badge: 'Recommended',
   },
   {
@@ -143,6 +145,9 @@ export function SettingsView() {
     config,
     updateConfig,
     gameStatus,
+    refreshLibrary,
+    handleSetModdingMode,
+    handleDeployPakRuntime,
     handleSyncCloudDb,
     openSupportModal,
     setTransparencyOpen,
@@ -166,6 +171,8 @@ export function SettingsView() {
   const [detecting, setDetecting] = useState(false);
   const [locatingRoot, setLocatingRoot] = useState(false);
   const [savingPaths, setSavingPaths] = useState(false);
+  const [generatingFolders, setGeneratingFolders] = useState(false);
+  const [switchingMode, setSwitchingMode] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
 
   const applyConfigToDrafts = (cfg: SilveriumConfig) => {
@@ -203,6 +210,10 @@ export function SettingsView() {
         await updateConfig(saved);
         applyConfigToDrafts(saved);
       }
+      if (card.key === 'managedLibraryPath' || card.key === 'xxmiModsPath') {
+        await window.silverium.scanDisk();
+        await refreshLibrary();
+      }
       notify(`Updated ${card.label}.`, 'success');
     } catch (err: unknown) {
       notify(err instanceof Error ? err.message : 'Could not open file browser.', 'error');
@@ -217,7 +228,7 @@ export function SettingsView() {
       await updateConfig(updated);
       applyConfigToDrafts(updated);
       notify(
-        'Located Silver Palace installation and populated Client, Shipping, ~mods, Win64 & Config paths!',
+        'Located Silver Palace installation and populated Client, Shipping, SilveriumMods, Win64 & Config paths!',
         'success'
       );
     } catch (err: unknown) {
@@ -253,6 +264,25 @@ export function SettingsView() {
     }
   };
 
+  const handleGenerateFolders = async () => {
+    setGeneratingFolders(true);
+    try {
+      const res = await window.silverium.generateCharacterFolders();
+      await window.silverium.scanDisk();
+      await refreshLibrary();
+      notify(
+        res.created > 0
+          ? `Created ${res.created} categorized Silver Palace folders in ${res.basePath}`
+          : `All categorized character folders are up to date in ${res.basePath}`,
+        'success'
+      );
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Failed to generate folders.', 'error');
+    } finally {
+      setGeneratingFolders(false);
+    }
+  };
+
   const handleOpenFolder = async (targetPath: string) => {
     if (!targetPath.trim()) {
       notify('Path is empty.', 'warning');
@@ -280,10 +310,21 @@ export function SettingsView() {
   const deployMethod = config?.deployMethod ?? 'junction';
   const nsfwMode = config?.nsfwMode ?? 'blur';
   const preferredLaunchTarget: LaunchTarget = config?.preferredLaunchTarget ?? 'auto';
+  const moddingMode: ModdingMode = config?.moddingMode ?? 'hybrid';
   const discordRpcEnabled = config?.discordRpcEnabled ?? true;
   const overlayEnabled = config?.overlayEnabled ?? true;
   const overlayOpacity = config?.overlayOpacity ?? 0.9;
   const spmiReady = Boolean(gameStatus.spmiReady);
+
+  const onSelectMode = async (mode: ModdingMode) => {
+    if (mode === moddingMode || switchingMode) return;
+    setSwitchingMode(true);
+    try {
+      await handleSetModdingMode(mode);
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto bg-[#090b14] px-6 py-6">
@@ -299,8 +340,8 @@ export function SettingsView() {
                 Settings &amp; Silver Palace Architecture
               </h1>
               <p className="text-xs text-[#8f9bbd]">
-                Configure Silver Palace installation paths, Smart Launch, In-Game Overlay, Discord
-                RPC, and Cloud DB.
+                Configure Silver Palace 1.0.1.11+ paths, Modding Modes, Smart Launch, In-Game
+                Overlay, Discord RPC, and Cloud DB.
               </p>
             </div>
           </div>
@@ -360,16 +401,33 @@ export function SettingsView() {
                 Game &amp; Mod Loader Paths
               </h2>
             </div>
-            <span className="text-[11px] text-[#8f9bbd]">
-              Tip: Installed on D:\ or E:\? Click{' '}
-              <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] text-[#8f9bbd]">
+                Tip: Installed on D:\ or E:\? Click{' '}
+                <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
+              </span>
+              <button
+                type="button"
+                disabled={generatingFolders}
+                onClick={handleGenerateFolders}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors disabled:opacity-50"
+              >
+                {generatingFolders ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-[#e5c17b]" />
+                ) : (
+                  <Sparkles className="h-3 w-3 text-[#e5c17b]" />
+                )}
+                Generate Character Folders
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">
             {PATH_CARDS.map((card) => {
               const value = pathDrafts[card.key] || '';
-              const detected = card.detectKey ? gameStatus.pathsDetected?.[card.detectKey] : Boolean(value);
+              const detected = card.detectKey
+                ? gameStatus.pathsDetected?.[card.detectKey]
+                : Boolean(value);
 
               return (
                 <div
@@ -435,24 +493,88 @@ export function SettingsView() {
           </div>
         </section>
 
-        {/* Section 2: Launch Mode & Custom Arguments */}
+        {/* Section 2: Modding Mode, Native Pak Runtime & Launch Behavior */}
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Rocket className="h-4 w-4 text-[#e5c17b]" />
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Game Launch Mode &amp; Custom Arguments
+                Modding Mode &amp; Game Launch Behavior
               </h2>
             </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
-                spmiReady
-                  ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
-                  : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
-              }`}
-            >
-              {spmiReady ? 'XXMI SPMI Installed' : 'SPMI Pending — Smart Launch wakes Official Launcher'}
-            </span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={moddingMode !== 'hybrid'}
+                onClick={() => void handleDeployPakRuntime()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#e5c17b]/35 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors disabled:opacity-40"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Deploy / Refresh Win64 Pak Runtime
+              </button>
+
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
+                  spmiReady
+                    ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                    : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                }`}
+              >
+                {spmiReady
+                  ? 'XXMI SPMI Installed'
+                  : 'SPMI Pending — Smart Launch wakes Official Launcher'}
+              </span>
+            </div>
+          </div>
+
+          {/* Modding Mode Selector */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {(
+              [
+                {
+                  id: 'safe',
+                  title: 'Safe / Vanilla Mode',
+                  badge: '0 Files on Disk',
+                  desc: 'Withdraws all .pak, .asi, and XXMI files from disk while remembering your enabled loadout.',
+                },
+                {
+                  id: 'hybrid',
+                  title: 'Hybrid Mode (Default)',
+                  badge: 'Pak + IoStore + XXMI',
+                  desc: 'Stages .pak/.utoc/.ucas into SilveriumMods with winmm.dll + SilveriumRuntime.asi alongside XXMI.',
+                },
+                {
+                  id: 'xxmi-only',
+                  title: 'XXMI-Only Mode',
+                  badge: '3DMigoto Only',
+                  desc: 'Deploys only XXMI shader/model junctions and withdraws UE5 .pak and Win64 .asi files.',
+                },
+              ] as const
+            ).map((m) => {
+              const active = moddingMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={switchingMode}
+                  onClick={() => void onSelectMode(m.id)}
+                  className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-all ${
+                    active
+                      ? 'bg-[#e5c17b]/12 border-[#e5c17b]/55'
+                      : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#dfe6f6]">{m.title}</span>
+                    <span className="rounded-full bg-[#e5c17b]/15 border border-[#e5c17b]/30 px-2 py-0.5 text-[9px] font-mono text-[#e5c17b]">
+                      {m.badge}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-[#8f9bbd] leading-relaxed">{m.desc}</p>
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -492,7 +614,7 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => {
-                  updateConfig({ customLaunchArgs: launchArgsDraft.trim() });
+                  void updateConfig({ customLaunchArgs: launchArgsDraft.trim() });
                   notify('Saved custom launch arguments.', 'success');
                 }}
                 className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:border-[#e5c17b]/45 transition-colors"
@@ -559,7 +681,7 @@ export function SettingsView() {
                     onClick={() => {
                       const clean = overlayHotkeyDraft.trim() || '+';
                       setOverlayHotkeyDraft(clean);
-                      updateConfig({ overlayHotkey: clean });
+                      void updateConfig({ overlayHotkey: clean });
                       notify(`Overlay hotkey set to ${clean}.`, 'success');
                     }}
                     className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b]"
@@ -582,7 +704,7 @@ export function SettingsView() {
                   max={100}
                   value={Math.round(overlayOpacity * 100)}
                   onChange={(e) =>
-                    updateConfig({ overlayOpacity: Number(e.target.value) / 100 })
+                    void updateConfig({ overlayOpacity: Number(e.target.value) / 100 })
                   }
                   className="w-full accent-[#e5c17b]"
                 />
@@ -693,7 +815,7 @@ export function SettingsView() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[#dfe6f6]">
-                    Classic DISABLED_ Folder Prefix
+                    Classic DISABLED Folder Prefix
                   </span>
                   <span className="rounded-full bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-0.5 text-[10px] text-[#8f9bbd]">
                     3DMigoto Standard
@@ -701,7 +823,7 @@ export function SettingsView() {
                 </div>
                 <p className="mt-1 text-xs text-[#8f9bbd]">
                   Toggles mods in-place by renaming folders with the{' '}
-                  <code className="font-mono text-[#dfe6f6]/80">DISABLED_</code> prefix understood
+                  <code className="font-mono text-[#dfe6f6]/80">DISABLED </code> prefix understood
                   by XXMI.
                 </p>
               </button>
@@ -765,18 +887,19 @@ export function SettingsView() {
           </section>
         </div>
 
-        {/* Section 5: Cloud Roster & Shader Hash Database */}
+        {/* Section 5: Cloud Roster & Runtime Pattern Sync */}
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Cloud className="h-4 w-4 text-[#e5c17b]" />
               <div>
                 <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  Cloud Roster &amp; Shader Hash Database
+                  Cloud Roster, Hash Migrations &amp; 1.0.1.11+ Runtime Patterns
                 </h2>
                 <p className="text-xs text-[#8f9bbd]">
-                  Pull new Silver Palace characters, hash migration maps, and patch definitions
-                  without reinstalling Silverium.
+                  Pull new Silver Palace characters, shader hash migrations, and{' '}
+                  <code className="font-mono text-[#e5c17b]">SilveriumPatterns.json</code> hook
+                  signatures without reinstalling Silverium.
                 </p>
               </div>
             </div>
@@ -842,7 +965,7 @@ export function SettingsView() {
                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_16px_rgba(229,193,123,0.25)] hover:brightness-110 transition-all"
               >
                 <Heart className="h-3.5 w-3.5 fill-current" />
-                Support 3 &amp; Community Links
+                Support {SILVERIUM_BRANDING.creatorName} &amp; Community Links
               </button>
 
               <button

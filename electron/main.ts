@@ -30,6 +30,7 @@ import {
   generateCharacterFolders,
   getLibrary,
   installModArchive,
+  migrateLegacyPakDeployments,
   randomizeMods,
   restoreRollbackBackup,
   saveModIniBinding,
@@ -49,12 +50,14 @@ import {
   deployBundledPakRuntime,
   getCachedGameStatus,
   getPakLoaderStatus,
+  killZombieProcesses,
   launchGame,
   queryGameStatus,
   startGameStatusPolling,
   stopGameStatusPolling,
   triggerF10Reload,
 } from './services/liveReload';
+import { syncPatternsToDisk } from './services/runtimePatterns';
 import {
   gbDownloadAndInstall,
   gbGetCategories,
@@ -166,6 +169,9 @@ function registerIpcHandlers(): void {
     if (partial.discordRpcEnabled !== undefined) {
       refreshDiscordRpc();
     }
+    if (partial.ue5PakModsPath !== undefined || partial.win64PluginsPath !== undefined) {
+      void syncPatternsToDisk(updated);
+    }
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
   });
@@ -184,6 +190,7 @@ function registerIpcHandlers(): void {
     } = current;
     const detected = detectSilverPalacePaths(preservedSettings);
     const saved = saveConfig(detected);
+    void syncPatternsToDisk(saved);
     sendToRenderer('game:status', getCachedGameStatus());
     return saved;
   });
@@ -222,6 +229,7 @@ function registerIpcHandlers(): void {
       target = result.filePaths[0];
     }
     const updated = locateGameRoot(target);
+    void syncPatternsToDisk(updated);
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
   });
@@ -364,6 +372,11 @@ function registerIpcHandlers(): void {
 
   // Live game bridge
   ipcMain.handle('game:getStatus', () => queryGameStatus());
+  ipcMain.handle('game:killZombies', async () => {
+    const res = await killZombieProcesses();
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
   ipcMain.handle('game:triggerF10Reload', (_e, mode?: 'postmessage' | 'sendinput') =>
     triggerF10Reload(mode, (status: GameLiveStatus) => {
       sendToRenderer('game:status', status);
@@ -412,7 +425,11 @@ function registerIpcHandlers(): void {
   );
 
   // Cloud DB & UE5 Engine tweaks
-  ipcMain.handle('cloud:syncDb', () => syncCloudDb());
+  ipcMain.handle('cloud:syncDb', async () => {
+    const res = await syncCloudDb();
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
   ipcMain.handle('ue5:getTweaks', () => getUe5Tweaks());
   ipcMain.handle('ue5:applyTweaks', (_e, tweakIds: string[]) => applyUe5Tweaks(tweakIds));
   ipcMain.handle('ue5:restoreBackup', () => restoreUe5ConfigBackup());
@@ -558,6 +575,7 @@ app.whenReady().then(() => {
   const cfg = loadConfig();
   getLibrary();
   generateCharacterFolders();
+  void migrateLegacyPakDeployments();
 
   registerMediaProtocol();
   registerIpcHandlers();

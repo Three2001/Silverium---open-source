@@ -1,0 +1,52 @@
+name: Build SilveriumRuntime.asi
+
+on:
+  push:
+    paths:
+      - 'native/SilveriumRuntime/**'
+      - '.github/workflows/build-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-asi:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64)
+        run: cmake -S native/SilveriumRuntime -B native/SilveriumRuntime/build -A x64
+
+      - name: Build SilveriumRuntime.asi (Release)
+        run: cmake --build native/SilveriumRuntime/build --config Release
+
+      - name: Stage SilveriumRuntime.asi into resources/runtime
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path resources/runtime | Out-Null
+          Copy-Item native/SilveriumRuntime/build/Release/SilveriumRuntime.asi resources/runtime/SilveriumRuntime.asi -Force
+          Remove-Item resources/runtime/UniversalSigBypasser.asi -ErrorAction SilentlyContinue
+
+      - name: Upload SilveriumRuntime.asi artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilveriumRuntime-x64
+          path: resources/runtime/SilveriumRuntime.asi
+
+      - name: Commit updated SilveriumRuntime.asi to branch
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add resources/runtime/SilveriumRuntime.asi
+          git rm --ignore-unmatch resources/runtime/UniversalSigBypasser.asi
+          if (git diff --cached --quiet) {
+            Write-Host "No binary changes to commit."
+          } else {
+            git commit -m "chore(runtime): build SilveriumRuntime.asi [skip ci]"
+            git push
+          }

@@ -263,8 +263,8 @@ function deriveSiblingGamePaths(
       'Win64',
       'SilverPalaceClient-Win64-Shipping.exe'
     );
-    const paksMods = path.join(gameRoot, 'SilverPalace', 'Content', 'Paks', '~mods');
     const win64Dir = path.join(gameRoot, 'SilverPalace', 'Binaries', 'Win64');
+    const paksMods = path.join(win64Dir, 'SilveriumMods');
     const ue5Cfg = path.join(gameRoot, 'SilverPalace', 'Saved', 'Config', 'WindowsClient');
 
     result.gameClientExePath = clientExe;
@@ -327,12 +327,10 @@ export function detectSilverPalacePaths(
   const shippingCandidates = gameBases.map((b) =>
     path.join(b, 'SilverPalace', 'Binaries', 'Win64', 'SilverPalaceClient-Win64-Shipping.exe')
   );
-  const paksCandidates = gameBases.map((b) =>
-    path.join(b, 'SilverPalace', 'Content', 'Paks', '~mods')
-  );
   const win64PluginsCandidates = gameBases.map((b) =>
     path.join(b, 'SilverPalace', 'Binaries', 'Win64')
   );
+  const paksCandidates = win64PluginsCandidates.map((w) => path.join(w, 'SilveriumMods'));
   const ue5ConfigCandidates = [
     ...gameBases.map((b) =>
       path.join(b, 'SilverPalace', 'Saved', 'Config', 'WindowsClient')
@@ -389,6 +387,22 @@ export function detectSilverPalacePaths(
     normalizedExistingWin64 = path.dirname(normalizedExistingWin64);
   }
 
+  const resolvedWin64 = findFirstExisting(
+    normalizedExistingWin64
+      ? [normalizedExistingWin64, ...win64PluginsCandidates]
+      : win64PluginsCandidates,
+    win64PluginsCandidates[0]
+  );
+
+  // Auto-migrate legacy 1.0.1.8 Content\Paks\~mods path to 1.0.1.11+ Binaries\Win64\SilveriumMods
+  let normalizedExistingPakMods = existing?.ue5PakModsPath;
+  if (
+    normalizedExistingPakMods &&
+    /[\\/]content[\\/]paks[\\/]~?mods$/i.test(normalizedExistingPakMods)
+  ) {
+    normalizedExistingPakMods = path.join(resolvedWin64, 'SilveriumMods');
+  }
+
   let normalizedExistingXxmiMods = existing?.xxmiModsPath;
   if (
     xxmiRootExists &&
@@ -414,6 +428,13 @@ export function detectSilverPalacePaths(
       ? rawTarget
       : 'auto';
 
+  const resolvedPakMods = findFirstExisting(
+    normalizedExistingPakMods
+      ? [normalizedExistingPakMods, path.join(resolvedWin64, 'SilveriumMods'), ...paksCandidates]
+      : [path.join(resolvedWin64, 'SilveriumMods'), ...paksCandidates],
+    path.join(resolvedWin64, 'SilveriumMods')
+  );
+
   const detected: SilveriumConfig = {
     launcherPath: findFirstExisting(
       existing?.launcherPath ? [existing.launcherPath, ...launcherCandidates] : launcherCandidates,
@@ -438,16 +459,8 @@ export function detectSilverPalacePaths(
         : xxmiCandidates,
       defaultXxmiMods
     ),
-    ue5PakModsPath: findFirstExisting(
-      existing?.ue5PakModsPath ? [existing.ue5PakModsPath, ...paksCandidates] : paksCandidates,
-      paksCandidates[0]
-    ),
-    win64PluginsPath: findFirstExisting(
-      normalizedExistingWin64
-        ? [normalizedExistingWin64, ...win64PluginsCandidates]
-        : win64PluginsCandidates,
-      win64PluginsCandidates[0]
-    ),
+    ue5PakModsPath: resolvedPakMods,
+    win64PluginsPath: resolvedWin64,
     ue5ConfigDir: findFirstExisting(
       existing?.ue5ConfigDir
         ? [existing.ue5ConfigDir, ...ue5ConfigCandidates]
@@ -469,6 +482,7 @@ export function detectSilverPalacePaths(
     ...(existing?.cloudSupporters ? { cloudSupporters: existing.cloudSupporters } : {}),
     ...(existing?.latestRemoteVersion ? { latestRemoteVersion: existing.latestRemoteVersion } : {}),
     ...(existing?.latestReleaseUrl ? { latestReleaseUrl: existing.latestReleaseUrl } : {}),
+    ...(existing?.runtimePatterns ? { runtimePatterns: existing.runtimePatterns } : {}),
     preferredLaunchTarget: normalizedTarget,
     customLaunchArgs: existing?.customLaunchArgs ?? '',
     discordRpcEnabled: existing?.discordRpcEnabled ?? true,
@@ -477,7 +491,7 @@ export function detectSilverPalacePaths(
     overlayOpacity: typeof existing?.overlayOpacity === 'number' ? existing.overlayOpacity : 0.9,
     ...(existing?.overlayBounds ? { overlayBounds: existing.overlayBounds } : {}),
     moddingMode: existing?.moddingMode || 'hybrid',
-    pakDeployFolder: '~mods',
+    pakDeployFolder: 'SilveriumMods',
   };
 
   return detected;
@@ -493,6 +507,8 @@ export function loadConfig(): SilveriumConfig {
       if (
         parsed.launcherPath !== merged.launcherPath ||
         parsed.win64PluginsPath !== merged.win64PluginsPath ||
+        parsed.ue5PakModsPath !== merged.ue5PakModsPath ||
+        parsed.pakDeployFolder !== merged.pakDeployFolder ||
         parsed.xxmiModsPath !== merged.xxmiModsPath ||
         parsed.xxmiLauncherExePath !== merged.xxmiLauncherExePath ||
         parsed.cloudDbUrl !== merged.cloudDbUrl ||
@@ -530,7 +546,11 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
     if (!partial.shippingExePath && shouldCascade(next.shippingExePath, derived.shippingExePath)) {
       next.shippingExePath = derived.shippingExePath!;
     }
-    if (!partial.ue5PakModsPath && derived.ue5PakModsPath && (!next.ue5PakModsPath || !fs.existsSync(path.dirname(next.ue5PakModsPath)))) {
+    if (
+      !partial.ue5PakModsPath &&
+      derived.ue5PakModsPath &&
+      (!next.ue5PakModsPath || !fs.existsSync(path.dirname(next.ue5PakModsPath)))
+    ) {
       next.ue5PakModsPath = derived.ue5PakModsPath;
     }
     if (!partial.win64PluginsPath && shouldCascade(next.win64PluginsPath, derived.win64PluginsPath)) {
