@@ -15,26 +15,27 @@ import {
 import type { GbCategory, GbModSummary } from '../../../shared/types';
 import { ATTRIBUTE_META, SILVER_PALACE_ROSTER } from '../../../shared/roster';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
+import { getLocalizedCharacterName } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 import { DiscoverCard } from './DiscoverCard';
 import { ModDetailModal } from './ModDetailModal';
 
 type FeedFilterPill = 'all' | 'top' | 'featured' | 'newest' | 'installed';
 
-const SORT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'Generic_Default', label: 'Default' },
-  { value: 'Generic_Newest', label: 'Newest First' },
-  { value: 'Generic_MostLiked', label: 'Most Liked' },
-  { value: 'Generic_MostViewed', label: 'Most Viewed' },
-  { value: 'Generic_MostDownloaded', label: 'Most Downloaded' },
-];
-
 const QUICK_CHARACTER_CHIPS = SILVER_PALACE_ROSTER.filter(
   (c) => c.category === 'characters'
 ).slice(0, 12);
 
 export function DiscoverView() {
-  const { config, updateConfig, mods, downloads, notify } = useApp();
+  const { config, updateConfig, mods, downloads, notify, t, tOptional } = useApp();
+
+  const sortOptions: Array<{ value: string; label: string }> = [
+    { value: 'Generic_Default', label: t('discover.sort.default') },
+    { value: 'Generic_Newest', label: t('discover.sort.newest') },
+    { value: 'Generic_MostLiked', label: t('discover.sort.mostLiked') },
+    { value: 'Generic_MostViewed', label: t('discover.sort.mostViewed') },
+    { value: 'Generic_MostDownloaded', label: t('discover.sort.mostDownloaded') },
+  ];
 
   const [categories, setCategories] = useState<GbCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | undefined>(undefined);
@@ -98,14 +99,13 @@ export function DiscoverView() {
       setTotal(res?.total ?? 0);
       setIsComplete(res?.isComplete ?? true);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to reach GameBanana Silver Palace feed.';
+      const msg = err instanceof Error ? err.message : t('discover.errorFallback');
       setError(msg);
       setItems([]);
     } finally {
       setLoading(false);
     }
-  }, [page, effectiveSort, selectedCategoryId, activeSearch]);
+  }, [page, effectiveSort, selectedCategoryId, activeSearch, t]);
 
   useEffect(() => {
     fetchFeed();
@@ -138,10 +138,13 @@ export function DiscoverView() {
 
   const handleNsfwChange = async (mode: 'blur' | 'hide' | 'show') => {
     await updateConfig({ nsfwMode: mode });
-    notify(
-      `NSFW filter set to ${mode === 'show' ? 'Off (Show All)' : mode === 'blur' ? 'Blur' : 'Hide'}.`,
-      'info'
-    );
+    const modeLabel =
+      mode === 'show'
+        ? t('discover.nsfwModeNames.show')
+        : mode === 'blur'
+          ? t('discover.nsfwModeNames.blur')
+          : t('discover.nsfwModeNames.hide');
+    notify(t('discover.nsfwToast', { mode: modeLabel }), 'info');
   };
 
   const handleResetFilters = () => {
@@ -161,10 +164,10 @@ export function DiscoverView() {
         <div className="border-b border-[#dfe6f6]/10 px-4 py-3.5">
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#e5c17b]">
             <FolderOpen className="h-3.5 w-3.5" />
-            Categories
+            {t('discover.categories')}
           </div>
           <p className="mt-0.5 text-[11px] text-[#8f9bbd]">
-            GameBanana • ID {SILVERIUM_BRANDING.gameBananaGameId}
+            {t('discover.gbIdLine', { id: SILVERIUM_BRANDING.gameBananaGameId })}
           </p>
         </div>
 
@@ -183,7 +186,7 @@ export function DiscoverView() {
                   : 'text-[#dfe6f6]/80 hover:bg-[#12172a] hover:text-[#dfe6f6] border border-transparent'
               }`}
             >
-              <span>All Mods</span>
+              <span>{t('discover.allMods')}</span>
               {total > 0 && selectedCategoryId === undefined && (
                 <span className="rounded bg-[#090b14]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#e5c17b]">
                   {total}
@@ -219,8 +222,8 @@ export function DiscoverView() {
           {/* Quick Silver Palace Character Search Chips */}
           <div className="border-t border-[#dfe6f6]/10 pt-4">
             <div className="mb-2.5 flex items-center justify-between px-1">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#8f9bbd]">
-                Quick Character Search
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8f9bbd]">
+                {t('discover.quickCharSearch')}
               </span>
               {activeSearch && (
                 <button
@@ -232,13 +235,16 @@ export function DiscoverView() {
                   }}
                   className="text-[10px] text-[#e5c17b] hover:underline"
                 >
-                  Clear
+                  {t('common.clear')}
                 </button>
               )}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {QUICK_CHARACTER_CHIPS.map((char) => {
                 const cleanName = char.name.replace(/\s*\(.*?\)\s*/g, '').trim();
+                const displayName = getLocalizedCharacterName(char, tOptional)
+                  .primary.replace(/\s*\(.*?\)\s*/g, '')
+                  .trim();
                 const isSelected = activeSearch.toLowerCase() === cleanName.toLowerCase();
                 const attrMeta = ATTRIBUTE_META[char.attribute];
                 return (
@@ -246,6 +252,7 @@ export function DiscoverView() {
                     key={char.id}
                     type="button"
                     onClick={() => handleCharacterChipClick(char.name)}
+                    title={cleanName}
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border transition-all ${
                       isSelected
                         ? 'bg-[#e5c17b]/20 border-[#e5c17b]/55 text-[#e5c17b]'
@@ -256,7 +263,7 @@ export function DiscoverView() {
                       className="h-1.5 w-1.5 rounded-full shrink-0"
                       style={{ backgroundColor: attrMeta?.color ?? char.accentColor }}
                     />
-                    <span className="truncate max-w-[115px]">{cleanName}</span>
+                    <span className="truncate max-w-[115px]">{displayName}</span>
                   </button>
                 );
               })}
@@ -275,12 +282,10 @@ export function DiscoverView() {
                 <Compass className="h-4 w-4" />
               </div>
               <div>
-                <h1 className="font-serif text-lg font-semibold tracking-wide text-[#dfe6f6]">
-                  Discover Silver Palace Mods
+                <h1 className="font-display text-lg font-semibold tracking-wide text-[#dfe6f6]">
+                  {t('discover.title')}
                 </h1>
-                <p className="text-xs text-[#8f9bbd]">
-                  Live GameBanana Archive • 1-Click Download & Auto-Install
-                </p>
+                <p className="text-xs text-[#8f9bbd]">{t('discover.subtitle')}</p>
               </div>
             </div>
 
@@ -292,7 +297,7 @@ export function DiscoverView() {
                   type="text"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search characters, skins, UI..."
+                  placeholder={t('discover.searchPlaceholder')}
                   className="w-64 rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 pl-8 pr-7 py-1.5 text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/60 focus:border-[#e5c17b]/60 focus:outline-none"
                 />
                 {searchInput && (
@@ -313,12 +318,12 @@ export function DiscoverView() {
                 type="submit"
                 className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] shadow-[0_2px_12px_rgba(229,193,123,0.25)] hover:brightness-110 transition-all"
               >
-                Search
+                {t('discover.searchBtn')}
               </button>
               <button
                 type="button"
                 onClick={fetchFeed}
-                title="Refresh feed"
+                title={t('discover.refreshTooltip')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#12172a] border border-[#dfe6f6]/12 text-[#8f9bbd] hover:text-[#e5c17b] hover:border-[#e5c17b]/35 transition-colors"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#e5c17b]' : ''}`} />
@@ -332,11 +337,11 @@ export function DiscoverView() {
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'all', label: 'ALL MODS' },
-                  { id: 'top', label: 'TOP' },
-                  { id: 'featured', label: 'FEATURED' },
-                  { id: 'newest', label: 'NEWEST' },
-                  { id: 'installed', label: 'INSTALLED' },
+                  { id: 'all', label: t('discover.pills.all') },
+                  { id: 'top', label: t('discover.pills.top') },
+                  { id: 'featured', label: t('discover.pills.featured') },
+                  { id: 'newest', label: t('discover.pills.newest') },
+                  { id: 'installed', label: t('discover.pills.installed') },
                 ] as const
               ).map((pill) => {
                 const active = activePill === pill.id;
@@ -366,14 +371,14 @@ export function DiscoverView() {
               <div className="flex items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-[11px] text-[#8f9bbd]">
                   <EyeOff className="h-3 w-3" />
-                  NSFW:
+                  {t('discover.nsfwLabel')}
                 </span>
                 <div className="inline-flex rounded-lg bg-[#090b14] border border-[#dfe6f6]/12 p-0.5">
                   {(
                     [
-                      { id: 'blur', label: 'Blur' },
-                      { id: 'hide', label: 'Hide' },
-                      { id: 'show', label: 'Off' },
+                      { id: 'blur', label: t('discover.nsfwBlur') },
+                      { id: 'hide', label: t('discover.nsfwHide') },
+                      { id: 'show', label: t('discover.nsfwOff') },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -400,7 +405,7 @@ export function DiscoverView() {
                   onChange={(e) => setHideInstalled(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-[#dfe6f6]/25 bg-[#090b14] accent-[#e5c17b]"
                 />
-                <span>Hide Installed</span>
+                <span>{t('discover.hideInstalled')}</span>
               </label>
 
               {/* Sort Dropdown */}
@@ -417,7 +422,7 @@ export function DiscoverView() {
                   }}
                   className="rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 px-2.5 py-1 text-xs text-[#dfe6f6] focus:border-[#e5c17b]/60 focus:outline-none"
                 >
-                  {SORT_OPTIONS.map((opt) => (
+                  {sortOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -450,7 +455,7 @@ export function DiscoverView() {
             <div className="mx-auto my-16 flex max-w-md flex-col items-center rounded-2xl bg-[#12172a]/80 border border-[#e05263]/30 p-8 text-center">
               <Sparkles className="h-8 w-8 text-[#e05263] mb-3" />
               <h3 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Unable to Load GameBanana Feed
+                {t('discover.errorTitle')}
               </h3>
               <p className="mt-1.5 text-xs text-[#8f9bbd]">{error}</p>
               <button
@@ -459,26 +464,26 @@ export function DiscoverView() {
                 className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#e5c17b]/20 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/30 transition-colors"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                Retry Connection
+                {t('discover.retryBtn')}
               </button>
             </div>
           ) : displayedItems.length === 0 ? (
             <div className="mx-auto my-16 flex max-w-md flex-col items-center rounded-2xl bg-[#12172a]/70 border border-[#dfe6f6]/10 p-8 text-center">
               <Compass className="h-8 w-8 text-[#e5c17b]/60 mb-3" />
               <h3 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                No Matching Mods Found
+                {t('discover.emptyTitle')}
               </h3>
               <p className="mt-1.5 text-xs text-[#8f9bbd]">
                 {activeSearch
-                  ? `No Silver Palace submissions matched "${activeSearch}" on this page.`
-                  : 'Try adjusting your category, NSFW filter, or search criteria.'}
+                  ? t('discover.emptySearchDesc', { query: activeSearch })
+                  : t('discover.emptyFilterDesc')}
               </p>
               <button
                 type="button"
                 onClick={handleResetFilters}
                 className="mt-4 rounded-lg bg-[#1a223d] border border-[#dfe6f6]/15 px-4 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
               >
-                Reset Filters
+                {t('discover.resetFiltersBtn')}
               </button>
             </div>
           ) : (
@@ -500,9 +505,10 @@ export function DiscoverView() {
           {!loading && !error && (items.length > 0 || page > 1) && (
             <div className="mt-8 flex items-center justify-between border-t border-[#dfe6f6]/10 pt-4">
               <span className="text-xs text-[#8f9bbd]">
-                Showing <span className="text-[#dfe6f6] font-medium">{displayedItems.length}</span>{' '}
-                {displayedItems.length === 1 ? 'mod' : 'mods'} on Page {page}
-                {total > 0 ? ` • ${total.toLocaleString()} total in archive` : ''}
+                {t('discover.pagination.summary', { shown: displayedItems.length, page })}
+                {total > 0
+                  ? t('discover.pagination.totalSuffix', { total: total.toLocaleString() })
+                  : ''}
               </span>
 
               <div className="flex items-center gap-2">
@@ -513,7 +519,7 @@ export function DiscoverView() {
                   className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  Previous
+                  {t('discover.pagination.prev')}
                 </button>
                 <span className="rounded-lg bg-[#0f1324] border border-[#e5c17b]/25 px-3 py-1.5 font-mono text-xs text-[#e5c17b]">
                   {page}
@@ -524,7 +530,7 @@ export function DiscoverView() {
                   onClick={() => setPage((p) => p + 1)}
                   className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
-                  Next
+                  {t('discover.pagination.next')}
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>

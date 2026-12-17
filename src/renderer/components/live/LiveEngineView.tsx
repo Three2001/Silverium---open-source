@@ -20,6 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ModIniKeybind, ModItem, Ue5TweakPreset } from '../../../shared/types';
+import { getLocalizedCharacterName } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
 interface KeybindRowDraft {
@@ -27,9 +28,13 @@ interface KeybindRowDraft {
   activeValue: string;
 }
 
-function formatReloadTime(ts?: number): string {
-  if (!ts) return 'Never pulsed this session';
-  return new Date(ts).toLocaleTimeString([], {
+function formatReloadTime(
+  ts: number | undefined,
+  t: ReturnType<typeof useApp>['t'],
+  locale: string
+): string {
+  if (!ts) return t('live.bridgeSection.neverPulsed');
+  return new Date(ts).toLocaleTimeString(locale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -40,6 +45,7 @@ export function LiveEngineView() {
   const {
     config,
     updateConfig,
+    characters,
     mods,
     gameStatus,
     handleDeployPakRuntime,
@@ -47,7 +53,16 @@ export function LiveEngineView() {
     handleSyncCloudDb,
     refreshLibrary,
     notify,
+    t,
+    tOptional,
+    resolvedLocale,
   } = useApp();
+
+  const characterMap = useMemo(() => {
+    const map: Record<string, (typeof characters)[number]> = {};
+    for (const c of characters) map[c.id] = c;
+    return map;
+  }, [characters]);
 
   const [pulsing, setPulsing] = useState(false);
   const [deployingRuntime, setDeployingRuntime] = useState(false);
@@ -154,12 +169,15 @@ export function LiveEngineView() {
     try {
       const res = await window.silverium.killZombieProcesses();
       if (res.ok) {
-        notify(`Terminated ${res.killed} stuck background Silver Palace process(es).`, 'success');
+        notify(t('live.toasts.killedZombies', { count: res.killed }), 'success');
       } else {
-        notify(res.error || 'Could not terminate background process.', 'error');
+        notify(res.error || t('live.toasts.killZombiesError'), 'error');
       }
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Failed to terminate stuck process.', 'error');
+      notify(
+        err instanceof Error ? err.message : t('live.toasts.killZombiesFailed'),
+        'error'
+      );
     } finally {
       setKillingZombies(false);
     }
@@ -180,13 +198,16 @@ export function LiveEngineView() {
         activeValue: draft.activeValue.trim() !== '' ? draft.activeValue.trim() : undefined,
       });
       await refreshLibrary();
-      notify(`Saved keybind [${kb.section}] for ${mod.name}`, 'success');
+      notify(
+        t('live.toasts.savedKeybind', { section: kb.section, modName: mod.name }),
+        'success'
+      );
 
       if (config?.autoReloadOnToggle && gameStatus.running) {
         await handleTriggerReload(config.reloadKeyMode);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to save .ini keybind';
+      const msg = err instanceof Error ? err.message : t('live.toasts.saveKeybindError');
       notify(msg, 'error');
     } finally {
       setSavingBindingId(null);
@@ -210,12 +231,12 @@ export function LiveEngineView() {
       if (res.ok) {
         setTweaks(res.tweaks);
         await updateConfig({ appliedUe5Tweaks: ids });
-        notify(`Applied ${ids.length} UE5 Engine.ini preset(s).`, 'success');
+        notify(t('live.toasts.appliedTweaks', { count: ids.length }), 'success');
       } else {
-        notify(res.error || 'Could not write Engine.ini.', 'error');
+        notify(res.error || t('live.toasts.writeIniError'), 'error');
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Engine.ini update failed';
+      const msg = err instanceof Error ? err.message : t('live.toasts.tweaksFailed');
       notify(msg, 'error');
     } finally {
       setApplyingTweaks(false);
@@ -231,12 +252,12 @@ export function LiveEngineView() {
         const refreshed = await window.silverium.getUe5Tweaks();
         setTweaks(Array.isArray(refreshed) ? refreshed : []);
         setSelectedTweakIds(new Set());
-        notify(res.message || 'Restored original Engine.ini backup.', 'success');
+        notify(res.message || t('live.toasts.restoredBackup'), 'success');
       } else {
-        notify(res.message || 'No Engine.ini backup found.', 'warning');
+        notify(res.message || t('live.toasts.noBackupFound'), 'warning');
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Restore backup failed';
+      const msg = err instanceof Error ? err.message : t('live.toasts.restoreFailed');
       notify(msg, 'error');
     } finally {
       setRestoringBackup(false);
@@ -259,10 +280,10 @@ export function LiveEngineView() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#d4af37]">
             <Radio className="h-3.5 w-3.5" />
-            <span>Real-Time Runtime & Engine Control</span>
+            <span>{t('live.eyebrow')}</span>
           </div>
-          <h1 className="font-cinzel text-2xl font-bold text-[#f4f0ea] mt-1">
-            Live Engine &amp; UE5 Optimizer
+          <h1 className="font-display text-2xl font-bold text-[#f4f0ea] mt-1">
+            {t('live.title')}
           </h1>
         </div>
 
@@ -277,7 +298,9 @@ export function LiveEngineView() {
             }`}
           >
             <Layers className="h-3.5 w-3.5 text-[#d4af37]" />
-            <span>{gameStatus.overlayOpen ? 'Hide In-Game HUD' : 'Open In-Game HUD'}</span>
+            <span>
+              {gameStatus.overlayOpen ? t('live.hideHudBtn') : t('live.openHudBtn')}
+            </span>
             <kbd className="rounded bg-[#090b14] px-1.5 py-0.5 font-mono text-[10px] text-[#d4af37]">
               {config?.overlayHotkey || '+'}
             </kbd>
@@ -297,8 +320,13 @@ export function LiveEngineView() {
             />
             <span>
               {gameStatus.running
-                ? `${gameStatus.processName} Active${gameStatus.pid ? ` (PID ${gameStatus.pid})` : ''}`
-                : 'Game Process Offline'}
+                ? gameStatus.pid
+                  ? t('live.gameActivePid', {
+                      process: gameStatus.processName,
+                      pid: gameStatus.pid,
+                    })
+                  : t('live.gameActive', { process: gameStatus.processName })
+                : t('live.gameOffline')}
             </span>
           </div>
         </div>
@@ -310,12 +338,11 @@ export function LiveEngineView() {
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
             <span>
-              Stuck headless{' '}
+              {t('live.zombieMsgBefore')}{' '}
               <code className="font-mono text-amber-100">
                 SilverPalaceClient-Win64-Shipping.exe
               </code>{' '}
-              background process detected (PID {gameStatus.zombiePids.join(', ')}). Clear it before
-              redeploying runtime files or relaunching.
+              {t('live.zombieMsgAfter', { pids: gameStatus.zombiePids.join(', ') })}
             </span>
           </div>
           <button
@@ -325,7 +352,7 @@ export function LiveEngineView() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-300/40 px-3.5 py-1.5 font-semibold text-amber-100 hover:bg-amber-400/30 disabled:opacity-50"
           >
             {killingZombies ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>{killingZombies ? 'Terminating…' : 'Kill Stuck Background Process'}</span>
+            <span>{killingZombies ? t('live.terminatingBtn') : t('live.killZombiesBtn')}</span>
           </button>
         </div>
       )}
@@ -339,8 +366,8 @@ export function LiveEngineView() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                  Silverium Native UE5 Pak Runtime
+                <h2 className="font-display text-lg font-semibold text-[#f4f0ea]">
+                  {t('live.pakSection.title')}
                 </h2>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
@@ -349,12 +376,13 @@ export function LiveEngineView() {
                       : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
                   }`}
                 >
-                  {pakStatus?.canLoadUnsignedPaks ? 'Runtime Active' : 'Not Deployed'}
+                  {pakStatus?.canLoadUnsignedPaks
+                    ? t('live.pakSection.activeBadge')
+                    : t('live.pakSection.notDeployedBadge')}
                 </span>
               </div>
               <p className="text-xs text-[#8f9bbd] mt-0.5">
-                {pakStatus?.advice ||
-                  'Deploys winmm.dll + SilveriumRuntime.asi into Binaries\\Win64 so UE5 .pak & IoStore (.utoc/.ucas) skins mount from SilveriumMods safe from 1.0.1.11+ sweeps.'}
+                {pakStatus?.advice || t('live.pakSection.defaultAdvice')}
               </p>
             </div>
           </div>
@@ -368,7 +396,7 @@ export function LiveEngineView() {
                 className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 transition-all disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncingPatterns ? 'animate-spin' : ''}`} />
-                <span>Sync Cloud Patterns</span>
+                <span>{t('live.pakSection.syncPatternsBtn')}</span>
               </button>
             )}
 
@@ -378,8 +406,8 @@ export function LiveEngineView() {
               onClick={onDeployRuntime}
               title={
                 activeMode !== 'hybrid'
-                  ? 'Switch to Hybrid Mode in the top bar to deploy the Win64 Pak Runtime'
-                  : 'Install winmm.dll + SilveriumRuntime.asi into Binaries\\Win64'
+                  ? t('live.pakSection.switchHybridTooltip')
+                  : t('live.pakSection.deployTooltip')
               }
               className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#d4af37] to-[#b5892e] text-[#090b14] shadow-lg shadow-[#d4af37]/20 hover:brightness-110 transition-all disabled:opacity-45 disabled:cursor-not-allowed"
             >
@@ -389,7 +417,9 @@ export function LiveEngineView() {
                 <ShieldCheck className="h-4 w-4" />
               )}
               <span>
-                {pakStatus?.canLoadUnsignedPaks ? 'Verify / Refresh Runtime' : 'Deploy Pak Runtime'}
+                {pakStatus?.canLoadUnsignedPaks
+                  ? t('live.pakSection.verifyRefreshBtn')
+                  : t('live.pakSection.deployBtn')}
               </span>
             </button>
           </div>
@@ -397,29 +427,27 @@ export function LiveEngineView() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
-            <div className="text-[11px] text-[#8f9bbd]">Win64 ASI Proxy Loader</div>
+            <div className="text-[11px] text-[#8f9bbd]">{t('live.pakSection.asiLoaderLabel')}</div>
             <div className="mt-1 font-mono font-semibold text-[#f4f0ea]">
               {pakStatus?.asiLoaderPresent
-                ? pakStatus.asiLoaderFile || 'winmm.dll (Active)'
-                : 'Not Installed'}
+                ? pakStatus.asiLoaderFile || t('live.pakSection.activeDefault')
+                : t('live.pakSection.notInstalled')}
             </div>
           </div>
           <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
-            <div className="text-[11px] text-[#8f9bbd]">
-              FPak + IoStore + Unmount Shield
-            </div>
+            <div className="text-[11px] text-[#8f9bbd]">{t('live.pakSection.shieldLabel')}</div>
             <div className="mt-1 font-mono font-semibold text-[#f4f0ea]">
               {pakStatus?.sigBypassPluginPresent
                 ? pakStatus.sigBypassPluginFile || 'SilveriumRuntime.asi'
-                : 'Not Installed'}
+                : t('live.pakSection.notInstalled')}
             </div>
           </div>
           <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
-            <div className="text-[11px] text-[#8f9bbd]">Active UE5 .PAK / IoStore Containers</div>
+            <div className="text-[11px] text-[#8f9bbd]">{t('live.pakSection.containersLabel')}</div>
             <div className="mt-1 font-mono font-semibold text-[#e5c17b]">
-              {pakStatus?.pakModsEnabled ?? 0} Staged in Binaries\Win64\SilveriumMods
+              {t('live.pakSection.stagedCount', { count: pakStatus?.pakModsEnabled ?? 0 })}
               {typeof pakStatus?.mountedPakCount === 'number'
-                ? ` (${pakStatus.mountedPakCount} Mounted)`
+                ? t('live.pakSection.mountedSuffix', { count: pakStatus.mountedPakCount })
                 : ''}
             </div>
           </div>
@@ -434,13 +462,15 @@ export function LiveEngineView() {
               <Zap className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                Live Game Bridge &amp; F10 Hot-Reload
+              <h2 className="font-display text-lg font-semibold text-[#f4f0ea]">
+                {t('live.bridgeSection.title')}
               </h2>
               <p className="text-xs text-[#8f9bbd]">
-                Zero-hook Win32 <code className="text-[#e5c17b]">VK_F10</code> dispatch into{' '}
-                <code className="text-[#dfe6f6]">SilverPalaceClient-Win64-Shipping.exe</code> for
-                instant XXMI shader refreshes.
+                {t('live.bridgeSection.descBefore')}{' '}
+                <code className="text-[#e5c17b]">VK_F10</code>{' '}
+                {t('live.bridgeSection.descMiddle')}{' '}
+                <code className="text-[#dfe6f6]">SilverPalaceClient-Win64-Shipping.exe</code>{' '}
+                {t('live.bridgeSection.descAfter')}
               </p>
             </div>
           </div>
@@ -456,7 +486,7 @@ export function LiveEngineView() {
             ) : (
               <RefreshCw className="h-4 w-4" />
             )}
-            <span>Pulse F10 Reload Now</span>
+            <span>{t('live.bridgeSection.pulseBtn')}</span>
           </button>
         </div>
 
@@ -467,23 +497,25 @@ export function LiveEngineView() {
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#8f9bbd] flex items-center gap-1.5">
                 <Activity className="h-3.5 w-3.5 text-[#d4af37]" />
-                Target Shipping Binary
+                {t('live.bridgeSection.targetBinary')}
               </span>
               <span
                 className={`font-semibold ${
                   gameStatus.pathsDetected.shippingExe ? 'text-emerald-300' : 'text-amber-300'
                 }`}
               >
-                {gameStatus.pathsDetected.shippingExe ? 'Verified' : 'Unverified'}
+                {gameStatus.pathsDetected.shippingExe
+                  ? t('common.verified')
+                  : t('common.unverified')}
               </span>
             </div>
             <div className="font-mono text-xs text-[#dfe6f6] truncate">
               {gameStatus.processName}
             </div>
             <div className="pt-2 border-t border-[#dfe6f6]/8 flex items-center justify-between text-[11px]">
-              <span className="text-[#8f9bbd]">Last F10 Pulse</span>
+              <span className="text-[#8f9bbd]">{t('live.bridgeSection.lastPulse')}</span>
               <span className="font-mono text-[#e5c17b]">
-                {formatReloadTime(gameStatus.lastReloadAt)}
+                {formatReloadTime(gameStatus.lastReloadAt, t, resolvedLocale)}
               </span>
             </div>
           </div>
@@ -492,7 +524,7 @@ export function LiveEngineView() {
           <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-[#dfe6f6] flex items-center gap-1.5">
               <Cpu className="h-3.5 w-3.5 text-[#d4af37]" />
-              Win32 Key Dispatch Method
+              {t('live.bridgeSection.dispatchMethod')}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -504,8 +536,12 @@ export function LiveEngineView() {
                     : 'bg-[#121624]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
                 }`}
               >
-                <div className="text-xs font-semibold">PostMessage</div>
-                <div className="text-[10px] opacity-80 mt-0.5">Background window (no alt-tab)</div>
+                <div className="text-xs font-semibold">
+                  {t('live.bridgeSection.postMessageTitle')}
+                </div>
+                <div className="text-[10px] opacity-80 mt-0.5">
+                  {t('live.bridgeSection.postMessageDesc')}
+                </div>
               </button>
               <button
                 type="button"
@@ -516,8 +552,12 @@ export function LiveEngineView() {
                     : 'bg-[#121624]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
                 }`}
               >
-                <div className="text-xs font-semibold">SendInput</div>
-                <div className="text-[10px] opacity-80 mt-0.5">Foreground focus + keybd_event</div>
+                <div className="text-xs font-semibold">
+                  {t('live.bridgeSection.sendInputTitle')}
+                </div>
+                <div className="text-[10px] opacity-80 mt-0.5">
+                  {t('live.bridgeSection.sendInputDesc')}
+                </div>
               </button>
             </div>
           </div>
@@ -527,11 +567,12 @@ export function LiveEngineView() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-[#f4f0ea]">
-                  Auto-Reload on Mod Toggle
+                  {t('live.bridgeSection.autoReloadTitle')}
                 </div>
                 <p className="text-[11px] text-[#8f9bbd] mt-1 leading-relaxed">
-                  Automatically send <code className="text-[#e5c17b]">F10</code> whenever you
-                  enable, disable, or edit a mod keybind while Silver Palace is running.
+                  {t('live.bridgeSection.autoReloadDescBefore')}{' '}
+                  <code className="text-[#e5c17b]">F10</code>{' '}
+                  {t('live.bridgeSection.autoReloadDescAfter')}
                 </p>
               </div>
               <button
@@ -552,7 +593,7 @@ export function LiveEngineView() {
             </div>
             <div className="mt-3 text-[11px] text-[#8f9bbd] flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Zero game memory hooks for F10 keybind dispatch</span>
+              <span>{t('live.bridgeSection.zeroHooks')}</span>
             </div>
           </div>
         </div>
@@ -566,18 +607,21 @@ export function LiveEngineView() {
               <Keyboard className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                Active Mod Keybinds Matrix
+              <h2 className="font-display text-lg font-semibold text-[#f4f0ea]">
+                {t('live.keybindsSection.title')}
               </h2>
               <p className="text-xs text-[#8f9bbd]">
-                Inspect and rebind <code className="text-[#e5c17b]">[Key*]</code> toggles across all
-                currently enabled XXMI mods in one unified table.
+                {t('live.keybindsSection.descBefore')}{' '}
+                <code className="text-[#e5c17b]">[Key*]</code>{' '}
+                {t('live.keybindsSection.descAfter')}
               </p>
             </div>
           </div>
 
           <span className="rounded-full bg-[#090b14] border border-[#dfe6f6]/12 px-3 py-1 text-xs text-[#c8d0e7]">
-            {activeKeybindMods.reduce((acc, m) => acc + m.iniKeybinds.length, 0)} Active Binding(s)
+            {t('live.keybindsSection.activeCountBadge', {
+              count: activeKeybindMods.reduce((acc, m) => acc + m.iniKeybinds.length, 0),
+            })}
           </span>
         </div>
 
@@ -585,13 +629,14 @@ export function LiveEngineView() {
           <div className="rounded-xl bg-[#090b14]/60 border border-dashed border-[#dfe6f6]/15 p-8 text-center">
             <Sliders className="h-7 w-7 text-[#8f9bbd] mx-auto mb-2 opacity-70" />
             <p className="text-sm font-medium text-[#dfe6f6]">
-              No enabled mods currently expose <code className="text-[#e5c17b]">[Key*]</code>{' '}
-              sections.
+              {t('live.keybindsSection.emptyTitleBefore')}{' '}
+              <code className="text-[#e5c17b]">[Key*]</code>{' '}
+              {t('live.keybindsSection.emptyTitleAfter')}
             </p>
             <p className="text-xs text-[#8f9bbd] mt-1">
               {disabledKeybindModCount > 0
-                ? `${disabledKeybindModCount} disabled mod(s) in your Vault have configurable .ini keybinds — enable them in Mod Vault to edit live.`
-                : 'Install an XXMI character mod with toggleable outfit parts (corset, cape, hair, weapons) to edit keys here.'}
+                ? t('live.keybindsSection.emptyDisabledHint', { count: disabledKeybindModCount })
+                : t('live.keybindsSection.emptyNoModsHint')}
             </p>
           </div>
         ) : (
@@ -599,12 +644,14 @@ export function LiveEngineView() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-[#dfe6f6]/10 bg-[#121728]/80 text-[11px] uppercase tracking-wider text-[#8f9bbd]">
-                  <th className="py-3 px-4">Mod</th>
-                  <th className="py-3 px-4">INI Section &amp; File</th>
-                  <th className="py-3 px-4">Cycle Variables</th>
-                  <th className="py-3 px-4 w-40">Key Trigger</th>
-                  <th className="py-3 px-4 w-28">Default Val</th>
-                  <th className="py-3 px-4 w-28 text-right">Action</th>
+                  <th className="py-3 px-4">{t('live.keybindsSection.colMod')}</th>
+                  <th className="py-3 px-4">{t('live.keybindsSection.colSection')}</th>
+                  <th className="py-3 px-4">{t('live.keybindsSection.colVars')}</th>
+                  <th className="py-3 px-4 w-40">{t('live.keybindsSection.colKey')}</th>
+                  <th className="py-3 px-4 w-28">{t('live.keybindsSection.colDefault')}</th>
+                  <th className="py-3 px-4 w-28 text-right">
+                    {t('live.keybindsSection.colAction')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#dfe6f6]/8">
@@ -620,6 +667,10 @@ export function LiveEngineView() {
                       draft.activeValue !== (kb.activeValue ?? '');
                     const isSaving = savingBindingId === rowId;
                     const varEntries = Object.entries(kb.vars || {});
+                    const charDef = characterMap[mod.characterId];
+                    const charDisplay = charDef
+                      ? getLocalizedCharacterName(charDef, tOptional).combined
+                      : mod.characterId;
 
                     return (
                       <tr
@@ -628,7 +679,7 @@ export function LiveEngineView() {
                       >
                         <td className="py-3 px-4">
                           <div className="font-semibold text-[#f4f0ea]">{mod.name}</div>
-                          <div className="text-[11px] text-[#8f9bbd]">{mod.characterId}</div>
+                          <div className="text-[11px] text-[#8f9bbd]">{charDisplay}</div>
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-mono text-[#e5c17b]">[{kb.section}]</div>
@@ -662,7 +713,7 @@ export function LiveEngineView() {
                                 [rowId]: { ...draft, key: e.target.value },
                               }))
                             }
-                            placeholder="e.g. VK_UP or 8"
+                            placeholder={t('live.keybindsSection.keyPlaceholder')}
                             className="w-full rounded-lg bg-[#111522] border border-[#dfe6f6]/15 px-2.5 py-1.5 font-mono text-xs text-[#f4f0ea] focus:border-[#d4af37] focus:outline-none"
                           />
                         </td>
@@ -697,7 +748,7 @@ export function LiveEngineView() {
                             ) : (
                               <Save className="h-3.5 w-3.5" />
                             )}
-                            <span>Save</span>
+                            <span>{t('common.save')}</span>
                           </button>
                         </td>
                       </tr>
@@ -718,14 +769,16 @@ export function LiveEngineView() {
               <Gauge className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                Unreal Engine 5 Optimizer (<code className="text-sm text-[#e5c17b]">Engine.ini</code>)
+              <h2 className="font-display text-lg font-semibold text-[#f4f0ea]">
+                {t('live.ue5Section.titlePrefix')} (
+                <code className="text-sm text-[#e5c17b]">Engine.ini</code>)
               </h2>
               <p className="text-xs text-[#8f9bbd]">
-                Curated UE5 <code className="text-[#dfe6f6]">[SystemSettings]</code> CVars for
-                Silver Palace clarity, stutter reduction, and frame pacing. Automatic{' '}
-                <code className="text-[#e5c17b]">Engine.ini.silverium.bak</code> backup before first
-                write.
+                {t('live.ue5Section.descBefore')}{' '}
+                <code className="text-[#dfe6f6]">[SystemSettings]</code>{' '}
+                {t('live.ue5Section.descMiddle')}{' '}
+                <code className="text-[#e5c17b]">Engine.ini.silverium.bak</code>
+                {t('live.ue5Section.descAfter')}
               </p>
             </div>
           </div>
@@ -738,7 +791,7 @@ export function LiveEngineView() {
                 className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium bg-[#161b2c] border border-[#dfe6f6]/12 text-[#c8d0e7] hover:text-[#f4f0ea] hover:border-[#dfe6f6]/25 transition-colors"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-[#d4af37]" />
-                <span>Open Config Folder</span>
+                <span>{t('live.ue5Section.openConfigBtn')}</span>
               </button>
             )}
             <button
@@ -752,7 +805,7 @@ export function LiveEngineView() {
               ) : (
                 <RotateCcw className="h-3.5 w-3.5" />
               )}
-              <span>Restore Original Backup</span>
+              <span>{t('live.ue5Section.restoreBtn')}</span>
             </button>
             <button
               type="button"
@@ -765,7 +818,7 @@ export function LiveEngineView() {
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              <span>Apply Selected Tweaks ({selectedTweakIds.size})</span>
+              <span>{t('live.ue5Section.applyBtn', { count: selectedTweakIds.size })}</span>
             </button>
           </div>
         </div>
@@ -773,7 +826,7 @@ export function LiveEngineView() {
         {/* Target config path banner */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#090b14]/75 border border-[#dfe6f6]/10 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[#8f9bbd] shrink-0">Target File:</span>
+            <span className="text-[#8f9bbd] shrink-0">{t('live.ue5Section.targetFile')}</span>
             <code className="font-mono text-[#dfe6f6] truncate">{engineIniPath}</code>
           </div>
           <span
@@ -783,11 +836,11 @@ export function LiveEngineView() {
           >
             {gameStatus.pathsDetected.ue5Config ? (
               <>
-                <CheckCircle2 className="h-3.5 w-3.5" /> Directory Found
+                <CheckCircle2 className="h-3.5 w-3.5" /> {t('live.ue5Section.dirFound')}
               </>
             ) : (
               <>
-                <AlertTriangle className="h-3.5 w-3.5" /> Created on Apply / Check Settings
+                <AlertTriangle className="h-3.5 w-3.5" /> {t('live.ue5Section.dirPending')}
               </>
             )}
           </span>
@@ -808,6 +861,14 @@ export function LiveEngineView() {
             {tweaks.map((preset) => {
               const selected = selectedTweakIds.has(preset.id);
               const cvarEntries = Object.entries(preset.cvars || {});
+              const presetTitle =
+                tOptional(`live.ue5Presets.${preset.id}.title`) ?? preset.title;
+              const presetSubtitle =
+                tOptional(`live.ue5Presets.${preset.id}.subtitle`) ?? preset.subtitle;
+              const catLabel =
+                tOptional(`live.ue5Section.categories.${preset.category}`) ?? preset.category;
+              const riskLabel =
+                tOptional(`live.ue5Section.risks.${preset.risk}`) ?? preset.risk;
 
               return (
                 <div
@@ -823,7 +884,7 @@ export function LiveEngineView() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="rounded-md bg-[#161b2d] border border-[#dfe6f6]/12 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#c8d0e7]">
-                          {preset.category}
+                          {catLabel}
                         </span>
                         <span
                           className={`rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
@@ -832,11 +893,11 @@ export function LiveEngineView() {
                               : 'bg-amber-500/12 text-amber-300 border border-amber-400/25'
                           }`}
                         >
-                          {preset.risk}
+                          {riskLabel}
                         </span>
                         {preset.applied && (
                           <span className="rounded-md bg-[#d4af37]/20 border border-[#d4af37]/40 px-2 py-0.5 text-[10px] font-semibold text-[#e5c17b]">
-                            Active in INI
+                            {t('live.ue5Section.activeInIni')}
                           </span>
                         )}
                       </div>
@@ -852,8 +913,10 @@ export function LiveEngineView() {
                       </div>
                     </div>
 
-                    <h3 className="mt-3 text-sm font-semibold text-[#f4f0ea]">{preset.title}</h3>
-                    <p className="mt-1 text-xs text-[#8f9bbd] leading-relaxed">{preset.subtitle}</p>
+                    <h3 className="mt-3 text-sm font-semibold text-[#f4f0ea]">{presetTitle}</h3>
+                    <p className="mt-1 text-xs text-[#8f9bbd] leading-relaxed">
+                      {presetSubtitle}
+                    </p>
                   </div>
 
                   <div className="mt-4 rounded-lg bg-[#070910] border border-[#dfe6f6]/8 p-2.5 space-y-1">

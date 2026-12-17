@@ -19,6 +19,13 @@ import {
 } from 'lucide-react';
 import type { ModCategoryTab, ModFixReport, ModItem, ReactorAttribute } from '../../../shared/types';
 import { ATTRIBUTE_META } from '../../../shared/roster';
+import {
+  getLocalizedAttributeLabel,
+  getLocalizedCharacterName,
+  getLocalizedCharacterTitle,
+  getLocalizedFaction,
+  getLocalizedRole,
+} from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 import { CharacterSidebar } from './CharacterSidebar';
 import { ModCard } from './ModCard';
@@ -26,13 +33,6 @@ import { ModIniDrawer } from './ModIniDrawer';
 import { PresetsModal } from './PresetsModal';
 import { ClashModal } from './ClashModal';
 import { ModViewerModal } from '../viewer/ModViewerModal';
-
-const SUB_TABS: { id: ModCategoryTab; label: string }[] = [
-  { id: 'characters', label: 'Playable Characters' },
-  { id: 'npcs', label: 'NPCs' },
-  { id: 'weapons', label: 'Weapons & Relics' },
-  { id: 'system', label: 'Engine & Plugins' },
-];
 
 export function LibraryView() {
   const {
@@ -48,7 +48,16 @@ export function LibraryView() {
     handleDeployPakRuntime,
     refreshLibrary,
     notify,
+    t,
+    tOptional,
   } = useApp();
+
+  const subTabs: { id: ModCategoryTab; label: string }[] = [
+    { id: 'characters', label: t('library.tabs.characters') },
+    { id: 'npcs', label: t('library.tabs.npcs') },
+    { id: 'weapons', label: t('library.tabs.weapons') },
+    { id: 'system', label: t('library.tabs.system') },
+  ];
 
   const [category, setCategory] = useState<ModCategoryTab>('characters');
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>('all');
@@ -116,11 +125,19 @@ export function LibraryView() {
         if (factionFilter !== 'All' && (!char || char.faction !== factionFilter)) return false;
         if (rarityFilter !== 'All' && (!char || char.rarity !== rarityFilter)) return false;
         if (!q) return true;
+        const locCharName = char ? getLocalizedCharacterName(char, tOptional).combined.toLowerCase() : '';
+        const locCharTitle = char ? getLocalizedCharacterTitle(char, tOptional).toLowerCase() : '';
+        const locCharFaction = char ? getLocalizedFaction(char.faction, tOptional).toLowerCase() : '';
+        const locCharRole = char ? getLocalizedRole(char.role, tOptional).toLowerCase() : '';
         return (
           m.name.toLowerCase().includes(q) ||
           m.folderName.toLowerCase().includes(q) ||
           (m.author ?? '').toLowerCase().includes(q) ||
           (char?.name ?? '').toLowerCase().includes(q) ||
+          locCharName.includes(q) ||
+          locCharTitle.includes(q) ||
+          locCharFaction.includes(q) ||
+          locCharRole.includes(q) ||
           m.tags.some((t) => t.toLowerCase().includes(q))
         );
       })
@@ -141,6 +158,7 @@ export function LibraryView() {
     factionFilter,
     rarityFilter,
     searchQuery,
+    tOptional,
   ]);
 
   const handleCategoryChange = (next: ModCategoryTab) => {
@@ -153,13 +171,18 @@ export function LibraryView() {
     try {
       await window.silverium.scanDisk();
       await refreshLibrary();
-      notify('Scanned XXMI, UE5 ~mods, and managed library folders.', 'success');
+      notify(t('library.toasts.scanned'), 'success');
     } catch (err) {
-      notify(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(
+        t('library.toasts.scanFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        'error'
+      );
     } finally {
       setBusyAction(null);
     }
-  }, [notify, refreshLibrary]);
+  }, [notify, refreshLibrary, t]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -180,9 +203,14 @@ export function LibraryView() {
     setBusyAction('folders');
     try {
       const res = await window.silverium.generateCharacterFolders();
-      notify(`Generated ${res.created} Silver Palace character folders.`, 'success');
+      notify(t('library.toasts.generatedFolders', { count: res.created }), 'success');
     } catch (err) {
-      notify(`Folder generation failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(
+        t('library.toasts.generateFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        'error'
+      );
     } finally {
       setBusyAction(null);
     }
@@ -195,12 +223,17 @@ export function LibraryView() {
       await refreshLibrary();
       notify(
         res.moved > 0
-          ? `Auto-sorted ${res.moved} unassigned mod(s) to matching Silver Palace characters.`
-          : 'No unassigned mods matched roster aliases.',
+          ? t('library.toasts.autoSorted', { count: res.moved })
+          : t('library.toasts.autoSortNone'),
         res.moved > 0 ? 'success' : 'info'
       );
     } catch (err) {
-      notify(`Auto-sort failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(
+        t('library.toasts.autoSortFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        'error'
+      );
     } finally {
       setBusyAction(null);
     }
@@ -214,11 +247,19 @@ export function LibraryView() {
       setFixReport(report);
       notify(
         report.summary ||
-          `Checked ${report.checkedCount} mod(s), fixed ${report.fixedCount}.`,
+          t('library.toasts.fixSummaryFallback', {
+            checked: report.checkedCount,
+            fixed: report.fixedCount,
+          }),
         report.ok ? 'success' : 'warning'
       );
     } catch (err) {
-      notify(`Auto-Fix failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(
+        t('library.toasts.autoFixFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        'error'
+      );
     } finally {
       setBusyAction(null);
     }
@@ -238,9 +279,14 @@ export function LibraryView() {
         count += 1;
       }
       await refreshLibrary();
-      notify(`Installed ${count} mod archive${count > 1 ? 's' : ''}.`, 'success');
+      notify(t('library.toasts.installedArchives', { count }), 'success');
     } catch (err) {
-      notify(`Install failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(
+        t('library.toasts.installFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        'error'
+      );
     } finally {
       setBusyAction(null);
     }
@@ -254,7 +300,9 @@ export function LibraryView() {
       }
     } catch (err) {
       notify(
-        `Could not open archive picker: ${err instanceof Error ? err.message : String(err)}`,
+        t('library.toasts.pickerFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     }
@@ -297,7 +345,7 @@ export function LibraryView() {
       {/* Sub-tabs & Primary Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfe6f6]/10 bg-[#0f1324]/65 px-5 py-3">
         <div className="flex items-center gap-1 rounded-xl border border-[#dfe6f6]/10 bg-[#090b14]/80 p-1">
-          {SUB_TABS.map((tab) => (
+          {subTabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => handleCategoryChange(tab.id)}
@@ -318,7 +366,7 @@ export function LibraryView() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] transition hover:border-[#e5c17b]/35 hover:text-[#e5c17b]"
           >
             <Layers className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Presets
+            {t('library.toolbar.presets')}
           </button>
 
           <button
@@ -327,7 +375,7 @@ export function LibraryView() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'scan' ? 'animate-spin' : ''}`} />
-            Scan Disk
+            {t('library.toolbar.scanDisk')}
           </button>
 
           <button
@@ -336,7 +384,7 @@ export function LibraryView() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            Generate Folders
+            {t('library.toolbar.generateFolders')}
           </button>
 
           <button
@@ -345,17 +393,17 @@ export function LibraryView() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
           >
             <Wand2 className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Auto-Sort
+            {t('library.toolbar.autoSort')}
           </button>
 
           <button
             onClick={() => handleAutoFix()}
             disabled={busyAction !== null || mods.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#e5c17b] disabled:opacity-45"
-            title="Run 1-Click Auto-Fixer on all installed mods (with automatic rollback backups)"
+            title={t('library.toolbar.fixAllTooltip')}
           >
             <Wrench className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Fix All Mods
+            {t('library.toolbar.fixAll')}
           </button>
 
           <button
@@ -364,7 +412,7 @@ export function LibraryView() {
             className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs"
           >
             <Archive className="h-3.5 w-3.5" />
-            Install Mod (Archive)
+            {t('library.toolbar.installMod')}
           </button>
         </div>
       </div>
@@ -378,7 +426,7 @@ export function LibraryView() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search mods, characters, tags, authors... (Ctrl+F)"
+            placeholder={t('library.filters.searchPlaceholder')}
             className="w-full rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 py-1.5 pl-8 pr-3 text-xs text-[#dfe6f6] outline-none placeholder:text-[#8f9bbd]/60 focus:border-[#e5c17b]/50"
           />
         </div>
@@ -387,12 +435,12 @@ export function LibraryView() {
           value={attributeFilter}
           onChange={(e) => setAttributeFilter(e.target.value as ReactorAttribute | 'All')}
           className="rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
-          title="Filter by Reactor Attribute"
+          title={t('library.filters.attrTooltip')}
         >
-          <option value="All">All Attributes</option>
+          <option value="All">{t('library.filters.allAttributes')}</option>
           {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
             <option key={attr} value={attr}>
-              {attr}
+              {getLocalizedAttributeLabel(attr, tOptional)}
             </option>
           ))}
         </select>
@@ -401,12 +449,12 @@ export function LibraryView() {
           value={factionFilter}
           onChange={(e) => setFactionFilter(e.target.value)}
           className="max-w-[190px] truncate rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
-          title="Filter by Silver Palace Faction"
+          title={t('library.filters.factionTooltip')}
         >
-          <option value="All">All Factions</option>
+          <option value="All">{t('library.filters.allFactions')}</option>
           {factionOptions.map((faction) => (
             <option key={faction} value={faction}>
-              {faction}
+              {getLocalizedFaction(faction, tOptional)}
             </option>
           ))}
         </select>
@@ -417,11 +465,11 @@ export function LibraryView() {
             setRarityFilter(e.target.value === 'All' ? 'All' : (Number(e.target.value) as 5 | 4))
           }
           className="rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
-          title="Filter by Rarity"
+          title={t('library.filters.rarityTooltip')}
         >
-          <option value="All">All Rarity</option>
-          <option value={5}>5★ Sovereign</option>
-          <option value={4}>4★ Specialist</option>
+          <option value="All">{t('library.filters.allRarity')}</option>
+          <option value={5}>{t('library.filters.rarity5')}</option>
+          <option value={4}>{t('library.filters.rarity4')}</option>
         </select>
 
         <button
@@ -433,7 +481,7 @@ export function LibraryView() {
           }`}
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
-          Active Only
+          {t('library.filters.activeOnly')}
         </button>
 
         <button
@@ -445,7 +493,9 @@ export function LibraryView() {
           }`}
         >
           <AlertTriangle className="h-3.5 w-3.5" />
-          Clashes Only {clashes.length > 0 ? `(${clashes.length})` : ''}
+          {clashes.length > 0
+            ? t('library.filters.clashesOnlyCount', { count: clashes.length })
+            : t('library.filters.clashesOnly')}
         </button>
       </div>
 
@@ -481,19 +531,20 @@ export function LibraryView() {
                   <Shield className="h-4 w-4 shrink-0 text-[#4ade80]" />
                   <span>
                     <strong>
-                      {activeMode === 'safe' ? 'Safe Mode Active:' : 'XXMI-Only Mode Active:'}
+                      {activeMode === 'safe'
+                        ? t('library.modeBanner.safeTitle')
+                        : t('library.modeBanner.xxmiTitle')}
                     </strong>{' '}
-                    {suspendedCount} enabled mod{suspendedCount === 1 ? '' : 's'}{' '}
                     {activeMode === 'safe'
-                      ? 'held cleanly off disk (0 files in game directories).'
-                      : 'paused off disk while XXMI GPU skins remain active.'}
+                      ? t('library.modeBanner.safeBody', { count: suspendedCount })
+                      : t('library.modeBanner.xxmiBody', { count: suspendedCount })}
                   </span>
                 </div>
                 <button
                   onClick={() => handleSetModdingMode('hybrid')}
                   className="btn-gold rounded-lg px-3 py-1 text-[11px]"
                 >
-                  Switch to Hybrid Mode
+                  {t('library.modeBanner.switchHybridBtn')}
                 </button>
               </div>
             );
@@ -514,23 +565,22 @@ export function LibraryView() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-display text-xs font-semibold tracking-wider text-amber-200">
-                          UE5 .PAK Mod Deployed — Silverium Pak Runtime Required In-Game
+                          {t('library.pakCallout.title')}
                         </h3>
                         <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                          {gameStatus.pakLoader.pakModsEnabled} .PAK Active in Content\Paks\~mods
+                          {t('library.pakCallout.activeBadge', {
+                            count: gameStatus.pakLoader.pakModsEnabled,
+                          })}
                         </span>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[#b8c4e0]">
-                        Your UE5 <span className="font-mono text-[#dfe6f6]">.pak / .utoc / .ucas</span>{' '}
-                        containers are deployed on disk, and Silver Palace&apos;s UE5 IoStore requires a
-                        Win64 ASI proxy (e.g.{' '}
+                        {t('library.pakCallout.descPart1')}{' '}
+                        <span className="font-mono text-[#dfe6f6]">.pak / .utoc / .ucas</span>{' '}
+                        {t('library.pakCallout.descPart2')}{' '}
                         <span className="font-mono text-[#dfe6f6]">
                           {gameStatus.pakLoader.asiLoaderFile || 'version.dll / winmm.dll'}
                         </span>
-                        ) + client-side Pak Signature{' '}
-                        <span className="font-mono text-[#dfe6f6]">.asi</span> plugin in{' '}
-                        <span className="font-mono text-[#dfe6f6]">Binaries\Win64</span> to mount
-                        unsigned containers.
+                        {t('library.pakCallout.descPart3')}
                       </p>
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
                         {gameStatus.pakLoader.bundledRuntimeAvailable && (
@@ -539,7 +589,7 @@ export function LibraryView() {
                             className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
                           >
                             <Zap className="h-3.5 w-3.5" />
-                            Deploy Silverium Pak Runtime
+                            {t('library.pakCallout.deployBtn')}
                           </button>
                         )}
                         <button
@@ -551,14 +601,14 @@ export function LibraryView() {
                           } inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]`}
                         >
                           <Zap className="h-3.5 w-3.5" />
-                          Open Live &amp; Pak Diagnostics
+                          {t('library.pakCallout.diagnosticsBtn')}
                         </button>
                         <button
                           onClick={handleInstallPicker}
                           className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium"
                         >
                           <Archive className="h-3.5 w-3.5 text-[#e5c17b]" />
-                          Install Runtime Archive / .ASI
+                          {t('library.pakCallout.installArchiveBtn')}
                         </button>
                       </div>
                     </div>
@@ -566,7 +616,7 @@ export function LibraryView() {
                   <button
                     onClick={() => setPakCalloutDismissed(true)}
                     className="rounded-lg p-1 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
-                    title="Dismiss notice"
+                    title={t('library.pakCallout.dismissTooltip')}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -578,6 +628,9 @@ export function LibraryView() {
           {activeChar ? (
             (() => {
               const meta = ATTRIBUTE_META[activeChar.attribute] ?? ATTRIBUTE_META.Neutral;
+              const locName = getLocalizedCharacterName(activeChar, tOptional);
+              const locTitle = getLocalizedCharacterTitle(activeChar, tOptional);
+              const attrLabel = getLocalizedAttributeLabel(activeChar.attribute, tOptional);
               return (
                 <div className="victorian-frame mb-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5c17b]/25 bg-gradient-to-r from-[#151c33]/90 via-[#12172a]/85 to-[#0b0e1a]/90 p-4 shadow-lg">
                   <div className="flex items-center gap-4">
@@ -592,7 +645,7 @@ export function LibraryView() {
                       {activeChar.avatarUrl && !heroImgFailed[activeChar.id] ? (
                         <img
                           src={activeChar.avatarUrl}
-                          alt={activeChar.name}
+                          alt={locName.combined}
                           className="h-full w-full object-cover object-top"
                           onError={() =>
                             setHeroImgFailed((prev) => ({ ...prev, [activeChar.id]: true }))
@@ -606,7 +659,12 @@ export function LibraryView() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-display text-lg font-semibold tracking-wider text-[#dfe6f6]">
-                          {activeChar.name}
+                          {locName.primary}
+                          {locName.secondary && (
+                            <span className="ml-2 text-xs font-normal text-[#8f9bbd]">
+                              {locName.secondary}
+                            </span>
+                          )}
                         </h2>
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
@@ -625,22 +683,20 @@ export function LibraryView() {
                             backgroundColor: meta.bgTint,
                           }}
                         >
-                          {activeChar.attribute}
+                          {attrLabel}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-xs italic text-[#e5c17b]/90">
-                        {activeChar.title}
-                      </p>
+                      <p className="mt-0.5 text-xs italic text-[#e5c17b]/90">{locTitle}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#8f9bbd]">
-                        <span>{activeChar.faction}</span>
+                        <span>{getLocalizedFaction(activeChar.faction, tOptional)}</span>
                         <span>•</span>
-                        <span>{activeChar.role}</span>
+                        <span>{getLocalizedRole(activeChar.role, tOptional)}</span>
                       </div>
                     </div>
                   </div>
 
                   <span className="rounded-full border border-[#dfe6f6]/12 bg-[#090b14]/80 px-3 py-1 font-mono text-[11px] text-[#8f9bbd]">
-                    {filteredMods.length} mod{filteredMods.length === 1 ? '' : 's'} shown
+                    {t('library.header.shownCount', { count: filteredMods.length })}
                   </span>
                 </div>
               );
@@ -650,15 +706,15 @@ export function LibraryView() {
               <div>
                 <h2 className="font-display text-base font-semibold tracking-wider text-[#dfe6f6]">
                   {selectedCharacterId === 'all'
-                    ? SUB_TABS.find((t) => t.id === category)?.label
-                    : 'Unassigned Mods'}
+                    ? subTabs.find((tab) => tab.id === category)?.label
+                    : t('library.header.unassignedMods')}
                 </h2>
                 <p className="text-xs text-[#8f9bbd]">
-                  Showing {filteredMods.length} installed mod{filteredMods.length === 1 ? '' : 's'}
+                  {t('library.header.showingMods', { count: filteredMods.length })}
                 </p>
               </div>
               <span className="rounded-full border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1 font-mono text-[11px] text-[#8f9bbd]">
-                {filteredMods.length} shown
+                {t('library.header.shownBadge', { count: filteredMods.length })}
               </span>
             </div>
           )}
@@ -671,13 +727,14 @@ export function LibraryView() {
                 className="h-14 w-14 rounded-xl border border-[#e5c17b]/45 object-cover shadow-lg shadow-[#e5c17b]/15"
               />
               <h3 className="mt-4 font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-                Your Silverium Archive is Ready
+                {t('library.empty.readyTitle')}
               </h3>
               <p className="mt-2 max-w-md text-xs leading-relaxed text-[#b8c4e0]">
-                Install mods directly from GameBanana, drag &amp; drop any{' '}
-                <span className="font-mono text-[#dfe6f6]">.zip / .7z / .rar</span> archive onto
-                this window, or drop existing mods into your XXMI folder and press{' '}
-                <span className="font-mono text-[#e5c17b]">F5</span> to scan.
+                {t('library.empty.readyDescBefore')}{' '}
+                <span className="font-mono text-[#dfe6f6]">.zip / .7z / .rar</span>{' '}
+                {t('library.empty.readyDescMiddle')}{' '}
+                <span className="font-mono text-[#e5c17b]">F5</span>{' '}
+                {t('library.empty.readyDescAfter')}
               </p>
 
               <div className="gold-divider my-6 w-full max-w-md" />
@@ -688,7 +745,7 @@ export function LibraryView() {
                   className="btn-gold flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs"
                 >
                   <Compass className="h-4 w-4" />
-                  <span>Browse GameBanana Mods</span>
+                  <span>{t('library.empty.browseGbBtn')}</span>
                 </button>
 
                 <button
@@ -697,7 +754,7 @@ export function LibraryView() {
                   className="btn-obsidian flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs font-medium"
                 >
                   <Archive className="h-4 w-4 text-[#e5c17b]" />
-                  <span>Install Mod Archive</span>
+                  <span>{t('library.empty.installArchiveBtn')}</span>
                 </button>
 
                 <button
@@ -711,7 +768,7 @@ export function LibraryView() {
                   className="btn-obsidian flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs font-medium"
                 >
                   <FolderOpen className="h-4 w-4 text-[#e5c17b]" />
-                  <span>Open XXMI Mods Folder</span>
+                  <span>{t('library.empty.openXxmiBtn')}</span>
                 </button>
               </div>
             </div>
@@ -719,11 +776,10 @@ export function LibraryView() {
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#e5c17b]/25 bg-[#12172a]/40 px-6 py-16 text-center">
               <Sparkles className="h-8 w-8 text-[#e5c17b]/60" />
               <h3 className="mt-3 font-display text-sm font-semibold text-[#dfe6f6]">
-                No Mods Found Here
+                {t('library.empty.noModsTitle')}
               </h3>
               <p className="mt-1 max-w-sm text-xs text-[#8f9bbd]">
-                Drag and drop a `.zip`, `.7z`, or `.rar` mod archive anywhere onto this window, or
-                click &ldquo;Install Mod (Archive)&rdquo; above.
+                {t('library.empty.noModsDesc')}
               </p>
             </div>
           ) : (
@@ -759,11 +815,9 @@ export function LibraryView() {
               <Upload className="h-7 w-7" />
             </div>
             <h3 className="mt-4 font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-              Drop Archive to Install into Silverium
+              {t('library.dropzone.title')}
             </h3>
-            <p className="mt-1 text-xs text-[#b8c4e0]">
-              Supports `.zip`, `.7z`, and `.rar` for XXMI, UE5 `.pak`, and Win64 `.asi` mods
-            </p>
+            <p className="mt-1 text-xs text-[#b8c4e0]">{t('library.dropzone.subtitle')}</p>
           </div>
         </div>
       )}
@@ -791,7 +845,7 @@ export function LibraryView() {
                 </div>
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[#dfe6f6]">
-                    Mod Auto-Fixer Report
+                    {t('library.fixReport.title')}
                   </h3>
                   <p className="text-[11px] text-[#8f9bbd]">{fixReport.summary}</p>
                 </div>
@@ -807,7 +861,7 @@ export function LibraryView() {
             <div className="max-h-80 space-y-2 overflow-y-auto p-5">
               {fixReport.results.length === 0 ? (
                 <p className="text-center text-xs text-[#8f9bbd]">
-                  No mods required repairs.
+                  {t('library.fixReport.noRepairs')}
                 </p>
               ) : (
                 fixReport.results.map((item) => (
@@ -826,7 +880,7 @@ export function LibraryView() {
                             : 'border border-[#dfe6f6]/15 bg-white/5 text-[#8f9bbd]'
                         }`}
                       >
-                        {item.fixed ? 'Repaired' : 'Healthy'}
+                        {item.fixed ? t('library.fixReport.repaired') : t('library.fixReport.healthy')}
                       </span>
                     </div>
                     {item.actions.length > 0 && (
@@ -846,7 +900,7 @@ export function LibraryView() {
                 onClick={() => setFixReport(null)}
                 className="btn-gold rounded-lg px-4 py-1.5 text-xs"
               >
-                Done
+                {t('common.done')}
               </button>
             </div>
           </div>

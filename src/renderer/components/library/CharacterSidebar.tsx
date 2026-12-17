@@ -7,6 +7,12 @@ import type {
   ReactorAttribute,
 } from '../../../shared/types';
 import { ATTRIBUTE_META } from '../../../shared/roster';
+import {
+  getLocalizedAttributeLabel,
+  getLocalizedCharacterName,
+  getLocalizedCharacterTitle,
+  getLocalizedFaction,
+} from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
 interface CharacterSidebarProps {
@@ -41,7 +47,7 @@ export function CharacterSidebar({
   factionFilter,
   rarityFilter,
 }: CharacterSidebarProps) {
-  const { config, updateConfig, notify } = useApp();
+  const { config, updateConfig, notify, t, tOptional } = useApp();
   const [favIds, setFavIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(FAVORITE_CHARS_KEY);
@@ -113,7 +119,7 @@ export function CharacterSidebar({
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) {
-      notify('Enter a character name.', 'warning');
+      notify(t('library.toasts.enterCharName'), 'warning');
       return;
     }
     const id = `custom-${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
@@ -133,7 +139,7 @@ export function CharacterSidebar({
     };
     const existing = config?.customCharacters ?? [];
     await updateConfig({ customCharacters: [...existing, customChar] });
-    notify(`Added "${trimmed}" to your roster.`, 'success');
+    notify(t('library.toasts.addedCustomChar', { name: trimmed }), 'success');
     setNewName('');
     setNewTitle('');
     setAddModalOpen(false);
@@ -157,9 +163,12 @@ export function CharacterSidebar({
               <Layers className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs font-semibold">All in Tab</div>
+              <div className="text-xs font-semibold">{t('library.sidebar.allInTab')}</div>
               <div className="text-[10px] text-[#8f9bbd]">
-                {categoryModsCount.total} mods • {categoryModsCount.active} active
+                {t('library.sidebar.statsLine', {
+                  total: categoryModsCount.total,
+                  active: categoryModsCount.active,
+                })}
               </div>
             </div>
           </div>
@@ -178,9 +187,12 @@ export function CharacterSidebar({
               <Inbox className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs font-semibold">Unassigned</div>
+              <div className="text-xs font-semibold">{t('library.sidebar.unassigned')}</div>
               <div className="text-[10px] text-[#8f9bbd]">
-                {unassignedStats.total} mods • {unassignedStats.active} active
+                {t('library.sidebar.statsLine', {
+                  total: unassignedStats.total,
+                  active: unassignedStats.active,
+                })}
               </div>
             </div>
           </div>
@@ -199,6 +211,9 @@ export function CharacterSidebar({
           const meta = ATTRIBUTE_META[char.attribute] ?? ATTRIBUTE_META.Neutral;
           const isSelected = selectedCharacterId === char.id;
           const isFav = favIds.includes(char.id);
+          const locName = getLocalizedCharacterName(char, tOptional);
+          const locTitle = getLocalizedCharacterTitle(char, tOptional);
+          const attrLabel = getLocalizedAttributeLabel(char.attribute, tOptional);
 
           return (
             <button
@@ -218,12 +233,12 @@ export function CharacterSidebar({
                   backgroundColor: meta.bgTint,
                   borderColor: meta.borderTint,
                 }}
-                title={`${char.attribute} Reactor Attribute`}
+                title={t('library.sidebar.reactorTitle', { attr: attrLabel })}
               >
                 {char.avatarUrl && !failedAvatars[char.id] ? (
                   <img
                     src={char.avatarUrl}
-                    alt={char.name}
+                    alt={locName.combined}
                     className="h-full w-full object-cover object-top"
                     loading="lazy"
                     onError={() =>
@@ -237,8 +252,16 @@ export function CharacterSidebar({
 
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="truncate text-xs font-semibold text-[#dfe6f6]" title={char.name}>
-                    {char.name}
+                  <span
+                    className="truncate text-xs font-semibold text-[#dfe6f6]"
+                    title={locName.combined}
+                  >
+                    {locName.primary}
+                    {locName.secondary && (
+                      <span className="ml-1 text-[10px] font-normal text-[#8f9bbd]">
+                        {locName.secondary}
+                      </span>
+                    )}
                   </span>
                   <span
                     className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none ${
@@ -250,23 +273,23 @@ export function CharacterSidebar({
                     {char.rarity}★
                   </span>
                 </div>
-                {char.title && (
+                {locTitle && (
                   <div
                     className="mt-0.5 truncate text-[10px] text-[#8f9bbd]/90"
-                    title={`${char.title} • ${char.faction}`}
+                    title={`${locTitle} • ${getLocalizedFaction(char.faction, tOptional)}`}
                   >
-                    {char.title}
+                    {locTitle}
                   </div>
                 )}
                 <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#8f9bbd]">
                   <span className="shrink-0 font-medium" style={{ color: meta.color }}>
-                    {char.attribute}
+                    {attrLabel}
                   </span>
                   <span>•</span>
                   <span className="truncate">
-                    {stats.total} mods •{' '}
+                    {stats.total} {t('common.mods')} •{' '}
                     <span className={stats.active > 0 ? 'font-semibold text-[#4ade80]' : ''}>
-                      {stats.active} active
+                      {stats.active} {t('common.active')}
                     </span>
                   </span>
                 </div>
@@ -284,7 +307,7 @@ export function CharacterSidebar({
                     ? 'text-[#e5c17b]'
                     : 'text-[#8f9bbd]/30 opacity-0 group-hover:opacity-100 hover:text-[#e5c17b]'
                 }`}
-                title={isFav ? 'Unpin Character' : 'Pin Favorite Character'}
+                title={isFav ? t('library.sidebar.unpinChar') : t('library.sidebar.pinChar')}
               >
                 <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-[#e5c17b]' : ''}`} />
               </span>
@@ -294,7 +317,7 @@ export function CharacterSidebar({
 
         {visibleCharacters.length === 0 && (
           <div className="py-8 text-center text-xs text-[#8f9bbd]">
-            No roster entries match the active filters.
+            {t('library.sidebar.noRosterMatch')}
           </div>
         )}
       </div>
@@ -306,7 +329,7 @@ export function CharacterSidebar({
           className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#e5c17b]/35 bg-[#e5c17b]/5 px-3 py-2 text-xs font-medium text-[#e5c17b] transition hover:border-[#e5c17b]/60 hover:bg-[#e5c17b]/15"
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Custom Character
+          {t('library.sidebar.addCustomBtn')}
         </button>
       </div>
 
@@ -325,7 +348,7 @@ export function CharacterSidebar({
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#e5c17b]" />
                 <h3 className="font-display text-sm font-semibold text-[#dfe6f6]">
-                  Add Custom Roster Entry
+                  {t('library.sidebar.addModalTitle')}
                 </h3>
               </div>
               <button
@@ -339,31 +362,37 @@ export function CharacterSidebar({
 
             <div className="space-y-3 p-5">
               <label className="block">
-                <span className="text-[11px] text-[#8f9bbd]">Character / Entity Name</span>
+                <span className="text-[11px] text-[#8f9bbd]">
+                  {t('library.sidebar.charNameLabel')}
+                </span>
                 <input
                   type="text"
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Lady Beatrice"
+                  placeholder={t('library.sidebar.charNamePlaceholder')}
                   className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
                 />
               </label>
 
               <label className="block">
-                <span className="text-[11px] text-[#8f9bbd]">Title / Epithet</span>
+                <span className="text-[11px] text-[#8f9bbd]">
+                  {t('library.sidebar.charTitleLabel')}
+                </span>
                 <input
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Velvet Clockwork Duelist"
+                  placeholder={t('library.sidebar.charTitlePlaceholder')}
                   className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
                 />
               </label>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="text-[11px] text-[#8f9bbd]">Reactor Attribute</span>
+                  <span className="text-[11px] text-[#8f9bbd]">
+                    {t('library.sidebar.attrLabel')}
+                  </span>
                   <select
                     value={newAttribute}
                     onChange={(e) => setNewAttribute(e.target.value as ReactorAttribute)}
@@ -371,32 +400,36 @@ export function CharacterSidebar({
                   >
                     {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
                       <option key={attr} value={attr}>
-                        {attr}
+                        {getLocalizedAttributeLabel(attr, tOptional)}
                       </option>
                     ))}
                   </select>
                 </label>
 
                 <label className="block">
-                  <span className="text-[11px] text-[#8f9bbd]">Rarity</span>
+                  <span className="text-[11px] text-[#8f9bbd]">
+                    {t('library.sidebar.rarityLabel')}
+                  </span>
                   <select
                     value={newRarity}
                     onChange={(e) => setNewRarity(Number(e.target.value) as 5 | 4)}
                     className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
                   >
-                    <option value={5}>5★ Sovereign</option>
-                    <option value={4}>4★ Specialist</option>
+                    <option value={5}>{t('library.filters.rarity5')}</option>
+                    <option value={4}>{t('library.filters.rarity4')}</option>
                   </select>
                 </label>
               </div>
 
               <label className="block">
-                <span className="text-[11px] text-[#8f9bbd]">Role</span>
+                <span className="text-[11px] text-[#8f9bbd]">
+                  {t('library.sidebar.roleLabel')}
+                </span>
                 <input
                   type="text"
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value)}
-                  placeholder="e.g. Vanguard DPS"
+                  placeholder={t('library.sidebar.rolePlaceholder')}
                   className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
                 />
               </label>
@@ -408,13 +441,13 @@ export function CharacterSidebar({
                 onClick={() => setAddModalOpen(false)}
                 className="rounded-lg px-3 py-1.5 text-xs text-[#8f9bbd] hover:text-[#dfe6f6]"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14]"
               >
-                Add Entry
+                {t('library.sidebar.addEntryBtn')}
               </button>
             </div>
           </form>

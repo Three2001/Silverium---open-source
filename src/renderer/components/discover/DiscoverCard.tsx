@@ -10,6 +10,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import type { DownloadProgressEvent, GbModSummary } from '../../../shared/types';
+import { useApp } from '../../state/AppContext';
 
 interface DiscoverCardProps {
   item: GbModSummary;
@@ -26,14 +27,28 @@ function formatCompactNumber(num: number): string {
   return String(num);
 }
 
-function formatRelativeDate(timestampSec: number): string {
+function formatRelativeDate(
+  timestampSec: number,
+  t: ReturnType<typeof useApp>['t'],
+  locale: string
+): string {
   if (!timestampSec) return '';
   const ms = timestampSec > 1e12 ? timestampSec : timestampSec * 1000;
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  if (diffSec < 2_592_000) return `${Math.floor(diffSec / 86400)}d ago`;
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  if (diffSec < 3600) {
+    return t('discover.card.agoMinutes', { count: Math.max(1, Math.floor(diffSec / 60)) });
+  }
+  if (diffSec < 86400) {
+    return t('discover.card.agoHours', { count: Math.floor(diffSec / 3600) });
+  }
+  if (diffSec < 2_592_000) {
+    return t('discover.card.agoDays', { count: Math.floor(diffSec / 86400) });
+  }
+  return new Date(ms).toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 export function DiscoverCard({
@@ -43,6 +58,7 @@ export function DiscoverCard({
   download,
   onSelect,
 }: DiscoverCardProps) {
+  const { t, resolvedLocale } = useApp();
   const [unblurred, setUnblurred] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -74,7 +90,7 @@ export function DiscoverCard({
           <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#131930] via-[#0d1120] to-[#090b14] text-[#8f9bbd]/50">
             <Sparkles className="h-7 w-7 text-[#e5c17b]/35 mb-2" />
             <span className="text-[11px] tracking-[0.2em] uppercase font-serif">
-              Silverium Archive
+              {t('discover.card.archiveLabel')}
             </span>
           </div>
         )}
@@ -87,30 +103,36 @@ export function DiscoverCard({
           {isInstalled && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 backdrop-blur-md border border-emerald-400/35 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
               <CheckCircle2 className="h-3 w-3" />
-              Installed
+              {t('discover.card.installed')}
             </span>
           )}
           {item.wasFeatured && (
             <span className="inline-flex items-center gap-1 rounded-full bg-[#e5c17b]/20 backdrop-blur-md border border-[#e5c17b]/40 px-2.5 py-0.5 text-[11px] font-medium text-[#e5c17b]">
               <Sparkles className="h-3 w-3" />
-              Featured
+              {t('discover.card.featured')}
             </span>
           )}
           {item.isNsfw && !isBlurred && (
             <span className="inline-flex items-center rounded-full bg-[#e05263]/20 backdrop-blur-md border border-[#e05263]/40 px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase text-[#f48b97]">
-              NSFW
+              {t('discover.card.nsfw')}
             </span>
           )}
         </div>
 
         {/* Top-right views & likes pill */}
         <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-2.5 rounded-full bg-[#090b14]/75 backdrop-blur-md border border-[#dfe6f6]/12 px-2.5 py-1 text-[11px] text-[#dfe6f6]/90">
-          <span className="inline-flex items-center gap-1" title={`${item.viewCount} views`}>
+          <span
+            className="inline-flex items-center gap-1"
+            title={t('discover.card.viewsTooltip', { count: item.viewCount })}
+          >
             <Eye className="h-3 w-3 text-[#8f9bbd]" />
             {formatCompactNumber(item.viewCount)}
           </span>
           <span className="h-2.5 w-px bg-[#dfe6f6]/15" />
-          <span className="inline-flex items-center gap-1" title={`${item.likeCount} likes`}>
+          <span
+            className="inline-flex items-center gap-1"
+            title={t('discover.card.likesTooltip', { count: item.likeCount })}
+          >
             <Heart className="h-3 w-3 text-[#e5c17b]" />
             {formatCompactNumber(item.likeCount)}
           </span>
@@ -130,7 +152,7 @@ export function DiscoverCard({
               <EyeOff className="h-4 w-4" />
             </span>
             <span className="text-xs font-medium tracking-wide text-[#dfe6f6]">
-              NSFW — Click to unblur
+              {t('discover.card.nsfwUnblur')}
             </span>
           </button>
         )}
@@ -140,7 +162,7 @@ export function DiscoverCard({
       <div className="flex flex-1 flex-col p-4 gap-3">
         <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.15em]">
           <span className="truncate text-[#e5c17b]/90 font-medium">
-            {item.categoryName || 'Mod'}
+            {item.categoryName || t('discover.card.defaultCategory')}
           </span>
           {item.version && (
             <span className="shrink-0 rounded bg-[#dfe6f6]/8 px-1.5 py-0.5 font-mono text-[10px] text-[#8f9bbd]">
@@ -167,10 +189,12 @@ export function DiscoverCard({
                 <User className="h-3 w-3" />
               </span>
             )}
-            <span className="truncate">{item.authorName || 'Unknown Author'}</span>
+            <span className="truncate">
+              {item.authorName || t('discover.card.unknownAuthor')}
+            </span>
           </div>
           <span className="shrink-0 text-[11px] text-[#8f9bbd]/75">
-            {formatRelativeDate(item.dateModified || item.dateAdded)}
+            {formatRelativeDate(item.dateModified || item.dateAdded, t, resolvedLocale)}
           </span>
         </div>
 
@@ -187,10 +211,11 @@ export function DiscoverCard({
                     : 'text-[#e5c17b] font-medium'
                 }
               >
-                {download.status === 'downloading' && 'Downloading archive…'}
-                {download.status === 'extracting' && 'Extracting & installing…'}
-                {download.status === 'installed' && 'Installed to Library'}
-                {download.status === 'error' && (download.error || 'Download failed')}
+                {download.status === 'downloading' && t('discover.card.downloading')}
+                {download.status === 'extracting' && t('discover.card.extracting')}
+                {download.status === 'installed' && t('discover.card.installedToast')}
+                {download.status === 'error' &&
+                  (download.error || t('discover.card.downloadFailed'))}
               </span>
               {isDownloading && (
                 <span className="font-mono text-[#dfe6f6]">{Math.round(download.percent)}%</span>
@@ -233,12 +258,12 @@ export function DiscoverCard({
           {isInstalled ? (
             <>
               <ExternalLink className="h-3.5 w-3.5" />
-              View Details
+              {t('discover.card.viewDetails')}
             </>
           ) : (
             <>
               <Download className="h-3.5 w-3.5" />
-              View / Install
+              {t('discover.card.viewInstall')}
             </>
           )}
         </button>
