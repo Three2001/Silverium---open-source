@@ -10,7 +10,9 @@ import React, {
 import type {
   CharacterDef,
   DownloadProgressEvent,
+  ExternalLocalePack,
   GameLiveStatus,
+  LocaleMeta,
   ModClash,
   ModdingMode,
   ModItem,
@@ -20,6 +22,14 @@ import type {
 } from '../../shared/types';
 import { SILVERIUM_BRANDING } from '../../shared/branding';
 import { SILVER_PALACE_ROSTER } from '../../shared/roster';
+import {
+  buildAvailableLocales,
+  createTranslator,
+  resolveEffectiveLocale,
+  resolveSystemLocale,
+  type TranslateFn,
+  type TranslateOptionalFn,
+} from '../../shared/i18n';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -64,6 +74,16 @@ export interface AppContextValue {
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   isLoading: boolean;
+  // i18n state & helpers
+  language: string;
+  resolvedLocale: string;
+  systemLocale: string;
+  availableLocales: LocaleMeta[];
+  localesDir: string;
+  setLanguage: (code: string) => Promise<void>;
+  refreshLocales: () => Promise<number>;
+  t: TranslateFn;
+  tOptional: TranslateOptionalFn;
 }
 
 const DEFAULT_GAME_STATUS: GameLiveStatus = {
@@ -96,10 +116,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [overlayPreviewOpen, setOverlayPreviewOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [externalLocales, setExternalLocales] = useState<ExternalLocalePack[]>([]);
+  const [localesDir, setLocalesDir] = useState<string>('');
 
   const toastCounter = useRef(0);
   const modsRef = useRef<ModItem[]>([]);
   modsRef.current = mods;
+
+  const availableLocales = useMemo(
+    () => buildAvailableLocales(externalLocales),
+    [externalLocales]
+  );
+  const availableCodes = useMemo(
+    () => availableLocales.map((l) => l.code),
+    [availableLocales]
+  );
+  const systemLocale = useMemo(
+    () => resolveSystemLocale(undefined, availableCodes),
+    [availableCodes]
+  );
+  const language = config?.language || 'auto';
+  const resolvedLocale = useMemo(
+    () => resolveEffectiveLocale(language, availableCodes, systemLocale),
+    [language, availableCodes, systemLocale]
+  );
+  const translator = useMemo(
+    () => createTranslator(resolvedLocale, externalLocales),
+    [resolvedLocale, externalLocales]
+  );
+  const tRef = useRef<TranslateFn>(translator.t);
+  tRef.current = translator.t;
+
+  useEffect(() => {
+    document.documentElement.lang = resolvedLocale;
+  }, [resolvedLocale]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -123,6 +173,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const refreshLocales = useCallback(async (): Promise<number> => {
+    try {
+      if (!window.silverium?.getExternalLocales) return 0;
+      const res = await window.silverium.getExternalLocales();
+      if (res) {
+        setLocalesDir(res.localesDir || '');
+        const packs = Array.isArray(res.packs) ? res.packs : [];
+        setExternalLocales(packs);
+        return packs.length;
+      }
+    } catch {
+      // Ignore locale scan errors
+    }
+    return 0;
+  }, []);
+
   const refreshLibrary = useCallback(async () => {
     try {
       if (!window.silverium?.getLibrary) return;
@@ -130,7 +196,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       applySnapshot(snap);
     } catch (err) {
       notify(
-        `Failed to load mod library: ${err instanceof Error ? err.message : String(err)}`,
+        tRef.current('toast.loadLibraryFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     }
@@ -144,12 +212,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setConfig(updated);
       } catch (err) {
         notify(
-          `Failed to save settings: ${err instanceof Error ? err.message : String(err)}`,
+          tRef.current('toast.saveSettingsFailed', {
+            error: err instanceof Error ? err.message : String(err),
+          }),
           'error'
         );
       }
     },
     [notify]
+  );
+
+  const setLanguage = useCallback(
+    async (code: string) => {
+      await updateConfig({ language: code || 'auto' });
+    },
+    [updateConfig]
   );
 
   const handleToggleMod = useCallback(
@@ -162,13 +239,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applySnapshot(snap);
         if (target) {
           notify(
-            `${nextState ? 'Enabled' : 'Disabled'} ${target.name}`,
+            tRef.current(nextState ? 'toast.modEnabled' : 'toast.modDisabled', {
+              name: target.name,
+            }),
             nextState ? 'success' : 'info'
           );
         }
       } catch (err) {
         notify(
-          `Toggle failed: ${err instanceof Error ? err.message : String(err)}`,
+          tRef.current('toast.toggleFailed', {
+            error: err instanceof Error ? err.message : String(err),
+          }),
           'error'
         );
       }
@@ -185,25 +266,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (res.snapshot) applySnapshot(res.snapshot);
 
         const label =
-          mode === 'safe' ? 'Safe Mode' : mode === 'xxmi-only' ? 'XXMI-Only Mode' : 'Hybrid Mode';
+          mode === 'safe'
+            ? tRef.current('toast.modeSafe')
+            : mode === 'xxmi-only'
+              ? tRef.current('toast.modeXxmiOnly')
+              : tRef.current('toast.modeHybrid');
         if (res.warnings && res.warnings.length > 0) {
-          notify(`${label} active (${res.warnings[0]})`, 'warning');
+          notify(
+            tRef.current('toast.modeActiveWarning', {
+              label,
+              warning: res.warnings[0],
+            }),
+            'warning'
+          );
         } else if (mode === 'safe') {
           notify(
-            `Switched to Safe Mode — ${res.withheld} mod(s) held cleanly off disk.`,
+            tRef.current('toast.modeSafeSwitched', { withheld: res.withheld }),
+            'success'
+          );
+        } else if (res.withheld > 0) {
+          notify(
+            tRef.current('toast.modeSwitchedWithPaused', {
+              label,
+              deployed: res.deployed,
+              withheld: res.withheld,
+            }),
             'success'
           );
         } else {
           notify(
-            `Switched to ${label} (${res.deployed} deployed${
-              res.withheld > 0 ? `, ${res.withheld} paused` : ''
-            }).`,
+            tRef.current('toast.modeSwitched', {
+              label,
+              deployed: res.deployed,
+            }),
             'success'
           );
         }
       } catch (err) {
         notify(
-          `Mode switch failed: ${err instanceof Error ? err.message : String(err)}`,
+          tRef.current('toast.modeSwitchFailed', {
+            error: err instanceof Error ? err.message : String(err),
+          }),
           'error'
         );
       }
@@ -219,17 +322,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (freshStatus) setGameStatus(freshStatus);
       if (res.ok) {
         notify(
-          `Deployed Silverium Pak Runtime (${res.deployedFiles.length} file${
-            res.deployedFiles.length === 1 ? '' : 's'
-          }) to Binaries\\Win64.`,
+          tRef.current('toast.deployedRuntime', { count: res.deployedFiles.length }),
           'success'
         );
       } else {
-        notify(res.error || 'Could not deploy Pak Runtime.', 'warning');
+        notify(res.error || tRef.current('toast.deployRuntimeError'), 'warning');
       }
     } catch (err) {
       notify(
-        `Runtime deploy failed: ${err instanceof Error ? err.message : String(err)}`,
+        tRef.current('toast.deployRuntimeFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     }
@@ -241,14 +344,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!window.silverium?.triggerF10Reload) return;
         const res = await window.silverium.triggerF10Reload(mode ?? config?.reloadKeyMode);
         if (res && !res.ok) {
-          notify(res.error || 'Game process not active for F10 reload.', 'warning');
+          notify(res.error || tRef.current('toast.f10NotActive'), 'warning');
         } else {
           setGameStatus((prev) => ({ ...prev, lastReloadAt: Date.now() }));
-          notify('Sent F10 live hot-reload pulse to Silver Palace.', 'success');
+          notify(tRef.current('toast.f10Sent'), 'success');
         }
       } catch (err) {
         notify(
-          `F10 reload failed: ${err instanceof Error ? err.message : String(err)}`,
+          tRef.current('toast.f10Failed', {
+            error: err instanceof Error ? err.message : String(err),
+          }),
           'error'
         );
       }
@@ -259,7 +364,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const handleSyncCloudDb = useCallback(async () => {
     try {
       if (!window.silverium?.syncCloudDb) return;
-      notify('Syncing Silver Palace Cloud Hash DB...', 'info');
+      notify(tRef.current('toast.syncingCloudDb'), 'info');
       const res = await window.silverium.syncCloudDb();
       if (res.config) {
         setConfig(res.config);
@@ -268,10 +373,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setConfig(updatedCfg);
       }
       await refreshLibrary();
-      notify(res.message || 'Cloud DB synchronized.', res.ok ? 'success' : 'warning');
+      notify(res.message || tRef.current('toast.cloudSynced'), res.ok ? 'success' : 'warning');
     } catch (err) {
       notify(
-        `Cloud DB sync failed: ${err instanceof Error ? err.message : String(err)}`,
+        tRef.current('toast.cloudSyncFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     }
@@ -345,15 +452,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const init = async () => {
       try {
         if (!window.silverium) return;
-        const [cfg, snap, status] = await Promise.all([
+        const [cfg, snap, status, extRes] = await Promise.all([
           window.silverium.getConfig(),
           window.silverium.getLibrary(),
           window.silverium.getGameStatus(),
+          window.silverium.getExternalLocales?.().catch(() => null),
         ]);
         if (!active) return;
         setConfig(cfg);
         applySnapshot(snap);
         if (status) setGameStatus(status);
+        if (extRes) {
+          setLocalesDir(extRes.localesDir || '');
+          setExternalLocales(Array.isArray(extRes.packs) ? extRes.packs : []);
+        }
 
         // Silent background Cloud DB & update check (no toast spam)
         if (window.silverium.syncCloudDb) {
@@ -372,7 +484,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (active) {
           notify(
-            `Initialization warning: ${err instanceof Error ? err.message : String(err)}`,
+            tRef.current('toast.initWarning', {
+              error: err instanceof Error ? err.message : String(err),
+            }),
             'warning'
           );
         }
@@ -388,13 +502,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unsubStatus = window.silverium?.onGameStatus?.((status) => {
       if (status) setGameStatus(status);
     });
+    const unsubConfig = window.silverium?.onConfigUpdated?.((nextCfg) => {
+      if (nextCfg) setConfig(nextCfg);
+    });
     const unsubDl = window.silverium?.onDownloadProgress?.((evt) => {
       setDownloads((prev) => {
         const next = { ...prev, [evt.modId]: evt };
         return next;
       });
       if (evt.status === 'installed') {
-        notify(`Installed "${evt.modName}" from GameBanana.`, 'success');
+        notify(tRef.current('toast.gbInstalled', { modName: evt.modName }), 'success');
         window.setTimeout(() => {
           setDownloads((prev) => {
             const copy = { ...prev };
@@ -403,7 +520,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }, 3500);
       } else if (evt.status === 'error') {
-        notify(`Download error for ${evt.modName}: ${evt.error ?? 'Unknown error'}`, 'error');
+        notify(
+          tRef.current('toast.gbDownloadError', {
+            modName: evt.modName,
+            error: evt.error ?? tRef.current('common.unknownError'),
+          }),
+          'error'
+        );
       }
     });
 
@@ -411,6 +534,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubMods?.();
       unsubStatus?.();
+      unsubConfig?.();
       unsubDl?.();
     };
   }, [applySnapshot, notify]);
@@ -463,6 +587,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toasts,
       dismissToast,
       isLoading,
+      language,
+      resolvedLocale,
+      systemLocale,
+      availableLocales,
+      localesDir,
+      setLanguage,
+      refreshLocales,
+      t: translator.t,
+      tOptional: translator.tOptional,
     }),
     [
       activeTab,
@@ -491,6 +624,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toasts,
       dismissToast,
       isLoading,
+      language,
+      resolvedLocale,
+      systemLocale,
+      availableLocales,
+      localesDir,
+      setLanguage,
+      refreshLocales,
+      translator,
     ]
   );
 
@@ -503,4 +644,30 @@ export function useApp(): AppContextValue {
     throw new Error('useApp must be used inside <AppProvider>');
   }
   return ctx;
+}
+
+export function useI18n() {
+  const {
+    language,
+    resolvedLocale,
+    systemLocale,
+    availableLocales,
+    localesDir,
+    setLanguage,
+    refreshLocales,
+    t,
+    tOptional,
+  } = useApp();
+  return {
+    language,
+    locale: resolvedLocale,
+    resolvedLocale,
+    systemLocale,
+    availableLocales,
+    localesDir,
+    setLanguage,
+    refreshLocales,
+    t,
+    tOptional,
+  };
 }

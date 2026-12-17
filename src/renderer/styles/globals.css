@@ -27,7 +27,15 @@
     padding: 0;
     background-color: var(--bg-void);
     color: var(--silver-primary);
-    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+    font-family:
+      'Plus Jakarta Sans',
+      'Microsoft YaHei UI',
+      'Microsoft YaHei',
+      'PingFang SC',
+      'Noto Sans SC',
+      'Segoe UI',
+      system-ui,
+      sans-serif;
     overflow: hidden;
     user-select: none;
   }
@@ -35,14 +43,22 @@
   h1,
   h2,
   .font-display {
-    font-family: 'Cinzel', Georgia, 'Times New Roman', serif;
+    font-family:
+      Cinzel,
+      'Noto Serif SC',
+      'Source Han Serif SC',
+      'Songti SC',
+      'Microsoft YaHei UI',
+      Georgia,
+      'Times New Roman',
+      serif;
     letter-spacing: 0.03em;
   }
 
   code,
   pre,
   .font-mono {
-    font-family: 'JetBrains Mono', Consolas, monospace;
+    font-family: 'JetBrains Mono', Consolas, 'Microsoft YaHei UI', monospace;
   }
 
   input,
