@@ -92,7 +92,7 @@ export function ModCard({
   const activeMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
   const isSuspended = Boolean(mod.enabled && mod.suspendedByMode);
   const isMountedPak = Boolean(mod.enabled && !mod.suspendedByMode && mod.format === 'ue5-pak');
-  const pakFolderLabel = '~mods';
+  const pakFolderLabel = config?.pakDeployFolder || 'SilveriumMods';
   const isNsfwCard =
     /\b(nude|nsfw|18\+|topless|uncensored)\b/i.test(mod.name) ||
     mod.tags.some((t) => /\b(nude|nsfw|18\+|adult)\b/i.test(t));
@@ -164,14 +164,14 @@ export function ModCard({
     try {
       if (mod.hasBackup) {
         await window.silverium.restoreRollbackBackup(mod.id);
-        notify(`Restored rollback snapshot for ${mod.name}.`, 'success');
+        notify(`Restored backup for ${mod.name}.`, 'success');
       } else {
         await window.silverium.createRollbackBackup(mod.id);
-        notify(`Created rollback snapshot for ${mod.name}.`, 'success');
+        notify(`Saved backup for ${mod.name}.`, 'success');
       }
       await refreshLibrary();
     } catch (err) {
-      notify(`Rollback error: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(`Backup error: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -295,7 +295,7 @@ export function ModCard({
           </span>
           {mod.hasBackup && (
             <span className="rounded-md border border-[#4ade80]/35 bg-[#4ade80]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#86efac] backdrop-blur-md">
-              Rollback
+              Backup
             </span>
           )}
           {isSuspended && (
@@ -305,7 +305,7 @@ export function ModCard({
                   ? 'border-[#4ade80]/45 bg-[#090b14]/85 text-[#86efac]'
                   : 'border-amber-400/45 bg-[#090b14]/85 text-amber-200'
               }`}
-              title="Enabled in your loadout, but currently withheld from game folders by the active Modding Mode"
+              title="Enabled in your loadout, but currently held off disk by your active Modding Mode"
             >
               {activeMode === 'safe' ? (
                 <>
@@ -323,10 +323,10 @@ export function ModCard({
           {isMountedPak && (
             <span
               className="inline-flex items-center gap-1 rounded-md border border-[#4ade80]/40 bg-[#090b14]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#86efac] backdrop-blur-md"
-              title={`Deployed into Silver Palace Content\\Paks\\${pakFolderLabel}`}
+              title={`Staged in Binaries\\Win64\\${pakFolderLabel}`}
             >
               <CheckCircle2 className="h-3 w-3" />
-              Mounted ({pakFolderLabel})
+              Active
             </span>
           )}
         </div>
@@ -427,21 +427,17 @@ export function ModCard({
             <button
               onClick={() => onOpenViewer(mod)}
               className="inline-flex items-center gap-1 rounded-md border border-[#e5c17b]/30 bg-[#e5c17b]/10 px-2 py-1.5 text-[10px] font-semibold text-[#e5c17b] transition hover:border-[#e5c17b]/55 hover:bg-[#e5c17b]/20"
-              title={
-                mod.format === 'ue5-pak'
-                  ? '3D Skeletal Mesh, Textures & UE5 Pak Diff'
-                  : '3D Turntable & Asset Inspector'
-              }
+              title="Open Outfit Viewer, 3D Stage & Files"
             >
               <Box className="h-3.5 w-3.5" />
-              {mod.format === 'ue5-pak' && <span>3D &amp; Pak Diff</span>}
+              <span>Preview</span>
             </button>
 
             <button
               onClick={() => onAutoFix(mod)}
               disabled={busy}
               className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#e5c17b]/40 hover:text-[#e5c17b] disabled:opacity-40"
-              title="1-Click Auto-Fix Mod & Hashes"
+              title="Repair Mod Structure & Paths"
             >
               <Wrench className="h-3.5 w-3.5" />
             </button>
@@ -453,7 +449,7 @@ export function ModCard({
                   ? 'border-[#e5c17b]/30 bg-[#e5c17b]/10 text-[#e5c17b] hover:bg-[#e5c17b]/20'
                   : 'border-[#dfe6f6]/10 bg-[#090b14]/60 text-[#8f9bbd] hover:text-[#dfe6f6]'
               }`}
-              title={`Edit .ini Keybinds (${mod.iniKeybinds.length})`}
+              title={`Edit .ini Hotkeys (${mod.iniKeybinds.length})`}
             >
               <Keyboard className="h-3.5 w-3.5" />
             </button>
@@ -462,7 +458,7 @@ export function ModCard({
               onClick={handleRollback}
               disabled={busy}
               className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#4ade80]/40 hover:text-[#86efac] disabled:opacity-40"
-              title={mod.hasBackup ? 'Restore Rollback Snapshot' : 'Create Rollback Snapshot'}
+              title={mod.hasBackup ? 'Restore Backup' : 'Save Backup'}
             >
               {mod.hasBackup ? (
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -475,7 +471,7 @@ export function ModCard({
               <button
                 onClick={() => setReassignOpen((o) => !o)}
                 className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]"
-                title="Reassign Character"
+                title="Change Character"
               >
                 <UserCheck className="h-3.5 w-3.5" />
               </button>
@@ -517,14 +513,14 @@ export function ModCard({
           </button>
         </div>
 
-        {/* Clash Warning Button */}
+        {/* Conflict Warning Button */}
         {modClashes.length > 0 && (
           <button
             onClick={() => onOpenClash(mod)}
             className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
           >
             <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
-            See what it clashes with ({modClashes.length})
+            Fix Conflict ({modClashes.length})
           </button>
         )}
 

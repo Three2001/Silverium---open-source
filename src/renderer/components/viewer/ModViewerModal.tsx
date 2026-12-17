@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Camera,
-  Check,
   CheckCircle2,
   Eye,
   EyeOff,
   FileCode2,
+  FolderOpen,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -17,7 +17,6 @@ import {
   Upload,
   Wrench,
   X,
-  ZoomIn,
 } from 'lucide-react';
 import type {
   ModFixReport,
@@ -59,9 +58,15 @@ function computeNormals(positions: number[], indices: number[]): number[] {
     const nx = uy * vz - uz * vy;
     const ny = uz * vx - ux * vz;
     const nz = ux * vy - uy * vx;
-    normals[i0] += nx; normals[i0 + 1] += ny; normals[i0 + 2] += nz;
-    normals[i1] += nx; normals[i1 + 1] += ny; normals[i1 + 2] += nz;
-    normals[i2] += nx; normals[i2 + 1] += ny; normals[i2 + 2] += nz;
+    normals[i0] += nx;
+    normals[i0 + 1] += ny;
+    normals[i0 + 2] += nz;
+    normals[i1] += nx;
+    normals[i1 + 1] += ny;
+    normals[i1 + 2] += nz;
+    normals[i2] += nx;
+    normals[i2 + 1] += ny;
+    normals[i2 + 2] += nz;
   }
   for (let i = 0; i < normals.length; i += 3) {
     const len = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
@@ -74,14 +79,24 @@ function computeNormals(positions: number[], indices: number[]): number[] {
 
 function normalizeMeshesTogether(meshes: ModSubmeshPreview[]): ModSubmeshPreview[] {
   if (meshes.length === 0) return meshes;
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
   for (const m of meshes) {
     for (let i = 0; i < m.positions.length; i += 3) {
-      const x = m.positions[i], y = m.positions[i + 1], z = m.positions[i + 2];
+      const x = m.positions[i],
+        y = m.positions[i + 1],
+        z = m.positions[i + 2];
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-      if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
-      if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
     }
   }
   if (!Number.isFinite(minX)) return meshes;
@@ -101,7 +116,6 @@ function normalizeMeshesTogether(meshes: ModSubmeshPreview[]): ModSubmeshPreview
   });
 }
 
-// Client-side .glb / .obj loader for instant Blender outfit previewing
 async function parseModelFileInBrowser(file: File): Promise<ModSubmeshPreview[]> {
   const ext = file.name.split('.').pop()?.toLowerCase();
   if (ext === 'glb') {
@@ -131,7 +145,13 @@ async function parseModelFileInBrowser(file: File): Promise<ModSubmeshPreview[]>
         name?: string;
         primitives?: Array<{ attributes?: Record<string, number>; indices?: number; mode?: number }>;
       }>;
-      accessors?: Array<{ bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string }>;
+      accessors?: Array<{
+        bufferView?: number;
+        byteOffset?: number;
+        componentType: number;
+        count: number;
+        type: string;
+      }>;
       bufferViews?: Array<{ byteOffset?: number; byteLength: number; byteStride?: number }>;
     };
     const out: ModSubmeshPreview[] = [];
@@ -143,7 +163,8 @@ async function parseModelFileInBrowser(file: File): Promise<ModSubmeshPreview[]>
       for (let pi = 0; pi < prims.length; pi++) {
         const prim = prims[pi];
         if (prim.mode !== undefined && prim.mode !== 4) continue;
-        const posAcc = prim.attributes?.POSITION !== undefined ? accessors[prim.attributes.POSITION] : undefined;
+        const posAcc =
+          prim.attributes?.POSITION !== undefined ? accessors[prim.attributes.POSITION] : undefined;
         if (!posAcc || posAcc.componentType !== 5126 || posAcc.type !== 'VEC3') continue;
         const posView = posAcc.bufferView !== undefined ? views[posAcc.bufferView] : undefined;
         if (!posView) continue;
@@ -176,8 +197,14 @@ async function parseModelFileInBrowser(file: File): Promise<ModSubmeshPreview[]>
         }
         if (indices.length < 3) continue;
         let normals: number[] = [];
-        const nAcc = prim.attributes?.NORMAL !== undefined ? accessors[prim.attributes.NORMAL] : undefined;
-        if (nAcc && nAcc.componentType === 5126 && nAcc.count === vCount && nAcc.bufferView !== undefined) {
+        const nAcc =
+          prim.attributes?.NORMAL !== undefined ? accessors[prim.attributes.NORMAL] : undefined;
+        if (
+          nAcc &&
+          nAcc.componentType === 5126 &&
+          nAcc.count === vCount &&
+          nAcc.bufferView !== undefined
+        ) {
           const nView = views[nAcc.bufferView];
           if (nView) {
             const nStride = nView.byteStride || 12;
@@ -267,8 +294,6 @@ async function parseModelFileInBrowser(file: File): Promise<ModSubmeshPreview[]>
   return [];
 }
 
-// ===================== HARDWARE WEBGL 3D SHADERS =====================
-
 const VERT_SRC = `
 attribute vec3 aPos;
 attribute vec3 aNorm;
@@ -322,7 +347,6 @@ void main() {
 
   float ndl = max(dot(n, lKey), 0.0);
   if (uMode == 1) {
-    // Anime Cel-Shaded Banding
     ndl = ndl > 0.55 ? 0.96 : (ndl > 0.2 ? 0.62 : 0.32);
   }
   float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6) * 0.38;
@@ -337,10 +361,22 @@ function makePerspective(fovRad: number, aspect: number, near: number, far: numb
   const f = 1.0 / Math.tan(fovRad / 2);
   const nf = 1 / (near - far);
   return new Float32Array([
-    f / aspect, 0, 0, 0,
-    0, f, 0, 0,
-    0, 0, (far + near) * nf, -1,
-    0, 0, 2 * far * near * nf, 0,
+    f / aspect,
+    0,
+    0,
+    0,
+    0,
+    f,
+    0,
+    0,
+    0,
+    0,
+    (far + near) * nf,
+    -1,
+    0,
+    0,
+    2 * far * near * nf,
+    0,
   ]);
 }
 
@@ -367,7 +403,6 @@ export function ModViewerModal({
   const [importedMeshes, setImportedMeshes] = useState<ModSubmeshPreview[] | null>(null);
   const [selectedGalleryIdx, setSelectedGalleryIdx] = useState(0);
 
-  // 3D Stage State
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modelInputRef = useRef<HTMLInputElement | null>(null);
   const [shading, setShading] = useState<ShadingMode>('cel');
@@ -384,13 +419,11 @@ export function ModViewerModal({
   });
   const dragRef = useRef({ active: false, button: 0, lastX: 0, lastY: 0 });
 
-  // Texture Inspector State
   const [selectedTexIdx, setSelectedTexIdx] = useState(0);
   const [texZoom, setTexZoom] = useState(100);
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('RGB');
   const texCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Auto-Fixer & Constants State
   const [fixing, setFixing] = useState(false);
   const [fixReport, setFixReport] = useState<ModFixReport | null>(null);
   const [updatingConst, setUpdatingConst] = useState<string | null>(null);
@@ -519,7 +552,6 @@ export function ModViewerModal({
     const uMode = gl.getUniformLocation(prog, 'uMode');
     const uBaseColor = gl.getUniformLocation(prog, 'uBaseColor');
 
-    // Upload GPU buffers per outfit submesh
     const gpuMeshes = activeMeshes.map((m, idx) => {
       const posBuf = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -538,10 +570,11 @@ export function ModViewerModal({
         gl.STATIC_DRAW
       );
 
-      // Wireframe edge buffer
       const lineIndices: number[] = [];
       for (let i = 0; i + 2 < m.indices.length; i += 3) {
-        const a = m.indices[i], b = m.indices[i + 1], c = m.indices[i + 2];
+        const a = m.indices[i],
+          b = m.indices[i + 1],
+          c = m.indices[i + 2];
         lineIndices.push(a, b, b, c, c, a);
       }
       const lineBuf = gl.createBuffer()!;
@@ -565,7 +598,6 @@ export function ModViewerModal({
       };
     });
 
-    // Turntable floor grid buffer
     const gridVerts: number[] = [];
     const gridNorms: number[] = [];
     for (let g = -4; g <= 4; g++) {
@@ -608,7 +640,6 @@ export function ModViewerModal({
       gl.uniform1f(uDist, cam.distance);
       gl.uniform2f(uPan, cam.panX * 0.003, -cam.panY * 0.003);
 
-      // Draw subtle floor grid
       gl.bindBuffer(gl.ARRAY_BUFFER, gridPosBuf);
       gl.enableVertexAttribArray(aPos);
       gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
@@ -682,15 +713,30 @@ export function ModViewerModal({
         const imgData = ctx.getImageData(0, 0, img.width, img.height);
         const d = imgData.data;
         for (let i = 0; i < d.length; i += 4) {
-          const r = d[i], g = d[i + 1], b = d[i + 2], a = d[i + 3];
+          const r = d[i],
+            g = d[i + 1],
+            b = d[i + 2],
+            a = d[i + 3];
           if (channelFilter === 'R') {
-            d[i] = r; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 255;
+            d[i] = r;
+            d[i + 1] = 0;
+            d[i + 2] = 0;
+            d[i + 3] = 255;
           } else if (channelFilter === 'G') {
-            d[i] = 0; d[i + 1] = g; d[i + 2] = 0; d[i + 3] = 255;
+            d[i] = 0;
+            d[i + 1] = g;
+            d[i + 2] = 0;
+            d[i + 3] = 255;
           } else if (channelFilter === 'B') {
-            d[i] = 0; d[i + 1] = 0; d[i + 2] = b; d[i + 3] = 255;
+            d[i] = 0;
+            d[i + 1] = 0;
+            d[i + 2] = b;
+            d[i + 3] = 255;
           } else if (channelFilter === 'A') {
-            d[i] = a; d[i + 1] = a; d[i + 2] = a; d[i + 3] = 255;
+            d[i] = a;
+            d[i + 1] = a;
+            d[i + 2] = a;
+            d[i + 3] = 255;
           }
         }
         ctx.putImageData(imgData, 0, 0);
@@ -715,6 +761,15 @@ export function ModViewerModal({
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to parse 3D model.', 'error');
     }
+  };
+
+  const togglePiece = (name: string) => {
+    setHiddenSubmeshes((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -872,7 +927,7 @@ export function ModViewerModal({
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#dfe6f6]/10 bg-[#12172a]/95 px-6 py-3.5">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5c17b]/15 border border-[#e5c17b]/35 text-[#e5c17b]">
-              <Box className="h-4.5 w-4.5" />
+              <Box className="h-4 w-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -900,7 +955,6 @@ export function ModViewerModal({
               Load .GLB / .OBJ
             </button>
 
-            {/* Tabs */}
             <div className="flex items-center gap-1 rounded-xl bg-[#090b14] border border-[#dfe6f6]/12 p-1">
               {(
                 [
@@ -984,6 +1038,15 @@ export function ModViewerModal({
                   <div className="absolute bottom-4 right-4 flex items-center gap-2">
                     <button
                       type="button"
+                      onClick={handleSaveStageThumb}
+                      disabled={savingThumb}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/85 backdrop-blur-md border border-[#e5c17b]/35 px-3 py-1.5 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 disabled:opacity-50"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      Save as Card Thumb
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setAutoRotate((v) => !v)}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition-all ${
                         autoRotate
@@ -1028,4 +1091,390 @@ export function ModViewerModal({
                           className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-all ${
                             shading === mode.id
                               ? 'bg-[#e5c17b]/18 border-[#e5c17b]/50 text-[#e5c17b]'
-                              : 'bg-[#090b14]/70 border-[#dfe6f6]/10
+                              : 'bg-[#090b14]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Outfit Submesh Pieces */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                        <Layers className="h-3.5 w-3.5" />
+                        Outfit Pieces ({activeMeshes.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHiddenSubmeshes((prev) =>
+                            prev.size === activeMeshes.length
+                              ? new Set()
+                              : new Set(activeMeshes.map((m) => m.name))
+                          )
+                        }
+                        className="text-[10px] font-medium text-[#8f9bbd] hover:text-[#e5c17b]"
+                      >
+                        {hiddenSubmeshes.size === activeMeshes.length ? 'Show All' : 'Hide All'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                      {activeMeshes.map((piece) => {
+                        const hidden = hiddenSubmeshes.has(piece.name);
+                        return (
+                          <button
+                            key={piece.name}
+                            type="button"
+                            onClick={() => togglePiece(piece.name)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                              hidden
+                                ? 'bg-[#090b14]/45 border-[#dfe6f6]/8 text-[#6b7694]'
+                                : 'bg-[#090b14]/80 border-[#dfe6f6]/15 text-[#dfe6f6] hover:border-[#e5c17b]/40'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-medium">{piece.name}</div>
+                              <div className="font-mono text-[10px] text-[#8f9bbd]">
+                                {piece.triangleCount.toLocaleString()} tris
+                              </div>
+                            </div>
+                            {hidden ? (
+                              <EyeOff className="h-3.5 w-3.5 shrink-0 text-[#6b7694]" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* INI Variant Constants */}
+                  {data && data.iniConstants.length > 0 && (
+                    <div className="space-y-2 border-t border-[#dfe6f6]/10 pt-4">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                        INI Outfit Variants
+                      </div>
+                      <div className="space-y-2">
+                        {data.iniConstants.map((c) => {
+                          const displayName = c.name.startsWith('$') ? c.name : `$${c.name}`;
+                          const rowKey = `${c.fileRelPath}:${c.name}`;
+                          return (
+                            <div
+                              key={rowKey}
+                              className="rounded-lg bg-[#090b14]/75 border border-[#dfe6f6]/10 p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-mono text-[#e5c17b]">{displayName}</span>
+                                <span className="text-[10px] text-[#8f9bbd]">
+                                  {c.sectionHint || c.fileRelPath}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {c.options.map((opt) => (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    disabled={updatingConst === rowKey}
+                                    onClick={() => handleSetConstant(c.fileRelPath, c.name, opt)}
+                                    className={`rounded px-2 py-0.5 font-mono text-[11px] border transition ${
+                                      c.currentValue === opt
+                                        ? 'bg-[#e5c17b] border-[#e5c17b] text-[#090b14] font-bold'
+                                        : 'bg-[#12172a] border-[#dfe6f6]/12 text-[#b8c4e0] hover:border-[#e5c17b]/40'
+                                    }`}
+                                  >
+                                    {opt}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </aside>
+              </div>
+            ) : (
+              /* UE5 .PAK / IoStore Showcase (When cooked Oodle .pak has no raw .glb/.vb buffers) */
+              <div className="flex h-full min-h-0">
+                <div className="flex flex-1 flex-col items-center justify-center bg-[#070912] p-6 overflow-y-auto">
+                  {galleryImages.length > 0 ? (
+                    <div className="flex h-full w-full flex-col items-center justify-between gap-4">
+                      <div className="flex-1 min-h-0 flex items-center justify-center w-full">
+                        <img
+                          src={galleryImages[selectedGalleryIdx] || galleryImages[0]}
+                          alt={mod.name}
+                          className="max-h-full max-w-full rounded-xl border border-[#dfe6f6]/15 object-contain shadow-2xl"
+                        />
+                      </div>
+                      {galleryImages.length > 1 && (
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                          {galleryImages.map((imgUrl, idx) => (
+                            <button
+                              key={imgUrl}
+                              type="button"
+                              onClick={() => setSelectedGalleryIdx(idx)}
+                              className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border transition ${
+                                idx === selectedGalleryIdx
+                                  ? 'border-[#e5c17b] ring-1 ring-[#e5c17b]'
+                                  : 'border-[#dfe6f6]/15 opacity-65 hover:opacity-100'
+                              }`}
+                            >
+                              <img src={imgUrl} alt="" className="h-full w-full object-cover" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="max-w-md text-center space-y-4">
+                      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e5c17b]/12 border border-[#e5c17b]/30 text-[#e5c17b]">
+                        <Package className="h-7 w-7" />
+                      </div>
+                      <h3 className="font-serif text-lg font-semibold text-[#dfe6f6]">
+                        Cooked UE5 Container ({mod.format.toUpperCase()})
+                      </h3>
+                      <p className="text-xs leading-relaxed text-[#8f9bbd]">
+                        This mod uses cooked Unreal Engine 5.4 `.pak / .utoc` packages. Drop a
+                        Blender `.glb` or `.obj` outfit export onto this window anytime to inspect
+                        and toggle pieces in 3D!
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => modelInputRef.current?.click()}
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] hover:brightness-110"
+                      >
+                        <Upload className="h-4 w-4" />
+                        Load .GLB / .OBJ Outfit Preview
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Pak & IoStore Asset Overrides Sidebar */}
+                <aside className="flex w-88 shrink-0 flex-col border-l border-[#dfe6f6]/10 bg-[#101528]/95 overflow-y-auto p-4 space-y-4">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                      Container Summary
+                    </div>
+                    <div className="mt-2 rounded-xl bg-[#090b14]/75 border border-[#dfe6f6]/10 p-3 space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-[#8f9bbd]">Total Files</span>
+                        <span className="font-mono text-[#dfe6f6]">{data?.totalFiles ?? 0}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8f9bbd]">Package Size</span>
+                        <span className="font-mono text-[#dfe6f6]">
+                          {formatBytes(data?.totalSizeBytes || mod.sizeBytes)}
+                        </span>
+                      </div>
+                      {data?.pakMountPoint && (
+                        <div className="pt-1 border-t border-[#dfe6f6]/10">
+                          <div className="text-[10px] text-[#8f9bbd]">Mount Point</div>
+                          <div className="font-mono text-[11px] text-[#e5c17b] break-all">
+                            {data.pakMountPoint}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {data?.pakAssetPaths && data.pakAssetPaths.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                        Overridden Game Assets ({data.pakAssetPaths.length})
+                      </div>
+                      <div className="space-y-1 max-h-80 overflow-y-auto rounded-xl bg-[#090b14]/75 border border-[#dfe6f6]/10 p-2.5">
+                        {data.pakAssetPaths.slice(0, 80).map((p) => (
+                          <div
+                            key={p}
+                            className="truncate font-mono text-[10px] text-[#b8c4e0]"
+                            title={p}
+                          >
+                            {p}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </aside>
+              </div>
+            )
+          ) : activeTab === 'textures' ? (
+            /* Textures Tab */
+            <div className="flex h-full min-h-0">
+              {!data?.textures?.length ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 text-xs text-[#8f9bbd]">
+                  <ImageIcon className="h-7 w-7 text-[#e5c17b]/60" />
+                  <span>No standalone .dds / .png textures found outside cooked containers.</span>
+                </div>
+              ) : (
+                <>
+                  <div className="w-72 shrink-0 border-r border-[#dfe6f6]/10 bg-[#101528]/95 overflow-y-auto p-3 space-y-1.5">
+                    {data.textures.map((tex, idx) => (
+                      <button
+                        key={tex.relPath}
+                        type="button"
+                        onClick={() => setSelectedTexIdx(idx)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                          idx === selectedTexIdx
+                            ? 'bg-[#e5c17b]/18 border-[#e5c17b]/50 text-[#dfe6f6]'
+                            : 'bg-[#090b14]/65 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{tex.name}</div>
+                          <div className="font-mono text-[10px] opacity-80">
+                            {tex.width && tex.height ? `${tex.width}×${tex.height} • ` : ''}
+                            {tex.format || tex.ext}
+                          </div>
+                        </div>
+                        <span className="font-mono text-[10px] shrink-0">
+                          {formatBytes(tex.sizeBytes)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-1 flex-col min-w-0 bg-[#070912]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfe6f6]/10 bg-[#0d1122] px-4 py-2.5 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        {(['RGB', 'R', 'G', 'B', 'A'] as const).map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            onClick={() => setChannelFilter(ch)}
+                            className={`rounded px-2.5 py-1 font-mono text-[11px] border transition ${
+                              channelFilter === ch
+                                ? 'bg-[#e5c17b] border-[#e5c17b] text-[#090b14] font-bold'
+                                : 'bg-[#12172a] border-[#dfe6f6]/15 text-[#b8c4e0]'
+                            }`}
+                          >
+                            {ch}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <label className="flex items-center gap-2 text-[11px] text-[#8f9bbd]">
+                          <span>Zoom {texZoom}%</span>
+                          <input
+                            type="range"
+                            min={25}
+                            max={250}
+                            value={texZoom}
+                            onChange={(e) => setTexZoom(Number(e.target.value))}
+                            className="w-24 accent-[#e5c17b]"
+                          />
+                        </label>
+                        {selectedTexture?.previewDataUrl && (
+                          <button
+                            type="button"
+                            disabled={savingThumb}
+                            onClick={handleUseTextureAsThumb}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-3 py-1 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28"
+                          >
+                            <Camera className="h-3.5 w-3.5" />
+                            Set as Card Thumbnail
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-auto flex items-center justify-center p-6">
+                      {selectedTexture?.previewDataUrl ? (
+                        <canvas
+                          ref={texCanvasRef}
+                          style={{ width: `${texZoom}%`, maxWidth: 'none' }}
+                          className="rounded border border-[#dfe6f6]/15 shadow-xl"
+                        />
+                      ) : (
+                        <span className="text-xs text-[#8f9bbd]">
+                          Preview unavailable for this compressed texture format.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            /* Files & Repair Tab */
+            <div className="h-full overflow-y-auto p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#12172a]/85 border border-[#dfe6f6]/12 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#dfe6f6]">
+                    Mod Structure &amp; Path Repair
+                  </h3>
+                  <p className="text-xs text-[#8f9bbd] mt-0.5">
+                    Unwraps double-nested folders, preserves UE5.4 `.utoc / .ucas` container stems,
+                    and normalizes `.ini` paths with automatic backup.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.silverium.openPath(mod.sourcePath)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#090b14] border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-[#e5c17b]" />
+                    Open Folder
+                  </button>
+                  <button
+                    type="button"
+                    disabled={fixing}
+                    onClick={handleRunAutoFix}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] hover:brightness-110 disabled:opacity-50"
+                  >
+                    {fixing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wrench className="h-3.5 w-3.5" />
+                    )}
+                    Repair Mod Now
+                  </button>
+                </div>
+              </div>
+
+              {fixReport && (
+                <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-4 text-xs text-emerald-200 space-y-1.5">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                    <span>{fixReport.summary}</span>
+                  </div>
+                  {fixReport.results[0]?.actions?.map((act, i) => (
+                    <div key={i} className="pl-6 text-[11px] text-emerald-100/90">
+                      • {act}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[#dfe6f6]/10 bg-[#090b14]/75 overflow-hidden">
+                <div className="border-b border-[#dfe6f6]/10 bg-[#12172a]/80 px-4 py-2.5 text-xs font-semibold text-[#dfe6f6]">
+                  Mod Archive Files ({data?.files?.length ?? 0})
+                </div>
+                <div className="divide-y divide-[#dfe6f6]/8 max-h-96 overflow-y-auto">
+                  {(data?.files ?? []).map((f) => (
+                    <div
+                      key={f.relPath}
+                      className="flex items-center justify-between px-4 py-2 font-mono text-xs"
+                    >
+                      <span className="truncate text-[#dfe6f6] pr-4">{f.relPath}</span>
+                      <span className="shrink-0 text-[#8f9bbd]">{formatBytes(f.sizeBytes)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

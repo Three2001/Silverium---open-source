@@ -42,14 +42,14 @@ export function TitleBar() {
             {SILVERIUM_BRANDING.appName}
           </span>
           <span className="rounded-full border border-[#e5c17b]/40 bg-[#e5c17b]/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#e5c17b]">
-            by 3
+            {SILVERIUM_BRANDING.creatorLabel}
           </span>
           <span className="text-[10px] tracking-wider text-[#8f9bbd]">
             {SILVERIUM_BRANDING.gameTitle} Mod Hub
           </span>
           <button
             onClick={() => setTransparencyOpen(true)}
-            title="View v1.1.0 Changelog & Code Transparency"
+            title={`View v${SILVERIUM_BRANDING.version} Changelog & Code Transparency`}
             className="no-drag rounded border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#e5c17b] transition hover:border-[#e5c17b]/55 hover:bg-[#e5c17b]/20"
           >
             v{SILVERIUM_BRANDING.version}
@@ -80,7 +80,7 @@ export function TitleBar() {
             className="flex items-center gap-1 rounded-full border border-[#a884f3]/35 bg-[#a884f3]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#c4b5fd]"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-[#a884f3]" />
-            RPC
+            Discord
           </div>
         )}
 
@@ -98,16 +98,16 @@ export function TitleBar() {
                 : 'bg-[#8f9bbd]/60'
             }`}
           />
-          <span>{gameStatus.running ? 'Game Running • Live F10' : 'Staged Offline'}</span>
+          <span>{gameStatus.running ? 'Game Running' : 'Game Closed'}</span>
         </div>
 
         <button
           onClick={() => handleTriggerReload()}
-          title="Pulse F10 Hot-Reload to Silver Palace"
+          title="Reload XXMI skins in-game (F10)"
           className="inline-flex items-center gap-1 rounded-md border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#e5c17b] transition hover:border-[#e5c17b]/50 hover:bg-[#e5c17b]/20"
         >
           <Zap className="h-3 w-3" />
-          F10
+          Reload (F10)
         </button>
 
         <div className="mx-1 h-4 w-px bg-[#dfe6f6]/10" />

@@ -1,5 +1,6 @@
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
+import type { SilveriumConfig } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { loadConfig } from './storage';
 
@@ -17,10 +18,17 @@ let socket: net.Socket | null = null;
 let connected = false;
 let connecting = false;
 let useMinimalPayload = false;
+let activeClientId = '';
+let lastRpcError: string | undefined;
 let sessionStartSec = Math.floor(Date.now() / 1000);
 let pollTimer: NodeJS.Timeout | null = null;
 let stateProvider: (() => RpcActivityState) | null = null;
 let statusChangeCb: ((isConnected: boolean) => void) | null = null;
+
+function resolveClientId(cfg: SilveriumConfig): string {
+  const custom = (cfg as SilveriumConfig & { discordClientId?: string }).discordClientId?.trim();
+  return custom || SILVERIUM_BRANDING.discordClientId;
+}
 
 function encodeIpcFrame(op: number, payload: unknown): Buffer {
   const json = Buffer.from(JSON.stringify(payload), 'utf-8');
@@ -56,16 +64,28 @@ function tryConnectPipe(index = 0): void {
   const cfg = loadConfig();
   if (cfg.discordRpcEnabled === false) {
     connecting = false;
+    lastRpcError = undefined;
     destroySocket();
     return;
   }
-  if (index > 9) {
+
+  const clientId = resolveClientId(cfg);
+  if (!/^\d{17,20}$/.test(clientId)) {
     connecting = false;
+    lastRpcError = 'Invalid Discord Application ID format.';
     setConnected(false);
     return;
   }
 
-  // Standard Windows named pipe prefix for Discord Desktop / PTB / Canary
+  if (index > 9) {
+    connecting = false;
+    if (!lastRpcError) {
+      lastRpcError = 'Discord Desktop IPC pipe not found (open Discord Desktop app).';
+    }
+    setConnected(false);
+    return;
+  }
+
   const pipePath = `\\\\.\\pipe\\discord-ipc-${index}`;
   const client = net.createConnection(pipePath);
 
@@ -79,6 +99,7 @@ function tryConnectPipe(index = 0): void {
   client.once('connect', () => {
     client.removeListener('error', onError);
     socket = client;
+    activeClientId = clientId;
     connecting = false;
 
     let readBuf = Buffer.alloc(0);
@@ -97,19 +118,36 @@ function tryConnectPipe(index = 0): void {
         readBuf = readBuf.subarray(8 + len);
 
         if (op === OP_CLOSE) {
+          try {
+            const closeMsg = JSON.parse(body) as { message?: string; code?: number };
+            lastRpcError =
+              closeMsg.message ||
+              `Discord rejected Application ID ${clientId} (code ${closeMsg.code ?? 'unknown'}). Create a free app at discord.com/developers/applications and paste its Application ID in Settings.`;
+          } catch {
+            lastRpcError = `Discord closed RPC pipe for Application ID ${clientId}.`;
+          }
           destroySocket();
           return;
         }
+
         if (op === OP_FRAME) {
           try {
-            const msg = JSON.parse(body) as { evt?: string; cmd?: string };
+            const msg = JSON.parse(body) as {
+              evt?: string;
+              cmd?: string;
+              data?: { message?: string };
+            };
             if (msg.evt === 'READY') {
+              lastRpcError = undefined;
               setConnected(true);
               sendActivityUpdate();
-            } else if (msg.evt === 'ERROR' && msg.cmd === 'SET_ACTIVITY' && !useMinimalPayload) {
-              // Retry without custom Rich Presence asset keys if the app has no uploaded image key
-              useMinimalPayload = true;
-              sendActivityUpdate();
+            } else if (msg.evt === 'ERROR' && msg.cmd === 'SET_ACTIVITY') {
+              if (!useMinimalPayload) {
+                useMinimalPayload = true;
+                sendActivityUpdate();
+              } else {
+                lastRpcError = msg.data?.message || 'Discord rejected SET_ACTIVITY payload.';
+              }
             }
           } catch {
             // ignore malformed frame
@@ -131,7 +169,7 @@ function tryConnectPipe(index = 0): void {
       client.write(
         encodeIpcFrame(OP_HANDSHAKE, {
           v: 1,
-          client_id: SILVERIUM_BRANDING.discordClientId,
+          client_id: clientId,
         })
       );
     } catch {
@@ -150,8 +188,8 @@ function sendActivityUpdate(): void {
 
   const st = stateProvider();
   const details = st.gameRunning
-    ? `Playing Silver Palace • ${st.activeModCount} mod${st.activeModCount === 1 ? '' : 's'} on`
-    : `Managing ${st.totalModCount} mod${st.totalModCount === 1 ? '' : 's'} (${st.activeModCount} on)`;
+    ? `Playing Silver Palace • ${st.activeModCount} mod${st.activeModCount === 1 ? '' : 's'} active`
+    : `Managing ${st.totalModCount} mod${st.totalModCount === 1 ? '' : 's'} (${st.activeModCount} active)`;
 
   const activity: Record<string, unknown> = {
     details,
@@ -186,11 +224,22 @@ export function isDiscordRpcConnected(): boolean {
   return connected;
 }
 
+export function getDiscordRpcError(): string | undefined {
+  return lastRpcError;
+}
+
 export function refreshDiscordRpc(): void {
   const cfg = loadConfig();
   if (cfg.discordRpcEnabled === false) {
+    lastRpcError = undefined;
     destroySocket();
     return;
+  }
+  const desiredId = resolveClientId(cfg);
+  if (connected && socket && activeClientId !== desiredId) {
+    useMinimalPayload = false;
+    lastRpcError = undefined;
+    destroySocket();
   }
   if (connected && socket) {
     sendActivityUpdate();

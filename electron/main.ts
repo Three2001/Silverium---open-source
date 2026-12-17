@@ -166,7 +166,7 @@ function registerIpcHandlers(): void {
         sendToRenderer('game:status', getCachedGameStatus());
       });
     }
-    if (partial.discordRpcEnabled !== undefined) {
+    if (partial.discordRpcEnabled !== undefined || partial.discordClientId !== undefined) {
       refreshDiscordRpc();
     }
     if (partial.ue5PakModsPath !== undefined || partial.win64PluginsPath !== undefined) {

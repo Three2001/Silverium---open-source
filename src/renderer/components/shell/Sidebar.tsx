@@ -10,17 +10,22 @@ import type { NavTab } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import { useApp } from '../../state/AppContext';
 
-const NAV_ITEMS: { id: NavTab; label: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'library', label: 'LIBRARY', subtitle: 'Installed Mods', icon: Library },
+const NAV_ITEMS: {
+  id: NavTab;
+  label: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'library', label: 'MOD VAULT', subtitle: 'Installed Skins', icon: Library },
   { id: 'discover', label: 'DISCOVER', subtitle: 'GameBanana Hub', icon: Compass },
-  { id: 'live', label: 'LIVE & ENGINE', subtitle: 'F10 & UE5 Tweaks', icon: Zap },
-  { id: 'settings', label: 'SETTINGS', subtitle: 'Paths & Hooks', icon: Settings },
+  { id: 'live', label: 'PAK & GRAPHICS', subtitle: 'Pak Loader & FPS', icon: Zap },
+  { id: 'settings', label: 'SETTINGS', subtitle: 'Paths & Modes', icon: Settings },
 ];
 
 export function Sidebar() {
   const { activeTab, setActiveTab, mods, clashes, openSupportModal } = useApp();
 
-  const activeCount = mods.filter((m) => m.enabled).length;
+  const activeCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
   const totalCount = mods.length;
 
   return (
@@ -39,7 +44,7 @@ export function Sidebar() {
                 SILVERIUM
               </div>
               <div className="text-[10px] text-[#e5c17b]/90">
-                {SILVERIUM_BRANDING.gameTitle} • by 3
+                {SILVERIUM_BRANDING.gameTitle} • {SILVERIUM_BRANDING.creatorLabel}
               </div>
             </div>
           </div>
@@ -54,7 +59,7 @@ export function Sidebar() {
           </div>
           {clashes.length > 0 && (
             <div className="mt-1 flex items-center justify-between text-[11px]">
-              <span className="text-amber-300/90">Clashes</span>
+              <span className="text-amber-300/90">Conflicts</span>
               <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
                 {clashes.length}
               </span>
@@ -104,14 +109,15 @@ export function Sidebar() {
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e5c17b]">
               <Heart className="h-3.5 w-3.5 fill-[#e5c17b]/30 text-[#e5c17b] transition group-hover:scale-110" />
-              Support 3
+              Support {SILVERIUM_BRANDING.creatorName}
             </span>
             <span className="rounded-full border border-[#e5c17b]/30 bg-[#e5c17b]/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#e5c17b]">
-              Silverium
+              v{SILVERIUM_BRANDING.version}
             </span>
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-[#b8c4e0]">
-            Back 3&apos;s independent Silver Palace modding tools, live F10 research, and roster updates.
+            Back {SILVERIUM_BRANDING.creatorName}&apos;s independent Silver Palace modding tools,
+            1.0.1.11+ Pak Runtime, and 3D Outfit Viewer updates.
           </p>
           <div className="mt-2.5 flex items-center justify-between border-t border-[#e5c17b]/15 pt-2 text-[10px] font-medium text-[#e5c17b]">
             <span>Patreon • Ko-fi • Discord</span>

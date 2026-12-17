@@ -72,7 +72,7 @@ const PATH_CARDS: PathCardConfig[] = [
     key: 'shippingExePath',
     label: 'Silver Palace Shipping Executable (DX12)',
     description:
-      'SilverPalaceClient-Win64-Shipping.exe target monitored for live F10 hot-reload.',
+      'SilverPalaceClient-Win64-Shipping.exe target monitored for live status & F10 reload.',
     isFile: true,
     detectKey: 'shippingExe',
   },
@@ -91,7 +91,7 @@ const PATH_CARDS: PathCardConfig[] = [
   },
   {
     key: 'win64PluginsPath',
-    label: 'Win64 Binaries & Pak Runtime Directory',
+    label: 'Win64 Binaries & Pak Loader Directory',
     description:
       'SilverPalace/Binaries/Win64 directory for winmm.dll, SilveriumRuntime.asi & Win64 plugins.',
   },
@@ -168,6 +168,7 @@ export function SettingsView() {
   const [cloudUrlDraft, setCloudUrlDraft] = useState('');
   const [launchArgsDraft, setLaunchArgsDraft] = useState('');
   const [overlayHotkeyDraft, setOverlayHotkeyDraft] = useState('+');
+  const [discordIdDraft, setDiscordIdDraft] = useState('');
   const [detecting, setDetecting] = useState(false);
   const [locatingRoot, setLocatingRoot] = useState(false);
   const [savingPaths, setSavingPaths] = useState(false);
@@ -190,6 +191,7 @@ export function SettingsView() {
     setCloudUrlDraft(cfg.cloudDbUrl || SILVERIUM_BRANDING.defaultCloudDbUrl);
     setLaunchArgsDraft(cfg.customLaunchArgs || '');
     setOverlayHotkeyDraft(cfg.overlayHotkey || '+');
+    setDiscordIdDraft(cfg.discordClientId || '');
   };
 
   useEffect(() => {
@@ -493,7 +495,7 @@ export function SettingsView() {
           </div>
         </section>
 
-        {/* Section 2: Modding Mode, Native Pak Runtime & Launch Behavior */}
+        {/* Section 2: Modding Mode, Native Pak Loader & Launch Behavior */}
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -511,7 +513,7 @@ export function SettingsView() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#e5c17b]/35 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors disabled:opacity-40"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Deploy / Refresh Win64 Pak Runtime
+                Refresh Pak Loader
               </button>
 
               <span
@@ -661,7 +663,7 @@ export function SettingsView() {
             </div>
 
             <p className="text-xs text-[#8f9bbd]">
-              Toggle mods, switch `.ini` variants, and pulse F10 directly over Silver Palace
+              Toggle mods, switch `.ini` variants, and reload skins directly over Silver Palace
               (Borderless Windowed) without Alt-Tabbing.
             </p>
 
@@ -740,38 +742,81 @@ export function SettingsView() {
 
             <p className="text-xs text-[#8f9bbd]">
               Displays your active Silver Palace session and enabled mod count on Discord via local
-              IPC pipe (zero external telemetry, zero network tokens).
+              IPC pipe (zero external telemetry).
             </p>
 
-            <div className="flex items-center justify-between rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5 text-xs">
-              <div>
-                <div className="font-semibold text-[#dfe6f6]">Local Discord IPC Status</div>
-                <div className="mt-0.5 font-mono text-[11px] text-[#8f9bbd]">
-                  App ID: {SILVERIUM_BRANDING.discordClientId}
+            <div className="space-y-2.5 rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#dfe6f6]">Local Discord IPC Status</span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
+                    gameStatus.rpcConnected
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                      : discordRpcEnabled
+                        ? 'bg-amber-500/12 border-amber-400/30 text-amber-200'
+                        : 'bg-rose-500/10 border-rose-400/25 text-rose-300'
+                  }`}
+                >
+                  {gameStatus.rpcConnected
+                    ? 'Connected to Discord'
+                    : discordRpcEnabled
+                      ? 'Waiting / Check App ID'
+                      : 'Disabled'}
+                </span>
+              </div>
+
+              {discordRpcEnabled && !gameStatus.rpcConnected && gameStatus.rpcError && (
+                <p className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-200">
+                  {gameStatus.rpcError}
+                </p>
+              )}
+
+              <div className="space-y-1 pt-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#8f9bbd]">Discord Application ID</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.silverium.openExternal('https://discord.com/developers/applications')
+                    }
+                    className="inline-flex items-center gap-1 text-[#a884f3] hover:underline"
+                  >
+                    Developer Portal
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={discordIdDraft}
+                    onChange={(e) => setDiscordIdDraft(e.target.value)}
+                    placeholder={SILVERIUM_BRANDING.discordClientId}
+                    className="flex-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/60 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const clean = discordIdDraft.trim();
+                      await updateConfig({ discordClientId: clean });
+                      notify(
+                        clean
+                          ? `Saved Discord Application ID (${clean}) — reconnecting RPC.`
+                          : 'Reset to default Discord Application ID.',
+                        'success'
+                      );
+                    }}
+                    className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#e5c17b] hover:border-[#e5c17b]/45"
+                  >
+                    Save ID
+                  </button>
                 </div>
               </div>
-              <span
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
-                  gameStatus.rpcConnected
-                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                    : discordRpcEnabled
-                      ? 'bg-[#12172a] border-[#dfe6f6]/15 text-[#8f9bbd]'
-                      : 'bg-rose-500/10 border-rose-400/25 text-rose-300'
-                }`}
-              >
-                {gameStatus.rpcConnected
-                  ? 'Connected to Discord'
-                  : discordRpcEnabled
-                    ? 'Standby (Open Discord)'
-                    : 'Disabled'}
-              </span>
             </div>
           </section>
         </div>
 
         {/* Section 4: Deployment Method & NSFW Controls */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Deployment Method */}
           <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex items-center gap-2.5">
               <Shield className="h-4 w-4 text-[#e5c17b]" />

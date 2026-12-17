@@ -25,7 +25,7 @@ import {
   SILVERIUM_TELEMETRY_FILENAME,
   syncPatternsToDisk,
 } from './runtimePatterns';
-import { isDiscordRpcConnected } from './discordRpc';
+import { getDiscordRpcError, isDiscordRpcConnected } from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 
 const execFileAsync = promisify(execFile);
@@ -620,6 +620,7 @@ export function getCachedGameStatus(): GameLiveStatus {
     spmiReady: isXxmiSpmiInstalled(cfg),
     overlayOpen: isOverlayOpen(),
     rpcConnected: isDiscordRpcConnected(),
+    rpcError: getDiscordRpcError(),
     moddingMode: cfg.moddingMode || 'hybrid',
     pakLoader: getPakLoaderStatus(cfg),
   };

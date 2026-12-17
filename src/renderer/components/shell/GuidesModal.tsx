@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, FolderGit2, Keyboard, ShieldAlert, Sparkles, X, Zap } from 'lucide-react';
+import { BookOpen, Box, FolderGit2, ShieldCheck, Sparkles, X, Zap } from 'lucide-react';
 import { useApp } from '../../state/AppContext';
 
 export function GuidesModal() {
@@ -10,28 +10,28 @@ export function GuidesModal() {
   const sections = [
     {
       icon: FolderGit2,
-      title: '1. Installing & Deploying Mods (Zero Disk Overhead)',
-      body: 'Drag and drop any .zip, .7z, or .rar archive anywhere onto the Library window, or install directly from GameBanana in the Discover tab. Silverium detects XXMI (3DMigoto .ini), UE5 .pak/.ucas/.utoc, and Win64 .asi mods automatically and deploys them via instant Windows Directory Junctions.',
+      title: '1. Installing Skins (.PAK / IoStore / XXMI)',
+      body: 'Drag and drop any .zip, .7z, .rar, or .pak onto Mod Vault, or download straight from GameBanana in Discover. Silverium stages UE5 .pak/.utoc/.ucas skins into Binaries\\Win64\\SilveriumMods (preserving cooked IoStore container names) and links XXMI mods via zero-copy NTFS junctions.',
+    },
+    {
+      icon: ShieldCheck,
+      title: '2. Silver Palace 1.0.1.11+ Pak Loader & Modes',
+      body: 'In Hybrid Mode, Silverium deploys winmm.dll + SilveriumRuntime.asi to mount skins from SilveriumMods outside Content\\Paks so 1.0.1.11 sweeps never unmount your outfits. Switch to Safe Mode anytime in the top bar to remove all mod files from the game folder in 1 click.',
+    },
+    {
+      icon: Box,
+      title: '3. 3D Outfit Viewer (.GLB / .OBJ & Piece Toggles)',
+      body: 'Click "Preview" on any mod card to inspect screenshots, .dds textures, and overridden UE5 asset paths. For XXMI buffers or Blender .glb / .obj files (click "Load .GLB / .OBJ" or drag onto the viewer), you can orbit in 3D and hide/show individual outfit pieces.',
     },
     {
       icon: Zap,
-      title: '2. Live F10 Hot-Reload While Playing',
-      body: 'Keep Silver Palace running and toggle XXMI skin mods in Silverium. With Auto-Reload enabled, Silverium sends a background F10 pulse directly to SilverPalaceClient-Win64-Shipping.exe without forcing Alt-Tab. UE5 .pak mods require a game restart.',
-    },
-    {
-      icon: Keyboard,
-      title: '3. Editing Mod Hotkeys & Variants (.ini Drawer)',
-      body: 'Click the Keybinds icon on any XXMI mod card to inspect and rebind [Key*] toggles (such as clothing variants or accessories). Saving updates the mod .ini file cleanly and triggers an immediate F10 reload.',
-    },
-    {
-      icon: ShieldAlert,
-      title: '4. Anti-Cheat & Clash Safety',
-      body: 'XXMI shader overrides and cosmetic UE5 .pak mods run cleanly in their respective folders. Win64 .asi / .dll plugins carry an ACE anti-cheat caution badge. If two enabled mods target the same character or shader hash, click "See what it clashes with" to resolve conflicts.',
+      title: '4. Reloading Skins In-Game',
+      body: 'UE5 .pak and .utoc/.ucas mods mount when Silver Palace boots—restart the game after toggling a .pak skin. XXMI shader mods can hot-reload live while playing using Reload (F10) or the floating [+] In-Game HUD.',
     },
     {
       icon: Sparkles,
-      title: '5. Broken Mod Bisect Troubleshooter',
-      body: 'If a game patch breaks a skin or causes invisible textures, click "I\'m having issues" in the top bar. Silverium performs an automated binary search across your enabled mods to isolate the culprit in seconds.',
+      title: '5. Conflict Detector & Stuck Process Cleaner',
+      body: 'If two enabled skins modify the same character or file, click "Fix Conflict" on the card to pick a winner. If Silver Palace leaves a stuck background process after closing, a 1-click cleanup banner appears automatically in Pak & Graphics.',
     },
   ];
 
@@ -51,10 +51,10 @@ export function GuidesModal() {
             </div>
             <div>
               <h2 className="font-serif text-lg font-semibold tracking-wide text-[#dfe6f6]">
-                Silverium Field Manual
+                Silverium Quick Guide
               </h2>
               <p className="text-xs text-[#8f9bbd]">
-                Quick reference for Silver Palace modding, F10 hot-reload, and conflict safety
+                Silver Palace 1.0.1.11+ Pak Loader, 3D Outfit Viewer &amp; Safe Mode
               </p>
             </div>
           </div>
@@ -89,7 +89,7 @@ export function GuidesModal() {
             onClick={() => setGuidesOpen(false)}
             className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] transition hover:brightness-110"
           >
-            Close Manual
+            Got It
           </button>
         </div>
       </div>

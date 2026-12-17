@@ -143,6 +143,7 @@ export interface SilveriumConfig {
   preferredLaunchTarget?: LaunchTarget;
   customLaunchArgs?: string;
   discordRpcEnabled?: boolean;
+  discordClientId?: string;
   overlayEnabled?: boolean;
   overlayHotkey?: string;
   overlayOpacity?: number;
@@ -186,6 +187,7 @@ export interface GameLiveStatus {
   spmiReady?: boolean;
   overlayOpen?: boolean;
   rpcConnected?: boolean;
+  rpcError?: string;
   moddingMode?: ModdingMode;
   pakLoader?: PakLoaderStatus;
 }
@@ -341,12 +343,10 @@ export interface ModInspectionData {
 }
 
 export interface SilveriumAPI {
-  // Window chrome controls
   minimizeWindow(): Promise<void>;
   maximizeWindow(): Promise<void>;
   closeWindow(): Promise<void>;
 
-  // Config & path management
   getConfig(): Promise<SilveriumConfig>;
   saveConfig(partial: Partial<SilveriumConfig>): Promise<SilveriumConfig>;
   detectPaths(): Promise<SilveriumConfig>;
@@ -357,7 +357,6 @@ export interface SilveriumAPI {
   openPath(targetPath: string): Promise<void>;
   openExternal(url: string): Promise<void>;
 
-  // Mod library management
   getLibrary(): Promise<LibrarySnapshot>;
   scanDisk(): Promise<LibrarySnapshot>;
   generateCharacterFolders(): Promise<{ created: number; basePath: string }>;
@@ -389,7 +388,6 @@ export interface SilveriumAPI {
   restoreRollbackBackup(modId: string): Promise<LibrarySnapshot>;
   autoSortUnassigned(): Promise<{ moved: number; snapshot: LibrarySnapshot }>;
 
-  // INI keybind editor & Mod Inspector / Auto-Fix / Overlay
   saveModIniBinding(params: {
     modId: string;
     fileRelPath: string;
@@ -407,12 +405,10 @@ export interface SilveriumAPI {
   inspectModAssets(modId: string): Promise<ModInspectionData>;
   toggleOverlayWindow(forceOpen?: boolean): Promise<{ open: boolean }>;
 
-  // Loadout presets
   savePreset(name: string, description?: string): Promise<LibrarySnapshot>;
   applyPreset(presetId: string): Promise<LibrarySnapshot>;
   deletePreset(presetId: string): Promise<LibrarySnapshot>;
 
-  // Modding modes & Native Pak Runtime
   setModdingMode(mode: ModdingMode): Promise<{
     ok: boolean;
     mode: ModdingMode;
@@ -430,7 +426,6 @@ export interface SilveriumAPI {
     error?: string;
   }>;
 
-  // Live game bridge
   getGameStatus(): Promise<GameLiveStatus>;
   killZombieProcesses(): Promise<{ ok: boolean; killed: number; error?: string }>;
   triggerF10Reload(
@@ -444,7 +439,6 @@ export interface SilveriumAPI {
     error?: string;
   }>;
 
-  // GameBanana integration
   gbGetCategories(): Promise<GbCategory[]>;
   gbGetFeed(params: {
     page?: number;
@@ -470,7 +464,6 @@ export interface SilveriumAPI {
     characterId?: string;
   }): Promise<ModItem>;
 
-  // Cloud DB & UE5 Engine tweaks
   syncCloudDb(): Promise<{
     ok: boolean;
     added: number;
@@ -487,7 +480,6 @@ export interface SilveriumAPI {
   }>;
   restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: string }>;
 
-  // Main -> Renderer push events
   onModsUpdated(cb: (snapshot: LibrarySnapshot) => void): () => void;
   onGameStatus(cb: (status: GameLiveStatus) => void): () => void;
   onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;

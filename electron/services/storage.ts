@@ -144,7 +144,6 @@ function findLauncherExeInRoot(launcherRoot: string): string | null {
     const p = path.join(launcherRoot, name);
     if (fs.existsSync(p)) return p;
   }
-  // Scan versioned subfolders (e.g. C:\Program Files\SilverPalaceLauncherGlobal\1.2.8.2345\Launcher.exe)
   try {
     const subdirs = fs
       .readdirSync(launcherRoot, { withFileTypes: true })
@@ -394,7 +393,6 @@ export function detectSilverPalacePaths(
     win64PluginsCandidates[0]
   );
 
-  // Auto-migrate legacy 1.0.1.8 Content\Paks\~mods path to 1.0.1.11+ Binaries\Win64\SilveriumMods
   let normalizedExistingPakMods = existing?.ue5PakModsPath;
   if (
     normalizedExistingPakMods &&
@@ -421,7 +419,6 @@ export function detectSilverPalacePaths(
     normalizedCloudDbUrl = SILVERIUM_BRANDING.defaultCloudDbUrl;
   }
 
-  // Sanitize legacy 'aurora' target if present in older config.json
   const rawTarget = existing?.preferredLaunchTarget as string | undefined;
   const normalizedTarget: LaunchTarget =
     rawTarget === 'launcher' || rawTarget === 'xxmi' || rawTarget === 'client'
@@ -483,6 +480,7 @@ export function detectSilverPalacePaths(
     ...(existing?.latestRemoteVersion ? { latestRemoteVersion: existing.latestRemoteVersion } : {}),
     ...(existing?.latestReleaseUrl ? { latestReleaseUrl: existing.latestReleaseUrl } : {}),
     ...(existing?.runtimePatterns ? { runtimePatterns: existing.runtimePatterns } : {}),
+    ...(existing?.discordClientId ? { discordClientId: existing.discordClientId } : {}),
     preferredLaunchTarget: normalizedTarget,
     customLaunchArgs: existing?.customLaunchArgs ?? '',
     discordRpcEnabled: existing?.discordRpcEnabled ?? true,
@@ -532,6 +530,10 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
     ...current,
     ...partial,
   };
+
+  if (partial.discordClientId !== undefined && !partial.discordClientId.trim()) {
+    delete next.discordClientId;
+  }
 
   const triggerPath =
     partial.shippingExePath || partial.gameClientExePath || partial.launcherPath;

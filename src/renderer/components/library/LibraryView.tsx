@@ -153,9 +153,9 @@ export function LibraryView() {
     try {
       await window.silverium.scanDisk();
       await refreshLibrary();
-      notify('Scanned XXMI, UE5 ~mods, and managed library folders.', 'success');
+      notify('Refreshed XXMI, SilveriumMods, and Vault folders.', 'success');
     } catch (err) {
-      notify(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(`Refresh failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusyAction(null);
     }
@@ -238,7 +238,7 @@ export function LibraryView() {
         count += 1;
       }
       await refreshLibrary();
-      notify(`Installed ${count} mod archive${count > 1 ? 's' : ''}.`, 'success');
+      notify(`Installed ${count} mod${count > 1 ? 's' : ''}.`, 'success');
     } catch (err) {
       notify(`Install failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -325,9 +325,10 @@ export function LibraryView() {
             onClick={handleScanDisk}
             disabled={busyAction !== null}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
+            title="Rescan Vault & Mod Folders (F5)"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'scan' ? 'animate-spin' : ''}`} />
-            Scan Disk
+            Refresh
           </button>
 
           <button
@@ -336,7 +337,7 @@ export function LibraryView() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            Generate Folders
+            Create Folders
           </button>
 
           <button
@@ -352,7 +353,7 @@ export function LibraryView() {
             onClick={() => handleAutoFix()}
             disabled={busyAction !== null || mods.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#e5c17b] disabled:opacity-45"
-            title="Run 1-Click Auto-Fixer on all installed mods (with automatic rollback backups)"
+            title="Repair mod structures & paths safely (creates automatic rollback backups)"
           >
             <Wrench className="h-3.5 w-3.5 text-[#e5c17b]" />
             Fix All Mods
@@ -364,7 +365,7 @@ export function LibraryView() {
             className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs"
           >
             <Archive className="h-3.5 w-3.5" />
-            Install Mod (Archive)
+            Add Mod
           </button>
         </div>
       </div>
@@ -445,7 +446,7 @@ export function LibraryView() {
           }`}
         >
           <AlertTriangle className="h-3.5 w-3.5" />
-          Clashes Only {clashes.length > 0 ? `(${clashes.length})` : ''}
+          Conflicts Only {clashes.length > 0 ? `(${clashes.length})` : ''}
         </button>
       </div>
 
@@ -499,7 +500,7 @@ export function LibraryView() {
             );
           })()}
 
-          {/* Standalone Silverium UE5 .Pak Runtime Diagnostic Callout */}
+          {/* Silverium UE5 .Pak Loader Callout */}
           {!pakCalloutDismissed &&
             (config?.moddingMode || gameStatus.moddingMode || 'hybrid') === 'hybrid' &&
             gameStatus.pakLoader &&
@@ -514,51 +515,35 @@ export function LibraryView() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-display text-xs font-semibold tracking-wider text-amber-200">
-                          UE5 .PAK Mod Deployed — Silverium Pak Runtime Required In-Game
+                          UE5 .PAK Skins Ready — Enable Silverium Pak Loader
                         </h3>
                         <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                          {gameStatus.pakLoader.pakModsEnabled} .PAK Active in Content\Paks\~mods
+                          {gameStatus.pakLoader.pakModsEnabled} Staged in Binaries\Win64\SilveriumMods
                         </span>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[#b8c4e0]">
                         Your UE5 <span className="font-mono text-[#dfe6f6]">.pak / .utoc / .ucas</span>{' '}
-                        containers are deployed on disk, and Silver Palace&apos;s UE5 IoStore requires a
-                        Win64 ASI proxy (e.g.{' '}
+                        skins are staged safely outside Content\Paks. Click below to install{' '}
                         <span className="font-mono text-[#dfe6f6]">
-                          {gameStatus.pakLoader.asiLoaderFile || 'version.dll / winmm.dll'}
-                        </span>
-                        ) + client-side Pak Signature{' '}
-                        <span className="font-mono text-[#dfe6f6]">.asi</span> plugin in{' '}
-                        <span className="font-mono text-[#dfe6f6]">Binaries\Win64</span> to mount
-                        unsigned containers.
+                          winmm.dll + SilveriumRuntime.asi
+                        </span>{' '}
+                        into <span className="font-mono text-[#dfe6f6]">Binaries\Win64</span> so
+                        Silver Palace 1.0.1.11+ mounts them on launch.
                       </p>
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                        {gameStatus.pakLoader.bundledRuntimeAvailable && (
-                          <button
-                            onClick={handleDeployPakRuntime}
-                            className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
-                          >
-                            <Zap className="h-3.5 w-3.5" />
-                            Deploy Silverium Pak Runtime
-                          </button>
-                        )}
                         <button
-                          onClick={() => setActiveTab('live')}
-                          className={`${
-                            gameStatus.pakLoader.bundledRuntimeAvailable
-                              ? 'btn-obsidian font-medium'
-                              : 'btn-gold'
-                          } inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]`}
+                          onClick={handleDeployPakRuntime}
+                          className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
                         >
                           <Zap className="h-3.5 w-3.5" />
-                          Open Live &amp; Pak Diagnostics
+                          Enable Pak Loader
                         </button>
                         <button
-                          onClick={handleInstallPicker}
+                          onClick={() => setActiveTab('live')}
                           className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium"
                         >
-                          <Archive className="h-3.5 w-3.5 text-[#e5c17b]" />
-                          Install Runtime Archive / .ASI
+                          <Zap className="h-3.5 w-3.5" />
+                          Open Pak &amp; Graphics
                         </button>
                       </div>
                     </div>
@@ -671,13 +656,13 @@ export function LibraryView() {
                 className="h-14 w-14 rounded-xl border border-[#e5c17b]/45 object-cover shadow-lg shadow-[#e5c17b]/15"
               />
               <h3 className="mt-4 font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-                Your Silverium Archive is Ready
+                Your Silverium Vault is Ready
               </h3>
               <p className="mt-2 max-w-md text-xs leading-relaxed text-[#b8c4e0]">
-                Install mods directly from GameBanana, drag &amp; drop any{' '}
-                <span className="font-mono text-[#dfe6f6]">.zip / .7z / .rar</span> archive onto
-                this window, or drop existing mods into your XXMI folder and press{' '}
-                <span className="font-mono text-[#e5c17b]">F5</span> to scan.
+                Install skins directly from GameBanana, drag &amp; drop any{' '}
+                <span className="font-mono text-[#dfe6f6]">.zip / .7z / .rar / .pak</span> onto
+                this window, or press <span className="font-mono text-[#e5c17b]">F5</span> to
+                refresh folders.
               </p>
 
               <div className="gold-divider my-6 w-full max-w-md" />
@@ -697,13 +682,13 @@ export function LibraryView() {
                   className="btn-obsidian flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs font-medium"
                 >
                   <Archive className="h-4 w-4 text-[#e5c17b]" />
-                  <span>Install Mod Archive</span>
+                  <span>Add Mod Archive</span>
                 </button>
 
                 <button
                   onClick={() => {
-                    if (config?.xxmiModsPath) {
-                      void window.silverium.openPath(config.xxmiModsPath);
+                    if (config?.managedLibraryPath) {
+                      void window.silverium.openPath(config.managedLibraryPath);
                     } else {
                       setActiveTab('settings');
                     }
@@ -711,7 +696,7 @@ export function LibraryView() {
                   className="btn-obsidian flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs font-medium"
                 >
                   <FolderOpen className="h-4 w-4 text-[#e5c17b]" />
-                  <span>Open XXMI Mods Folder</span>
+                  <span>Open Mod Vault Folder</span>
                 </button>
               </div>
             </div>
@@ -722,8 +707,8 @@ export function LibraryView() {
                 No Mods Found Here
               </h3>
               <p className="mt-1 max-w-sm text-xs text-[#8f9bbd]">
-                Drag and drop a `.zip`, `.7z`, or `.rar` mod archive anywhere onto this window, or
-                click &ldquo;Install Mod (Archive)&rdquo; above.
+                Drag and drop a `.zip`, `.7z`, `.rar`, or `.pak` anywhere onto this window, or
+                click &ldquo;Add Mod&rdquo; above.
               </p>
             </div>
           ) : (
@@ -759,10 +744,10 @@ export function LibraryView() {
               <Upload className="h-7 w-7" />
             </div>
             <h3 className="mt-4 font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-              Drop Archive to Install into Silverium
+              Drop Mod Archive to Install into Silverium
             </h3>
             <p className="mt-1 text-xs text-[#b8c4e0]">
-              Supports `.zip`, `.7z`, and `.rar` for XXMI, UE5 `.pak`, and Win64 `.asi` mods
+              Supports `.zip`, `.7z`, `.rar`, and `.pak` for Silver Palace 1.0.1.11+
             </p>
           </div>
         </div>
@@ -791,7 +776,7 @@ export function LibraryView() {
                 </div>
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[#dfe6f6]">
-                    Mod Auto-Fixer Report
+                    Mod Repair Report
                   </h3>
                   <p className="text-[11px] text-[#8f9bbd]">{fixReport.summary}</p>
                 </div>
