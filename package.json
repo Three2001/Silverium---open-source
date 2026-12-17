@@ -1,8 +1,8 @@
 {
   "name": "silverium",
-  "version": "1.2.0",
+  "version": "1.3.3",
   "private": true,
-  "description": "Silverium — Victorian Noir Mod Manager & Live UE5/XXMI Suite for Silver Palace",
+  "description": "Silverium — Silver Palace Mod Manager & UE5 Pak Loader",
   "author": "3",
   "license": "MIT",
   "main": "dist-electron/main.cjs",
