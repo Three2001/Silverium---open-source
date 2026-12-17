@@ -9,6 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ModdingMode, ModInspectionData, ModItem } from '../../../shared/types';
+import { getLocalizedCharacterName } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
 interface InGameOverlayAppProps {
@@ -31,6 +32,8 @@ export function InGameOverlayApp({
     handleTriggerReload,
     refreshLibrary,
     notify,
+    t,
+    tOptional,
   } = useApp();
 
   const [selectedCharId, setSelectedCharId] = useState<string>('all');
@@ -133,7 +136,9 @@ export function InGameOverlayApp({
       await refreshLibrary();
     } catch (err) {
       notify(
-        `Variant toggle failed: ${err instanceof Error ? err.message : String(err)}`,
+        t('overlay.variantFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -170,16 +175,16 @@ export function InGameOverlayApp({
   const modeBadge =
     activeMode === 'safe'
       ? {
-          label: 'SAFE',
+          label: t('overlay.modeSafe'),
           cls: 'border-[#4ade80]/50 bg-[#4ade80]/18 text-[#86efac]',
         }
       : activeMode === 'xxmi-only'
         ? {
-            label: 'XXMI',
+            label: t('overlay.modeXxmi'),
             cls: 'border-[#6ec8f5]/50 bg-[#6ec8f5]/18 text-[#7dd3fc]',
           }
         : {
-            label: 'HYBRID',
+            label: t('overlay.modeHybrid'),
             cls: 'border-[#e5c17b]/50 bg-[#e5c17b]/18 text-[#e5c17b]',
           };
 
@@ -200,15 +205,18 @@ export function InGameOverlayApp({
           />
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-display text-[11px] font-semibold tracking-[0.16em] text-[#e5c17b]">
-                SILVERIUM HUD
+              <span className="font-display text-[11px] font-semibold tracking-[0.14em] text-[#e5c17b]">
+                {t('overlay.title')}
               </span>
               <span className="rounded border border-[#e5c17b]/35 bg-[#e5c17b]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#e5c17b]">
                 [{hotkeyLabel}]
               </span>
             </div>
             <div className="text-[10px] text-[#8f9bbd]">
-              {activeCount} active • {gameStatus.running ? 'Game Live' : 'Staged'}
+              {t('overlay.statusSummary', {
+                count: activeCount,
+                status: gameStatus.running ? t('overlay.gameLive') : t('overlay.staged'),
+              })}
             </div>
           </div>
         </div>
@@ -216,7 +224,7 @@ export function InGameOverlayApp({
           <div className="no-drag flex items-center gap-1.5">
             <button
               onClick={cycleMode}
-              title={`Active Mode: ${modeBadge.label} — Click to cycle Safe / Hybrid / XXMI`}
+              title={t('overlay.modeTooltip', { mode: modeBadge.label })}
               className={`rounded-md border px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider transition hover:brightness-110 ${modeBadge.cls}`}
             >
               {modeBadge.label}
@@ -224,7 +232,7 @@ export function InGameOverlayApp({
             <button
               onClick={handleClose}
               className="rounded-lg p-1 text-[#8f9bbd] transition hover:bg-white/10 hover:text-[#dfe6f6]"
-              title="Hide In-Game HUD"
+              title={t('overlay.hideTooltip')}
             >
               <X className="h-4 w-4" />
             </button>
@@ -235,7 +243,7 @@ export function InGameOverlayApp({
       <div className="space-y-2 border-b border-[#dfe6f6]/10 bg-[#0f1324]/60 px-3.5 py-2.5">
         <div className="flex items-center gap-2">
           <Sliders className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
-          <span className="text-[10px] text-[#8f9bbd]">Opacity</span>
+          <span className="text-[10px] text-[#8f9bbd]">{t('overlay.opacity')}</span>
           <input
             type="range"
             min={0.45}
@@ -258,10 +266,10 @@ export function InGameOverlayApp({
             onChange={(e) => setSelectedCharId(e.target.value)}
             className="min-w-0 flex-1 rounded-lg border border-[#dfe6f6]/15 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
           >
-            <option value="all">All Mods ({mods.length})</option>
+            <option value="all">{t('overlay.allMods', { count: mods.length })}</option>
             {charsWithMods.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {getLocalizedCharacterName(c, tOptional).combined}
               </option>
             ))}
           </select>
@@ -269,10 +277,10 @@ export function InGameOverlayApp({
           <button
             onClick={() => handleTriggerReload()}
             className="btn-gold inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px]"
-            title="Send Live F10 Reload Pulse"
+            title={t('overlay.pulseF10Tooltip')}
           >
             <Zap className="h-3 w-3" />
-            Pulse F10
+            {t('overlay.pulseF10')}
           </button>
         </div>
       </div>
@@ -283,11 +291,10 @@ export function InGameOverlayApp({
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#e5c17b]/25 bg-[#12172a]/50 px-4 py-10 text-center">
             <Sparkles className="h-6 w-6 text-[#e5c17b]/70" />
             <div className="mt-2 font-display text-xs font-semibold text-[#dfe6f6]">
-              No Mods Installed Yet
+              {t('overlay.emptyTitle')}
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-[#8f9bbd]">
-              Install mods in Silverium to toggle skins &amp; clothing variants directly in-game
-              using [{hotkeyLabel}].
+              {t('overlay.emptyDesc', { hotkey: hotkeyLabel })}
             </p>
           </div>
         ) : (
@@ -296,6 +303,9 @@ export function InGameOverlayApp({
             const isExpanded = expandedModId === mod.id;
             const inspected = inspectedByModId[mod.id];
             const constants = inspected?.iniConstants ?? [];
+            const charLabel = char
+              ? getLocalizedCharacterName(char, tOptional).combined
+              : t('common.unassigned');
 
             return (
               <div
@@ -310,7 +320,7 @@ export function InGameOverlayApp({
                   <button
                     onClick={() => handleExpandMod(mod)}
                     className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                    title="Expand variant / part toggles"
+                    title={t('overlay.expandTooltip')}
                   >
                     {isExpanded ? (
                       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
@@ -322,8 +332,10 @@ export function InGameOverlayApp({
                         {mod.name}
                       </div>
                       <div className="truncate text-[10px] text-[#8f9bbd]">
-                        {char?.name ?? 'Unassigned'} • {mod.format.toUpperCase()}
-                        {mod.enabled && mod.suspendedByMode ? ' • HELD BY MODE' : ''}
+                        {charLabel} • {mod.format.toUpperCase()}
+                        {mod.enabled && mod.suspendedByMode
+                          ? ` • ${t('overlay.heldByMode')}`
+                          : ''}
                       </div>
                     </div>
                   </button>
@@ -337,7 +349,7 @@ export function InGameOverlayApp({
                     }`}
                   >
                     <Power className="h-3 w-3" />
-                    {mod.enabled ? 'ON' : 'OFF'}
+                    {mod.enabled ? t('common.on') : t('common.off')}
                   </button>
                 </div>
 
@@ -355,7 +367,7 @@ export function InGameOverlayApp({
                                 {c.name.replace(/^\$/, '')}
                               </span>
                               <span className="text-[#8f9bbd]">
-                                {c.sectionHint || 'Variant'}
+                                {c.sectionHint || t('overlay.defaultVariant')}
                               </span>
                             </div>
                             <div className="flex flex-wrap gap-1">
@@ -400,7 +412,7 @@ export function InGameOverlayApp({
                       </div>
                     ) : (
                       <div className="text-[10px] text-[#8f9bbd]">
-                        No toggleable `.ini` part variants detected for this mod.
+                        {t('overlay.noVariants')}
                       </div>
                     )}
                   </div>
@@ -413,8 +425,10 @@ export function InGameOverlayApp({
 
       {/* Footer Hint */}
       <div className="flex items-center justify-between border-t border-[#dfe6f6]/10 bg-[#090b14]/75 px-3.5 py-2 text-[10px] text-[#8f9bbd]">
-        <span>Drag header to reposition</span>
-        <span className="font-mono text-[#e5c17b]">Press [{hotkeyLabel}] to hide</span>
+        <span>{t('overlay.dragHint')}</span>
+        <span className="font-mono text-[#e5c17b]">
+          {t('overlay.hideHint', { hotkey: hotkeyLabel })}
+        </span>
       </div>
     </div>
   );

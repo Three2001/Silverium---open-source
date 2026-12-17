@@ -7,18 +7,42 @@ import {
   Zap,
 } from 'lucide-react';
 import type { NavTab } from '../../../shared/types';
-import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import { useApp } from '../../state/AppContext';
 
-const NAV_ITEMS: { id: NavTab; label: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'library', label: 'LIBRARY', subtitle: 'Installed Mods', icon: Library },
-  { id: 'discover', label: 'DISCOVER', subtitle: 'GameBanana Hub', icon: Compass },
-  { id: 'live', label: 'LIVE & ENGINE', subtitle: 'F10 & UE5 Tweaks', icon: Zap },
-  { id: 'settings', label: 'SETTINGS', subtitle: 'Paths & Hooks', icon: Settings },
-];
-
 export function Sidebar() {
-  const { activeTab, setActiveTab, mods, clashes, openSupportModal } = useApp();
+  const { activeTab, setActiveTab, mods, clashes, openSupportModal, t } = useApp();
+
+  const navItems: {
+    id: NavTab;
+    label: string;
+    subtitle: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    {
+      id: 'library',
+      label: t('nav.libraryLabel'),
+      subtitle: t('nav.librarySubtitle'),
+      icon: Library,
+    },
+    {
+      id: 'discover',
+      label: t('nav.discoverLabel'),
+      subtitle: t('nav.discoverSubtitle'),
+      icon: Compass,
+    },
+    {
+      id: 'live',
+      label: t('nav.liveLabel'),
+      subtitle: t('nav.liveSubtitle'),
+      icon: Zap,
+    },
+    {
+      id: 'settings',
+      label: t('nav.settingsLabel'),
+      subtitle: t('nav.settingsSubtitle'),
+      icon: Settings,
+    },
+  ];
 
   const activeCount = mods.filter((m) => m.enabled).length;
   const totalCount = mods.length;
@@ -39,7 +63,7 @@ export function Sidebar() {
                 SILVERIUM
               </div>
               <div className="text-[10px] text-[#e5c17b]/90">
-                {SILVERIUM_BRANDING.gameTitle} • by 3
+                {t('nav.brandSubtitle')}
               </div>
             </div>
           </div>
@@ -47,14 +71,14 @@ export function Sidebar() {
           <div className="gold-divider my-2.5" />
 
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[#8f9bbd]">Active Mods</span>
+            <span className="text-[#8f9bbd]">{t('nav.activeMods')}</span>
             <span className="font-mono font-semibold text-[#e5c17b]">
               {activeCount} <span className="text-[#8f9bbd]/70">/ {totalCount}</span>
             </span>
           </div>
           {clashes.length > 0 && (
             <div className="mt-1 flex items-center justify-between text-[11px]">
-              <span className="text-amber-300/90">Clashes</span>
+              <span className="text-amber-300/90">{t('nav.clashes')}</span>
               <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
                 {clashes.length}
               </span>
@@ -64,7 +88,7 @@ export function Sidebar() {
 
         {/* Navigation Links */}
         <nav className="mt-4 space-y-1.5">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -86,7 +110,7 @@ export function Sidebar() {
                   }`}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold tracking-[0.1em]">{item.label}</div>
+                  <div className="text-xs font-semibold tracking-[0.06em]">{item.label}</div>
                   <div className="truncate text-[10px] text-[#8f9bbd]">{item.subtitle}</div>
                 </div>
               </button>
@@ -104,17 +128,17 @@ export function Sidebar() {
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e5c17b]">
               <Heart className="h-3.5 w-3.5 fill-[#e5c17b]/30 text-[#e5c17b] transition group-hover:scale-110" />
-              Support 3
+              {t('nav.supportTitle')}
             </span>
             <span className="rounded-full border border-[#e5c17b]/30 bg-[#e5c17b]/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#e5c17b]">
-              Silverium
+              {t('nav.supportBadge')}
             </span>
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-[#b8c4e0]">
-            Back 3&apos;s independent Silver Palace modding tools, live F10 research, and roster updates.
+            {t('nav.supportDesc')}
           </p>
           <div className="mt-2.5 flex items-center justify-between border-t border-[#e5c17b]/15 pt-2 text-[10px] font-medium text-[#e5c17b]">
-            <span>Patreon • Ko-fi • Discord</span>
+            <span>{t('nav.supportFooter')}</span>
             <span className="transition group-hover:translate-x-0.5">→</span>
           </div>
         </button>

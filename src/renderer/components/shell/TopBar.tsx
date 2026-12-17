@@ -20,46 +20,6 @@ import type { LaunchTarget, ModdingMode } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import { useApp } from '../../state/AppContext';
 
-const LAUNCH_LABELS: Record<LaunchTarget, string> = {
-  auto: 'Smart Launch (Auto)',
-  launcher: 'Official Launcher',
-  xxmi: 'XXMI / Mod Loader',
-  client: 'Direct Client (Advanced)',
-};
-
-const MODE_OPTIONS: Array<{
-  id: ModdingMode;
-  label: string;
-  tooltip: string;
-  activeClass: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  {
-    id: 'safe',
-    label: 'Safe',
-    tooltip: 'Clean Vanilla • 0 Game Files on disk (loadout preserved)',
-    activeClass:
-      'border-[#4ade80]/50 bg-[#4ade80]/18 text-[#86efac] shadow-sm shadow-[#4ade80]/10',
-    icon: Shield,
-  },
-  {
-    id: 'hybrid',
-    label: 'Hybrid',
-    tooltip: 'PAK + ASI + XXMI • Default full modding mode',
-    activeClass:
-      'border-[#e5c17b]/55 bg-[#e5c17b]/20 text-[#e5c17b] shadow-sm shadow-[#e5c17b]/10',
-    icon: Layers,
-  },
-  {
-    id: 'xxmi-only',
-    label: 'XXMI Only',
-    tooltip: 'External GPU Only • Paks & Win64 plugins paused off disk',
-    activeClass:
-      'border-[#6ec8f5]/50 bg-[#6ec8f5]/18 text-[#7dd3fc] shadow-sm shadow-[#6ec8f5]/10',
-    icon: Sparkles,
-  },
-];
-
 export function TopBar() {
   const {
     config,
@@ -73,7 +33,48 @@ export function TopBar() {
     handleSyncCloudDb,
     refreshLibrary,
     notify,
+    t,
   } = useApp();
+
+  const launchLabels: Record<LaunchTarget, string> = {
+    auto: t('topbar.launchTargets.auto.title'),
+    launcher: t('topbar.launchTargets.launcher.title'),
+    xxmi: t('topbar.launchTargets.xxmi.title'),
+    client: t('topbar.launchTargets.client.title'),
+  };
+
+  const modeOptions: Array<{
+    id: ModdingMode;
+    label: string;
+    tooltip: string;
+    activeClass: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      id: 'safe',
+      label: t('topbar.modes.safe.label'),
+      tooltip: t('topbar.modes.safe.tooltip'),
+      activeClass:
+        'border-[#4ade80]/50 bg-[#4ade80]/18 text-[#86efac] shadow-sm shadow-[#4ade80]/10',
+      icon: Shield,
+    },
+    {
+      id: 'hybrid',
+      label: t('topbar.modes.hybrid.label'),
+      tooltip: t('topbar.modes.hybrid.tooltip'),
+      activeClass:
+        'border-[#e5c17b]/55 bg-[#e5c17b]/20 text-[#e5c17b] shadow-sm shadow-[#e5c17b]/10',
+      icon: Layers,
+    },
+    {
+      id: 'xxmi-only',
+      label: t('topbar.modes.xxmiOnly.label'),
+      tooltip: t('topbar.modes.xxmiOnly.tooltip'),
+      activeClass:
+        'border-[#6ec8f5]/50 bg-[#6ec8f5]/18 text-[#7dd3fc] shadow-sm shadow-[#6ec8f5]/10',
+      icon: Sparkles,
+    },
+  ];
 
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -110,10 +111,12 @@ export function TopBar() {
     try {
       await window.silverium.disableAllMods();
       await refreshLibrary();
-      notify('Disabled all unlocked mods.', 'info');
+      notify(t('topbar.toasts.disabledAll'), 'info');
     } catch (err) {
       notify(
-        `Disable All failed: ${err instanceof Error ? err.message : String(err)}`,
+        t('topbar.toasts.disableAllFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -126,10 +129,12 @@ export function TopBar() {
     try {
       await window.silverium.randomizeMods();
       await refreshLibrary();
-      notify('Randomized character mod loadout.', 'success');
+      notify(t('topbar.toasts.randomized'), 'success');
     } catch (err) {
       notify(
-        `Randomize failed: ${err instanceof Error ? err.message : String(err)}`,
+        t('topbar.toasts.randomizeFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -142,13 +147,15 @@ export function TopBar() {
       const res = await window.silverium.toggleOverlayWindow();
       notify(
         res.open
-          ? `Opened In-Game HUD Overlay (press [${overlayHotkey}] anytime to toggle).`
-          : 'Closed In-Game HUD Overlay.',
+          ? t('topbar.toasts.overlayOpened', { hotkey: overlayHotkey })
+          : t('topbar.toasts.overlayClosed'),
         'info'
       );
     } catch (err) {
       notify(
-        `Overlay toggle failed: ${err instanceof Error ? err.message : String(err)}`,
+        t('topbar.toasts.overlayFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     }
@@ -163,26 +170,28 @@ export function TopBar() {
       }
       const res = await window.silverium.launchGame(target);
       if (res && !res.ok) {
-        notify(
-          res.error || 'Could not launch Silver Palace. Check paths in Settings.',
-          'warning'
-        );
+        notify(res.error || t('topbar.toasts.launchError'), 'warning');
       } else {
-        const label = LAUNCH_LABELS[res?.usedTarget || target] || 'Silver Palace';
+        const label = launchLabels[res?.usedTarget || target] || SILVERIUM_BRANDING.gameTitle;
         notify(
-          res?.note || `Launching ${res?.launchedExe || label}...`,
+          res?.note || t('topbar.toasts.launchingTarget', { target: res?.launchedExe || label }),
           res?.note ? 'info' : 'success'
         );
       }
     } catch (err) {
       notify(
-        `Launch failed: ${err instanceof Error ? err.message : String(err)}`,
+        t('topbar.toasts.launchFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
       setBusyAction(null);
     }
   };
+
+  const activeModeLabel =
+    modeOptions.find((o) => o.id === activeMode)?.label || activeMode.toUpperCase();
 
   return (
     <header className="relative z-40 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#dfe6f6]/10 bg-[#0f1324]/85 px-4 backdrop-blur-md">
@@ -193,16 +202,16 @@ export function TopBar() {
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-2.5 py-1.5 text-xs font-medium text-[#dfe6f6] transition hover:border-[#e5c17b]/35 hover:text-[#e5c17b]"
         >
           <BookOpen className="h-3.5 w-3.5 text-[#e5c17b]" />
-          Guides
+          {t('topbar.guides')}
         </button>
 
         <button
           onClick={() => setTransparencyOpen(true)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-2.5 py-1.5 text-xs font-medium text-[#e5c17b] transition hover:border-[#e5c17b]/50 hover:bg-[#e5c17b]/18"
-          title={`View v${SILVERIUM_BRANDING.version} Changelog & Code Safety Transparency`}
+          title={t('topbar.safetyTooltip', { version: SILVERIUM_BRANDING.version })}
         >
           <ShieldCheck className="h-3.5 w-3.5" />
-          v{SILVERIUM_BRANDING.version} &amp; Safety
+          {t('topbar.safetyBadge', { version: SILVERIUM_BRANDING.version })}
         </button>
 
         <button
@@ -212,10 +221,10 @@ export function TopBar() {
               ? 'border-[#e5c17b]/55 bg-[#e5c17b]/20 text-[#e5c17b]'
               : 'border-[#dfe6f6]/10 bg-[#12172a]/80 text-[#b8c4e0] hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]'
           }`}
-          title={`Toggle floating In-Game HUD Overlay (${overlayHotkey})`}
+          title={t('topbar.hudTooltip', { hotkey: overlayHotkey })}
         >
           <Layers className="h-3.5 w-3.5 text-[#e5c17b]" />
-          HUD ({overlayHotkey})
+          {t('topbar.hudButton', { hotkey: overlayHotkey })}
         </button>
 
         <button
@@ -227,16 +236,16 @@ export function TopBar() {
           }`}
         >
           <FlaskConical className="h-3.5 w-3.5 text-[#e5c17b]" />
-          Issues
+          {t('topbar.issues')}
         </button>
 
         <button
           onClick={handleSyncCloudDb}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-2.5 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]"
-          title="Sync Silver Palace Cloud DB & check for updates"
+          title={t('topbar.syncDbTooltip')}
         >
           <CloudDownload className="h-3.5 w-3.5 text-[#8f9bbd]" />
-          Sync DB
+          {t('topbar.syncDb')}
         </button>
       </div>
 
@@ -245,9 +254,9 @@ export function TopBar() {
         {/* 3-Pill Dedicated Modding Mode Switcher */}
         <div
           className="flex items-center gap-0.5 rounded-xl border border-[#dfe6f6]/12 bg-[#090b14]/90 p-0.5"
-          title="Dedicated Modding Mode (instant non-destructive disk sync)"
+          title={t('topbar.modeSwitcherTooltip')}
         >
-          {MODE_OPTIONS.map((opt) => {
+          {modeOptions.map((opt) => {
             const Icon = opt.icon;
             const isCurrent = activeMode === opt.id;
             return (
@@ -273,20 +282,20 @@ export function TopBar() {
           onClick={handleDisableAll}
           disabled={busyAction !== null}
           className="inline-flex items-center gap-1 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-2.5 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e05263]/40 hover:bg-[#e05263]/10 hover:text-[#ff9aa6] disabled:opacity-50"
-          title="Disable all unlocked mods"
+          title={t('topbar.disableAllTooltip')}
         >
           <PowerOff className="h-3.5 w-3.5" />
-          Disable All
+          {t('topbar.disableAll')}
         </button>
 
         <button
           onClick={handleRandomize}
           disabled={busyAction !== null}
           className="inline-flex items-center gap-1 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-2.5 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/40 hover:text-[#e5c17b] disabled:opacity-50"
-          title="Randomize character mod loadout"
+          title={t('topbar.randomizeTooltip')}
         >
           <Shuffle className="h-3.5 w-3.5" />
-          Randomize
+          {t('topbar.randomize')}
         </button>
 
         {/* Launch Game Split Dropdown */}
@@ -294,17 +303,20 @@ export function TopBar() {
           <button
             onClick={() => handleLaunch(preferredTarget)}
             disabled={busyAction !== null}
-            title={`Active Launch Mode: ${LAUNCH_LABELS[preferredTarget]} (${activeMode.toUpperCase()} mode)`}
+            title={t('topbar.launchTooltip', {
+              target: launchLabels[preferredTarget],
+              mode: activeModeLabel,
+            })}
             className="inline-flex items-center gap-2 rounded-l-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-3.5 py-1.5 text-xs font-semibold tracking-wide text-[#090b14] shadow-md shadow-[#c89b4b]/15 transition hover:brightness-110 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            Launch Game
+            {t('topbar.launchGame')}
           </button>
           <button
             onClick={() => setLaunchMenuOpen((o) => !o)}
             disabled={busyAction !== null}
             className="inline-flex items-center justify-center rounded-r-lg border-l border-[#090b14]/25 bg-[#e5c17b] px-2 py-1.5 text-[#090b14] transition hover:brightness-110 disabled:opacity-50"
-            title="Choose Launch Mode"
+            title={t('topbar.chooseLaunchMode')}
           >
             <ChevronDown className="h-3.5 w-3.5" />
           </button>
@@ -320,15 +332,15 @@ export function TopBar() {
                   <Wand2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
                   <div>
                     <div className="flex items-center gap-1.5 font-semibold">
-                      <span>Smart Launch (Auto)</span>
+                      <span>{t('topbar.launchTargets.auto.title')}</span>
                       {pakRuntimeActive && (
                         <span className="rounded border border-[#4ade80]/35 bg-[#4ade80]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#86efac]">
-                          Pak Runtime Ready
+                          {t('topbar.launchTargets.auto.badge')}
                         </span>
                       )}
                     </div>
                     <div className="text-[10px] text-[#8f9bbd]">
-                      Wakes Official Launcher / XXMI + Native Pak Runtime
+                      {t('topbar.launchTargets.auto.shortDesc')}
                     </div>
                   </div>
                 </div>
@@ -345,9 +357,11 @@ export function TopBar() {
                 <div className="flex items-start gap-2.5">
                   <Rocket className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4ade80]" />
                   <div>
-                    <div className="font-semibold">Official Launcher</div>
+                    <div className="font-semibold">
+                      {t('topbar.launchTargets.launcher.title')}
+                    </div>
                     <div className="text-[10px] text-[#8f9bbd]">
-                      Launcher.exe • Authenticated session &amp; tray wake
+                      {t('topbar.launchTargets.launcher.shortDesc')}
                     </div>
                   </div>
                 </div>
@@ -372,17 +386,17 @@ export function TopBar() {
                   <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6ec8f5]" />
                   <div>
                     <div className="flex items-center gap-1.5 font-semibold">
-                      <span>XXMI / Mod Loader</span>
+                      <span>{t('topbar.launchTargets.xxmi.title')}</span>
                       {!spmiReady && (
                         <span className="rounded border border-amber-400/35 bg-amber-400/12 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
-                          Awaiting SPMI
+                          {t('topbar.launchTargets.xxmi.awaitingBadge')}
                         </span>
                       )}
                     </div>
                     <div className="text-[10px] text-[#8f9bbd]">
                       {spmiReady
-                        ? 'XXMI Launcher.exe • Live F10 3DMigoto skins'
-                        : 'Unlocks automatically when XXMI adds Silver Palace'}
+                        ? t('topbar.launchTargets.xxmi.readyDesc')
+                        : t('topbar.launchTargets.xxmi.pendingDesc')}
                     </div>
                   </div>
                 </div>
@@ -401,9 +415,9 @@ export function TopBar() {
                 <div className="flex items-start gap-2.5">
                   <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8f9bbd]" />
                   <div>
-                    <div className="font-medium">Direct Client (Advanced)</div>
+                    <div className="font-medium">{t('topbar.launchTargets.client.title')}</div>
                     <div className="text-[10px] text-[#8f9bbd]/80">
-                      SilverPalaceClient.exe • Exits without launcher token
+                      {t('topbar.launchTargets.client.shortDesc')}
                     </div>
                   </div>
                 </div>

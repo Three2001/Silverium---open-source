@@ -9,6 +9,7 @@ import {
   FileCode2,
   FolderOpen,
   FolderSearch,
+  Globe,
   HardDrive,
   Heart,
   Layers,
@@ -47,99 +48,6 @@ interface PathCardConfig {
   detectKey?: keyof NonNullable<ReturnType<typeof useApp>['gameStatus']>['pathsDetected'];
 }
 
-const PATH_CARDS: PathCardConfig[] = [
-  {
-    key: 'launcherPath',
-    label: 'Silver Palace Official Launcher',
-    description:
-      'Launcher.exe inside SilverPalaceLauncherGlobal\\<version>\\ — authenticates your login session.',
-    isFile: true,
-    detectKey: 'launcher',
-  },
-  {
-    key: 'xxmiLauncherExePath',
-    label: 'XXMI Launcher Executable',
-    description: 'XXMI Launcher.exe for 3DMigoto skin injection once SPMI releases.',
-    isFile: true,
-  },
-  {
-    key: 'gameClientExePath',
-    label: 'Silver Palace Game Client Bootstrapper',
-    description: 'SilverPalaceClient.exe (root bootstrapper — requires Official Launcher token).',
-    isFile: true,
-  },
-  {
-    key: 'shippingExePath',
-    label: 'Silver Palace Shipping Executable (DX12)',
-    description:
-      'SilverPalaceClient-Win64-Shipping.exe target monitored for live F10 hot-reload.',
-    isFile: true,
-    detectKey: 'shippingExe',
-  },
-  {
-    key: 'xxmiModsPath',
-    label: 'XXMI / SPMI Mods Directory',
-    description: 'Active 3DMigoto / XXMI Mods directory where character junctions are deployed.',
-    detectKey: 'xxmiMods',
-  },
-  {
-    key: 'ue5PakModsPath',
-    label: 'UE5 SilveriumMods (.pak / .utoc / .ucas)',
-    description:
-      'SilverPalace/Binaries/Win64/SilveriumMods unmount-safe staging folder for 1.0.1.11+.',
-    detectKey: 'ue5Paks',
-  },
-  {
-    key: 'win64PluginsPath',
-    label: 'Win64 Binaries & Pak Runtime Directory',
-    description:
-      'SilverPalace/Binaries/Win64 directory for winmm.dll, SilveriumRuntime.asi & Win64 plugins.',
-  },
-  {
-    key: 'ue5ConfigDir',
-    label: 'UE5 WindowsClient Config Directory',
-    description: 'Saved/Config/WindowsClient folder containing Engine.ini & GameUserSettings.ini.',
-    detectKey: 'ue5Config',
-  },
-  {
-    key: 'managedLibraryPath',
-    label: 'Silverium Managed Mod Vault',
-    description: 'Safe staging vault in AppData where extracted archives & backups live.',
-  },
-];
-
-const LAUNCH_TARGET_OPTIONS: Array<{
-  id: LaunchTarget;
-  title: string;
-  subtitle: string;
-  badge?: string;
-}> = [
-  {
-    id: 'auto',
-    title: 'Smart Launch (Auto)',
-    subtitle:
-      'Wakes Official Launcher (deploying SilveriumRuntime.asi in Hybrid mode) and switches to XXMI once SPMI is installed.',
-    badge: 'Recommended',
-  },
-  {
-    id: 'launcher',
-    title: 'Official Launcher',
-    subtitle: 'Opens or restores SilverPalaceLauncherGlobal\\Launcher.exe for authenticated login.',
-  },
-  {
-    id: 'xxmi',
-    title: 'XXMI Launcher',
-    subtitle: 'Launches XXMI Launcher.exe (--nogui --xxmi SPMI) for 3DMigoto shader & model mods.',
-  },
-  {
-    id: 'client',
-    title: 'Direct Client (Advanced)',
-    subtitle:
-      'Runs SilverPalaceClient.exe directly — closes immediately unless passed a live session token.',
-    badge: 'Token Required',
-  },
-];
-
 export function SettingsView() {
   const {
     config,
@@ -152,7 +60,101 @@ export function SettingsView() {
     openSupportModal,
     setTransparencyOpen,
     notify,
+    language,
+    systemLocale,
+    availableLocales,
+    localesDir,
+    setLanguage,
+    refreshLocales,
+    t,
   } = useApp();
+
+  const pathCards: PathCardConfig[] = [
+    {
+      key: 'launcherPath',
+      label: t('settings.pathsSection.cards.launcherPath.label'),
+      description: t('settings.pathsSection.cards.launcherPath.description'),
+      isFile: true,
+      detectKey: 'launcher',
+    },
+    {
+      key: 'xxmiLauncherExePath',
+      label: t('settings.pathsSection.cards.xxmiLauncherExePath.label'),
+      description: t('settings.pathsSection.cards.xxmiLauncherExePath.description'),
+      isFile: true,
+    },
+    {
+      key: 'gameClientExePath',
+      label: t('settings.pathsSection.cards.gameClientExePath.label'),
+      description: t('settings.pathsSection.cards.gameClientExePath.description'),
+      isFile: true,
+    },
+    {
+      key: 'shippingExePath',
+      label: t('settings.pathsSection.cards.shippingExePath.label'),
+      description: t('settings.pathsSection.cards.shippingExePath.description'),
+      isFile: true,
+      detectKey: 'shippingExe',
+    },
+    {
+      key: 'xxmiModsPath',
+      label: t('settings.pathsSection.cards.xxmiModsPath.label'),
+      description: t('settings.pathsSection.cards.xxmiModsPath.description'),
+      detectKey: 'xxmiMods',
+    },
+    {
+      key: 'ue5PakModsPath',
+      label: t('settings.pathsSection.cards.ue5PakModsPath.label'),
+      description: t('settings.pathsSection.cards.ue5PakModsPath.description'),
+      detectKey: 'ue5Paks',
+    },
+    {
+      key: 'win64PluginsPath',
+      label: t('settings.pathsSection.cards.win64PluginsPath.label'),
+      description: t('settings.pathsSection.cards.win64PluginsPath.description'),
+    },
+    {
+      key: 'ue5ConfigDir',
+      label: t('settings.pathsSection.cards.ue5ConfigDir.label'),
+      description: t('settings.pathsSection.cards.ue5ConfigDir.description'),
+      detectKey: 'ue5Config',
+    },
+    {
+      key: 'managedLibraryPath',
+      label: t('settings.pathsSection.cards.managedLibraryPath.label'),
+      description: t('settings.pathsSection.cards.managedLibraryPath.description'),
+    },
+  ];
+
+  const launchTargetOptions: Array<{
+    id: LaunchTarget;
+    title: string;
+    subtitle: string;
+    badge?: string;
+  }> = [
+    {
+      id: 'auto',
+      title: t('settings.modeSection.launchTargets.auto.title'),
+      subtitle: t('settings.modeSection.launchTargets.auto.subtitle'),
+      badge: t('settings.modeSection.launchTargets.auto.badge'),
+    },
+    {
+      id: 'launcher',
+      title: t('settings.modeSection.launchTargets.launcher.title'),
+      subtitle: t('settings.modeSection.launchTargets.launcher.subtitle'),
+    },
+    {
+      id: 'xxmi',
+      title: t('settings.modeSection.launchTargets.xxmi.title'),
+      subtitle: t('settings.modeSection.launchTargets.xxmi.subtitle'),
+    },
+    {
+      id: 'client',
+      title: t('settings.modeSection.launchTargets.client.title'),
+      subtitle: t('settings.modeSection.launchTargets.client.subtitle'),
+      badge: t('settings.modeSection.launchTargets.client.badge'),
+    },
+  ];
 
   const [pathDrafts, setPathDrafts] = useState<Record<PathFieldKey, string>>({
     launcherPath: '',
@@ -174,6 +176,7 @@ export function SettingsView() {
   const [generatingFolders, setGeneratingFolders] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [rescanningLocales, setRescanningLocales] = useState(false);
 
   const applyConfigToDrafts = (cfg: SilveriumConfig) => {
     setPathDrafts({
@@ -199,9 +202,10 @@ export function SettingsView() {
 
   const handleBrowsePath = async (card: PathCardConfig) => {
     try {
+      const dialogTitle = t('settings.toasts.selectTitlePrefix', { label: card.label });
       const selected = card.isFile
-        ? await window.silverium.selectExecutable(`Select ${card.label}`, pathDrafts[card.key])
-        : await window.silverium.selectFolder(`Select ${card.label}`);
+        ? await window.silverium.selectExecutable(dialogTitle, pathDrafts[card.key])
+        : await window.silverium.selectFolder(dialogTitle);
       if (!selected) return;
 
       setPathDrafts((prev) => ({ ...prev, [card.key]: selected }));
@@ -214,9 +218,9 @@ export function SettingsView() {
         await window.silverium.scanDisk();
         await refreshLibrary();
       }
-      notify(`Updated ${card.label}.`, 'success');
+      notify(t('settings.toasts.updatedPath', { label: card.label }), 'success');
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not open file browser.', 'error');
+      notify(err instanceof Error ? err.message : t('settings.toasts.browseError'), 'error');
     }
   };
 
@@ -227,12 +231,9 @@ export function SettingsView() {
       if (!updated) return;
       await updateConfig(updated);
       applyConfigToDrafts(updated);
-      notify(
-        'Located Silver Palace installation and populated Client, Shipping, SilveriumMods, Win64 & Config paths!',
-        'success'
-      );
+      notify(t('settings.toasts.locatedRoot'), 'success');
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not locate game folder.', 'error');
+      notify(err instanceof Error ? err.message : t('settings.toasts.locateRootError'), 'error');
     } finally {
       setLocatingRoot(false);
     }
@@ -242,7 +243,7 @@ export function SettingsView() {
     setSavingPaths(true);
     try {
       await updateConfig({ ...pathDrafts });
-      notify('Saved Silver Palace path configuration.', 'success');
+      notify(t('settings.toasts.savedPaths'), 'success');
     } finally {
       setSavingPaths(false);
     }
@@ -255,10 +256,10 @@ export function SettingsView() {
       if (detected) {
         await updateConfig(detected);
         applyConfigToDrafts(detected);
-        notify('Auto-detected Silver Palace installation & mod directories.', 'success');
+        notify(t('settings.toasts.detectedPaths'), 'success');
       }
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Path auto-detection failed.', 'error');
+      notify(err instanceof Error ? err.message : t('settings.toasts.detectError'), 'error');
     } finally {
       setDetecting(false);
     }
@@ -272,12 +273,15 @@ export function SettingsView() {
       await refreshLibrary();
       notify(
         res.created > 0
-          ? `Created ${res.created} categorized Silver Palace folders in ${res.basePath}`
-          : `All categorized character folders are up to date in ${res.basePath}`,
+          ? t('settings.toasts.createdFolders', { count: res.created, basePath: res.basePath })
+          : t('settings.toasts.foldersUpToDate', { basePath: res.basePath }),
         'success'
       );
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Failed to generate folders.', 'error');
+      notify(
+        err instanceof Error ? err.message : t('settings.toasts.generateFoldersError'),
+        'error'
+      );
     } finally {
       setGeneratingFolders(false);
     }
@@ -285,13 +289,13 @@ export function SettingsView() {
 
   const handleOpenFolder = async (targetPath: string) => {
     if (!targetPath.trim()) {
-      notify('Path is empty.', 'warning');
+      notify(t('settings.toasts.emptyPath'), 'warning');
       return;
     }
     try {
       await window.silverium.openPath(targetPath);
     } catch {
-      notify('Could not open path in Windows Explorer.', 'error');
+      notify(t('settings.toasts.openExplorerError'), 'error');
     }
   };
 
@@ -326,6 +330,43 @@ export function SettingsView() {
     }
   };
 
+  const builtInLocales = availableLocales.filter((l) => !l.isExternal);
+  const externalLocalesList = availableLocales.filter((l) => l.isExternal);
+  const detectedLocaleMeta = availableLocales.find(
+    (l) => l.code.toLowerCase() === systemLocale.toLowerCase()
+  );
+  const detectedNativeName = detectedLocaleMeta?.nativeName || systemLocale;
+
+  const handleLanguageChange = async (nextCode: string) => {
+    await setLanguage(nextCode);
+    const chosenMeta = availableLocales.find(
+      (l) => l.code.toLowerCase() === nextCode.toLowerCase()
+    );
+    const label =
+      nextCode === 'auto'
+        ? t('settings.languageSection.autoOption', { detected: detectedNativeName })
+        : chosenMeta?.nativeName || nextCode;
+    notify(t('settings.languageSection.changedToast', { label }), 'success');
+  };
+
+  const handleOpenLocalesDir = async () => {
+    try {
+      await window.silverium.openLocalesDir();
+    } catch {
+      notify(t('settings.languageSection.openDirError'), 'error');
+    }
+  };
+
+  const handleRescanLocales = async () => {
+    setRescanningLocales(true);
+    try {
+      const count = await refreshLocales();
+      notify(t('settings.languageSection.rescannedToast', { count }), 'success');
+    } finally {
+      setRescanningLocales(false);
+    }
+  };
+
   return (
     <div className="h-full overflow-y-auto bg-[#090b14] px-6 py-6">
       <div className="mx-auto max-w-5xl space-y-6 pb-8">
@@ -336,13 +377,10 @@ export function SettingsView() {
               <Settings2 className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="font-serif text-xl font-semibold tracking-wide text-[#dfe6f6]">
-                Settings &amp; Silver Palace Architecture
+              <h1 className="font-display text-xl font-semibold tracking-wide text-[#dfe6f6]">
+                {t('settings.title')}
               </h1>
-              <p className="text-xs text-[#8f9bbd]">
-                Configure Silver Palace 1.0.1.11+ paths, Modding Modes, Smart Launch, In-Game
-                Overlay, Discord RPC, and Cloud DB.
-              </p>
+              <p className="text-xs text-[#8f9bbd]">{t('settings.subtitle')}</p>
             </div>
           </div>
 
@@ -352,14 +390,14 @@ export function SettingsView() {
               disabled={locatingRoot}
               onClick={handleLocateGameRoot}
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_14px_rgba(229,193,123,0.22)] hover:brightness-110 disabled:opacity-60 transition-all"
-              title="Pick your Silver Palace install folder (e.g. D:\Silver Palace) to populate all game paths in 1 click"
+              title={t('settings.locateRootTooltip')}
             >
               {locatingRoot ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Compass className="h-3.5 w-3.5" />
               )}
-              Locate Game Folder (1-Click)
+              {t('settings.locateRootBtn')}
             </button>
 
             <button
@@ -373,7 +411,7 @@ export function SettingsView() {
               ) : (
                 <Wand2 className="h-3.5 w-3.5" />
               )}
-              Re-Detect All Paths
+              {t('settings.reDetectBtn')}
             </button>
 
             <button
@@ -387,24 +425,115 @@ export function SettingsView() {
               ) : (
                 <Save className="h-3.5 w-3.5" />
               )}
-              Save Paths
+              {t('settings.savePathsBtn')}
             </button>
           </div>
         </div>
+
+        {/* Section 0: Interface Language & Community Locale Packs */}
+        <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#e5c17b]/20 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Globe className="h-4 w-4 text-[#e5c17b]" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                  {t('settings.languageSection.title')}
+                </h2>
+                <p className="text-xs text-[#8f9bbd]">
+                  {t('settings.languageSection.subtitle')}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenLocalesDir}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3 py-1.5 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-[#e5c17b]" />
+                {t('settings.languageSection.openFolderBtn')}
+              </button>
+
+              <button
+                type="button"
+                disabled={rescanningLocales}
+                onClick={handleRescanLocales}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3 py-1.5 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#e5c17b] ${rescanningLocales ? 'animate-spin' : ''}`}
+                />
+                {t('settings.languageSection.rescanBtn')}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4">
+            <label
+              htmlFor="silverium-language-select"
+              className="text-xs font-semibold text-[#dfe6f6]"
+            >
+              {t('settings.languageSection.selectLabel')}
+            </label>
+
+            <select
+              id="silverium-language-select"
+              value={language}
+              onChange={(e) => void handleLanguageChange(e.target.value)}
+              className="w-full sm:w-80 rounded-lg bg-[#12172a] border border-[#e5c17b]/30 px-3 py-2 text-xs font-medium text-[#dfe6f6] focus:border-[#e5c17b]/65 focus:outline-none"
+            >
+              <option value="auto">
+                {t('settings.languageSection.autoOption', { detected: detectedNativeName })}
+              </option>
+              <optgroup label={t('settings.languageSection.builtInGroup')}>
+                {builtInLocales.map((loc) => (
+                  <option key={loc.code} value={loc.code}>
+                    {loc.nativeName}
+                    {loc.englishName && loc.englishName !== loc.nativeName
+                      ? ` (${loc.englishName})`
+                      : ''}
+                  </option>
+                ))}
+              </optgroup>
+              {externalLocalesList.length > 0 && (
+                <optgroup label={t('settings.languageSection.customGroup')}>
+                  {externalLocalesList.map((loc) => (
+                    <option key={loc.code} value={loc.code}>
+                      {loc.nativeName} ({loc.code}) — {t('settings.languageSection.customBadge')}
+                      {loc.author
+                        ? ` · ${t('settings.languageSection.authorBy', { author: loc.author })}`
+                        : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <p className="text-[11px] text-[#8f9bbd] leading-relaxed">
+            {t('settings.languageSection.hint', {
+              dir: localesDir || '%APPDATA%\\Silverium\\locales',
+            })}
+          </p>
+        </section>
 
         {/* Section 1: Game & Mod Loader Paths */}
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <HardDrive className="h-4 w-4 text-[#e5c17b]" />
-              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Game &amp; Mod Loader Paths
+              <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                {t('settings.pathsSection.title')}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-[#8f9bbd]">
-                Tip: Installed on D:\ or E:\? Click{' '}
-                <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
+                {t('settings.pathsSection.tipPrefix')}{' '}
+                <strong className="text-[#e5c17b]">
+                  {t('settings.pathsSection.tipHighlight')}
+                </strong>
+                {t('settings.pathsSection.tipSuffix')}
               </span>
               <button
                 type="button"
@@ -417,13 +546,13 @@ export function SettingsView() {
                 ) : (
                   <Sparkles className="h-3 w-3 text-[#e5c17b]" />
                 )}
-                Generate Character Folders
+                {t('settings.pathsSection.generateFoldersBtn')}
               </button>
             </div>
           </div>
 
           <div className="space-y-3">
-            {PATH_CARDS.map((card) => {
+            {pathCards.map((card) => {
               const value = pathDrafts[card.key] || '';
               const detected = card.detectKey
                 ? gameStatus.pathsDetected?.[card.detectKey]
@@ -441,7 +570,7 @@ export function SettingsView() {
                         {detected && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 border border-emerald-400/25 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                             <CheckCircle2 className="h-2.5 w-2.5" />
-                            Verified
+                            {t('settings.pathsSection.verified')}
                           </span>
                         )}
                       </div>
@@ -457,23 +586,23 @@ export function SettingsView() {
                         {card.isFile ? (
                           <>
                             <FileCode2 className="h-3.5 w-3.5 text-[#e5c17b]" />
-                            Browse .exe
+                            {t('settings.pathsSection.browseExe')}
                           </>
                         ) : (
                           <>
                             <FolderSearch className="h-3.5 w-3.5" />
-                            Browse Folder
+                            {t('settings.pathsSection.browseFolder')}
                           </>
                         )}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleOpenFolder(value)}
-                        title="Open in Windows Explorer"
+                        title={t('settings.pathsSection.openTooltip')}
                         className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#8f9bbd] hover:text-[#dfe6f6] transition-colors"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
-                        Open
+                        {t('settings.pathsSection.openBtn')}
                       </button>
                     </div>
                   </div>
@@ -484,7 +613,7 @@ export function SettingsView() {
                     onChange={(e) =>
                       setPathDrafts((prev) => ({ ...prev, [card.key]: e.target.value }))
                     }
-                    placeholder="Path not set..."
+                    placeholder={t('settings.pathsSection.pathPlaceholder')}
                     className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
                   />
                 </div>
@@ -498,8 +627,8 @@ export function SettingsView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Rocket className="h-4 w-4 text-[#e5c17b]" />
-              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Modding Mode &amp; Game Launch Behavior
+              <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                {t('settings.modeSection.title')}
               </h2>
             </div>
 
@@ -511,7 +640,7 @@ export function SettingsView() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#e5c17b]/35 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors disabled:opacity-40"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Deploy / Refresh Win64 Pak Runtime
+                {t('settings.modeSection.deployRuntimeBtn')}
               </button>
 
               <span
@@ -522,8 +651,8 @@ export function SettingsView() {
                 }`}
               >
                 {spmiReady
-                  ? 'XXMI SPMI Installed'
-                  : 'SPMI Pending — Smart Launch wakes Official Launcher'}
+                  ? t('settings.modeSection.spmiInstalled')
+                  : t('settings.modeSection.spmiPending')}
               </span>
             </div>
           </div>
@@ -534,21 +663,21 @@ export function SettingsView() {
               [
                 {
                   id: 'safe',
-                  title: 'Safe / Vanilla Mode',
-                  badge: '0 Files on Disk',
-                  desc: 'Withdraws all .pak, .asi, and XXMI files from disk while remembering your enabled loadout.',
+                  title: t('settings.modeSection.modes.safe.title'),
+                  badge: t('settings.modeSection.modes.safe.badge'),
+                  desc: t('settings.modeSection.modes.safe.desc'),
                 },
                 {
                   id: 'hybrid',
-                  title: 'Hybrid Mode (Default)',
-                  badge: 'Pak + IoStore + XXMI',
-                  desc: 'Stages .pak/.utoc/.ucas into SilveriumMods with winmm.dll + SilveriumRuntime.asi alongside XXMI.',
+                  title: t('settings.modeSection.modes.hybrid.title'),
+                  badge: t('settings.modeSection.modes.hybrid.badge'),
+                  desc: t('settings.modeSection.modes.hybrid.desc'),
                 },
                 {
                   id: 'xxmi-only',
-                  title: 'XXMI-Only Mode',
-                  badge: '3DMigoto Only',
-                  desc: 'Deploys only XXMI shader/model junctions and withdraws UE5 .pak and Win64 .asi files.',
+                  title: t('settings.modeSection.modes.xxmiOnly.title'),
+                  badge: t('settings.modeSection.modes.xxmiOnly.badge'),
+                  desc: t('settings.modeSection.modes.xxmiOnly.desc'),
                 },
               ] as const
             ).map((m) => {
@@ -578,7 +707,7 @@ export function SettingsView() {
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {LAUNCH_TARGET_OPTIONS.map((opt) => {
+            {launchTargetOptions.map((opt) => {
               const active = preferredLaunchTarget === opt.id;
               return (
                 <button
@@ -609,24 +738,24 @@ export function SettingsView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#dfe6f6]">
                 <Terminal className="h-3.5 w-3.5 text-[#e5c17b]" />
-                Custom UE5 Launch Arguments (Optional)
+                {t('settings.modeSection.customArgsTitle')}
               </div>
               <button
                 type="button"
                 onClick={() => {
                   void updateConfig({ customLaunchArgs: launchArgsDraft.trim() });
-                  notify('Saved custom launch arguments.', 'success');
+                  notify(t('settings.toasts.savedLaunchArgs'), 'success');
                 }}
                 className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:border-[#e5c17b]/45 transition-colors"
               >
-                Save Args
+                {t('settings.modeSection.saveArgsBtn')}
               </button>
             </div>
             <input
               type="text"
               value={launchArgsDraft}
               onChange={(e) => setLaunchArgsDraft(e.target.value)}
-              placeholder="e.g. -fileopenlog -dx12"
+              placeholder={t('settings.modeSection.customArgsPlaceholder')}
               className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
             />
           </div>
@@ -639,8 +768,8 @@ export function SettingsView() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Layers className="h-4 w-4 text-[#e5c17b]" />
-                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  In-Game Overlay HUD
+                <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                  {t('settings.overlaySection.title')}
                 </h2>
               </div>
               <button
@@ -660,14 +789,13 @@ export function SettingsView() {
               </button>
             </div>
 
-            <p className="text-xs text-[#8f9bbd]">
-              Toggle mods, switch `.ini` variants, and pulse F10 directly over Silver Palace
-              (Borderless Windowed) without Alt-Tabbing.
-            </p>
+            <p className="text-xs text-[#8f9bbd]">{t('settings.overlaySection.desc')}</p>
 
             <div className="space-y-3 rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#dfe6f6]">Global Hotkey</span>
+                <span className="text-xs font-medium text-[#dfe6f6]">
+                  {t('settings.overlaySection.globalHotkey')}
+                </span>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
@@ -682,18 +810,18 @@ export function SettingsView() {
                       const clean = overlayHotkeyDraft.trim() || '+';
                       setOverlayHotkeyDraft(clean);
                       void updateConfig({ overlayHotkey: clean });
-                      notify(`Overlay hotkey set to ${clean}.`, 'success');
+                      notify(t('settings.toasts.overlayHotkeySet', { hotkey: clean }), 'success');
                     }}
                     className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b]"
                   >
-                    Bind
+                    {t('settings.overlaySection.bindBtn')}
                   </button>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#8f9bbd]">HUD Opacity</span>
+                  <span className="text-[#8f9bbd]">{t('settings.overlaySection.hudOpacity')}</span>
                   <span className="font-mono text-[#dfe6f6]">
                     {Math.round(overlayOpacity * 100)}%
                   </span>
@@ -717,8 +845,8 @@ export function SettingsView() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <MessageSquare className="h-4 w-4 text-[#a884f3]" />
-                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  Discord Rich Presence
+                <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                  {t('settings.discordSection.title')}
                 </h2>
               </div>
               <button
@@ -738,16 +866,17 @@ export function SettingsView() {
               </button>
             </div>
 
-            <p className="text-xs text-[#8f9bbd]">
-              Displays your active Silver Palace session and enabled mod count on Discord via local
-              IPC pipe (zero external telemetry, zero network tokens).
-            </p>
+            <p className="text-xs text-[#8f9bbd]">{t('settings.discordSection.desc')}</p>
 
             <div className="flex items-center justify-between rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5 text-xs">
               <div>
-                <div className="font-semibold text-[#dfe6f6]">Local Discord IPC Status</div>
+                <div className="font-semibold text-[#dfe6f6]">
+                  {t('settings.discordSection.ipcStatusLabel')}
+                </div>
                 <div className="mt-0.5 font-mono text-[11px] text-[#8f9bbd]">
-                  App ID: {SILVERIUM_BRANDING.discordClientId}
+                  {t('settings.discordSection.appIdLabel', {
+                    id: SILVERIUM_BRANDING.discordClientId,
+                  })}
                 </div>
               </div>
               <span
@@ -760,10 +889,10 @@ export function SettingsView() {
                 }`}
               >
                 {gameStatus.rpcConnected
-                  ? 'Connected to Discord'
+                  ? t('settings.discordSection.connected')
                   : discordRpcEnabled
-                    ? 'Standby (Open Discord)'
-                    : 'Disabled'}
+                    ? t('settings.discordSection.standby')
+                    : t('settings.discordSection.disabled')}
               </span>
             </div>
           </section>
@@ -775,8 +904,8 @@ export function SettingsView() {
           <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex items-center gap-2.5">
               <Shield className="h-4 w-4 text-[#e5c17b]" />
-              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Mod Deployment Method
+              <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                {t('settings.deploySection.title')}
               </h2>
             </div>
 
@@ -792,15 +921,14 @@ export function SettingsView() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[#dfe6f6]">
-                    Windows Directory Junctions
+                    {t('settings.deploySection.junction.title')}
                   </span>
                   <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                    Recommended • 0 Disk Duplication
+                    {t('settings.deploySection.junction.badge')}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-[#8f9bbd]">
-                  Instant, non-destructive NTFS directory junctions without requiring Administrator
-                  elevation. Keeps your game folder spotless.
+                  {t('settings.deploySection.junction.desc')}
                 </p>
               </button>
 
@@ -815,16 +943,16 @@ export function SettingsView() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[#dfe6f6]">
-                    Classic DISABLED Folder Prefix
+                    {t('settings.deploySection.disabledPrefix.title')}
                   </span>
                   <span className="rounded-full bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-0.5 text-[10px] text-[#8f9bbd]">
-                    3DMigoto Standard
+                    {t('settings.deploySection.disabledPrefix.badge')}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-[#8f9bbd]">
-                  Toggles mods in-place by renaming folders with the{' '}
-                  <code className="font-mono text-[#dfe6f6]/80">DISABLED </code> prefix understood
-                  by XXMI.
+                  {t('settings.deploySection.disabledPrefix.descBeforeCode')}{' '}
+                  <code className="font-mono text-[#dfe6f6]/80">DISABLED </code>{' '}
+                  {t('settings.deploySection.disabledPrefix.descAfterCode')}
                 </p>
               </button>
             </div>
@@ -834,8 +962,8 @@ export function SettingsView() {
           <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex items-center gap-2.5">
               <EyeOff className="h-4 w-4 text-[#e5c17b]" />
-              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                NSFW &amp; Mature Preview Filter
+              <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                {t('settings.nsfwSection.title')}
               </h2>
             </div>
 
@@ -844,20 +972,20 @@ export function SettingsView() {
                 [
                   {
                     id: 'blur',
-                    title: 'Blur NSFW Thumbnails (Click to Reveal)',
-                    desc: 'Applies frosted-glass blur on mature GameBanana & Library cards until clicked.',
+                    title: t('settings.nsfwSection.blur.title'),
+                    desc: t('settings.nsfwSection.blur.desc'),
                     icon: EyeOff,
                   },
                   {
                     id: 'hide',
-                    title: 'Hide NSFW Mods Completely',
-                    desc: 'Filters mature-flagged submissions out of the Discover feed.',
+                    title: t('settings.nsfwSection.hide.title'),
+                    desc: t('settings.nsfwSection.hide.desc'),
                     icon: Shield,
                   },
                   {
                     id: 'show',
-                    title: 'Show All Previews Unfiltered',
-                    desc: 'Displays all mod thumbnails without blurring.',
+                    title: t('settings.nsfwSection.show.title'),
+                    desc: t('settings.nsfwSection.show.desc'),
                     icon: Eye,
                   },
                 ] as const
@@ -893,13 +1021,13 @@ export function SettingsView() {
             <div className="flex items-center gap-2.5">
               <Cloud className="h-4 w-4 text-[#e5c17b]" />
               <div>
-                <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                  Cloud Roster, Hash Migrations &amp; 1.0.1.11+ Runtime Patterns
+                <h2 className="font-display text-base font-semibold text-[#dfe6f6]">
+                  {t('settings.cloudSection.title')}
                 </h2>
                 <p className="text-xs text-[#8f9bbd]">
-                  Pull new Silver Palace characters, shader hash migrations, and{' '}
-                  <code className="font-mono text-[#e5c17b]">SilveriumPatterns.json</code> hook
-                  signatures without reinstalling Silverium.
+                  {t('settings.cloudSection.descPrefix')}{' '}
+                  <code className="font-mono text-[#e5c17b]">SilveriumPatterns.json</code>{' '}
+                  {t('settings.cloudSection.descSuffix')}
                 </p>
               </div>
             </div>
@@ -911,7 +1039,7 @@ export function SettingsView() {
               className="inline-flex items-center gap-2 rounded-xl bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 disabled:opacity-50 transition-colors"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
-              Sync Cloud DB Now
+              {t('settings.cloudSection.syncNowBtn')}
             </button>
           </div>
 
@@ -935,7 +1063,7 @@ export function SettingsView() {
               />
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="font-serif text-lg font-bold text-[#dfe6f6]">
+                  <h2 className="font-display text-lg font-bold text-[#dfe6f6]">
                     {SILVERIUM_BRANDING.appName}
                   </h2>
                   <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#e5c17b]">
@@ -943,8 +1071,10 @@ export function SettingsView() {
                   </span>
                 </div>
                 <p className="text-xs text-[#8f9bbd]">
-                  Crafted {SILVERIUM_BRANDING.creatorLabel} • Dedicated Mod Manager for{' '}
-                  {SILVERIUM_BRANDING.gameTitle}
+                  {t('settings.aboutSection.craftedLabel', {
+                    creator: SILVERIUM_BRANDING.creatorLabel,
+                    game: SILVERIUM_BRANDING.gameTitle,
+                  })}
                 </p>
               </div>
             </div>
@@ -956,7 +1086,9 @@ export function SettingsView() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#12172a] border border-[#e5c17b]/35 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                View v{SILVERIUM_BRANDING.version} Changelog &amp; Code Transparency
+                {t('settings.aboutSection.changelogBtn', {
+                  version: SILVERIUM_BRANDING.version,
+                })}
               </button>
 
               <button
@@ -965,7 +1097,9 @@ export function SettingsView() {
                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_16px_rgba(229,193,123,0.25)] hover:brightness-110 transition-all"
               >
                 <Heart className="h-3.5 w-3.5 fill-current" />
-                Support {SILVERIUM_BRANDING.creatorName} &amp; Community Links
+                {t('settings.aboutSection.supportBtn', {
+                  creator: SILVERIUM_BRANDING.creatorName,
+                })}
               </button>
 
               <button
@@ -973,7 +1107,7 @@ export function SettingsView() {
                 onClick={() => window.silverium.openExternal(SILVERIUM_BRANDING.githubRepoUrl)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
               >
-                GitHub
+                {t('settings.aboutSection.githubBtn')}
                 <ExternalLink className="h-3 w-3" />
               </button>
             </div>
