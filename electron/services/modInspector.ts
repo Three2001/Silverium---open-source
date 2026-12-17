@@ -8,8 +8,8 @@ import type {
 } from '../../src/shared/types';
 import { loadConfig, loadLibraryDb, toMediaUrl } from './storage';
 
-const MAX_TOTAL_TRIS = 25000;
-const MAX_SUBMESHES = 8;
+const MAX_TOTAL_TRIS = 120000;
+const MAX_SUBMESHES = 24;
 
 function getAllFiles(dirPath: string, maxDepth = 5, depth = 0): string[] {
   if (!fs.existsSync(dirPath) || depth > maxDepth) return [];
@@ -28,6 +28,333 @@ function getAllFiles(dirPath: string, maxDepth = 5, depth = 0): string[] {
       out.push(full);
     }
   }
+  return out;
+}
+
+// ===================== UNIFIED OUTFIT NORMALIZER =====================
+// Scales all outfit pieces together using a shared bounding box so Head, Hair,
+// Jacket, Skirt, and Shoes stay in their proper positions relative to each other.
+
+function normalizeSubmeshesTogether(submeshes: ModSubmeshPreview[]): ModSubmeshPreview[] {
+  if (submeshes.length === 0) return submeshes;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+  for (const m of submeshes) {
+    const p = m.positions;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i], y = p[i + 1], z = p[i + 2];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+  }
+
+  if (!Number.isFinite(minX)) return submeshes;
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.0001);
+  const scale = 1.9 / span;
+
+  for (const m of submeshes) {
+    const p = m.positions;
+    for (let i = 0; i < p.length; i += 3) {
+      p[i] = (p[i] - cx) * scale;
+      p[i + 1] = (p[i + 1] - cy) * scale;
+      p[i + 2] = (p[i + 2] - cz) * scale;
+    }
+  }
+  return submeshes;
+}
+
+function computeFlatVertexNormals(positions: number[], indices: number[]): number[] {
+  const normals = new Array<number>(positions.length).fill(0);
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const i0 = indices[i] * 3;
+    const i1 = indices[i + 1] * 3;
+    const i2 = indices[i + 2] * 3;
+    const ux = positions[i1] - positions[i0];
+    const uy = positions[i1 + 1] - positions[i0 + 1];
+    const uz = positions[i1 + 2] - positions[i0 + 2];
+    const vx = positions[i2] - positions[i0];
+    const vy = positions[i2 + 1] - positions[i0 + 1];
+    const vz = positions[i2 + 2] - positions[i0 + 2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    normals[i0] += nx; normals[i0 + 1] += ny; normals[i0 + 2] += nz;
+    normals[i1] += nx; normals[i1 + 1] += ny; normals[i1 + 2] += nz;
+    normals[i2] += nx; normals[i2 + 1] += ny; normals[i2 + 2] += nz;
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const len = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    normals[i] /= len;
+    normals[i + 1] /= len;
+    normals[i + 2] /= len;
+  }
+  return normals;
+}
+
+// ===================== NATIVE .GLB (glTF 2.0) & .OBJ OUTFIT PARSERS =====================
+
+interface GltfAccessor {
+  bufferView?: number;
+  byteOffset?: number;
+  componentType: number;
+  count: number;
+  type: string;
+}
+
+interface GltfBufferView {
+  buffer: number;
+  byteOffset?: number;
+  byteLength: number;
+  byteStride?: number;
+}
+
+function parseGlbFile(filePath: string, currentTris: number): ModSubmeshPreview[] {
+  let buf: Buffer;
+  try {
+    buf = fs.readFileSync(filePath);
+  } catch {
+    return [];
+  }
+  if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) return []; // 'glTF'
+
+  let offset = 12;
+  let jsonStr = '';
+  let binChunk: Buffer | null = null;
+
+  while (offset + 8 <= buf.length) {
+    const chunkLen = buf.readUInt32LE(offset);
+    const chunkType = buf.readUInt32LE(offset + 4);
+    offset += 8;
+    if (offset + chunkLen > buf.length) break;
+    if (chunkType === 0x4e4f534a) {
+      jsonStr = buf.toString('utf-8', offset, offset + chunkLen);
+    } else if (chunkType === 0x004e4942) {
+      binChunk = buf.subarray(offset, offset + chunkLen);
+    }
+    offset += chunkLen;
+  }
+
+  if (!jsonStr || !binChunk) return [];
+
+  let doc: {
+    meshes?: Array<{
+      name?: string;
+      primitives?: Array<{
+        attributes?: Record<string, number>;
+        indices?: number;
+        mode?: number;
+      }>;
+    }>;
+    accessors?: GltfAccessor[];
+    bufferViews?: GltfBufferView[];
+  };
+
+  try {
+    doc = JSON.parse(jsonStr);
+  } catch {
+    return [];
+  }
+
+  const meshes = doc.meshes || [];
+  const accessors = doc.accessors || [];
+  const views = doc.bufferViews || [];
+  const out: ModSubmeshPreview[] = [];
+  let totalTris = currentTris;
+
+  for (let mi = 0; mi < meshes.length; mi++) {
+    const mesh = meshes[mi];
+    const prims = mesh.primitives || [];
+    for (let pi = 0; pi < prims.length; pi++) {
+      if (out.length >= MAX_SUBMESHES || totalTris >= MAX_TOTAL_TRIS) break;
+      const prim = prims[pi];
+      if (prim.mode !== undefined && prim.mode !== 4) continue; // TRIANGLES only
+      const posAccIdx = prim.attributes?.POSITION;
+      if (posAccIdx === undefined) continue;
+
+      const posAcc = accessors[posAccIdx];
+      if (!posAcc || posAcc.componentType !== 5126 || posAcc.type !== 'VEC3') continue;
+      const posView = posAcc.bufferView !== undefined ? views[posAcc.bufferView] : undefined;
+      if (!posView) continue;
+
+      const vertCount = posAcc.count;
+      if (vertCount < 3 || vertCount > 200000) continue;
+
+      const posStride = posView.byteStride || 12;
+      const posBase = (posView.byteOffset || 0) + (posAcc.byteOffset || 0);
+      if (posBase + (vertCount - 1) * posStride + 12 > binChunk.length) continue;
+
+      const positions: number[] = new Array(vertCount * 3);
+      for (let v = 0; v < vertCount; v++) {
+        const o = posBase + v * posStride;
+        positions[v * 3] = binChunk.readFloatLE(o);
+        positions[v * 3 + 1] = binChunk.readFloatLE(o + 4);
+        positions[v * 3 + 2] = binChunk.readFloatLE(o + 8);
+      }
+
+      let indices: number[] = [];
+      if (prim.indices !== undefined && accessors[prim.indices]) {
+        const idxAcc = accessors[prim.indices];
+        const idxView = idxAcc.bufferView !== undefined ? views[idxAcc.bufferView] : undefined;
+        if (idxView) {
+          const idxBase = (idxView.byteOffset || 0) + (idxAcc.byteOffset || 0);
+          const maxIdxCount = Math.min(idxAcc.count, (MAX_TOTAL_TRIS - totalTris) * 3);
+          const usable = maxIdxCount - (maxIdxCount % 3);
+          for (let i = 0; i < usable; i++) {
+            let val = 0;
+            if (idxAcc.componentType === 5121) val = binChunk.readUInt8(idxBase + i);
+            else if (idxAcc.componentType === 5123) val = binChunk.readUInt16LE(idxBase + i * 2);
+            else if (idxAcc.componentType === 5125) val = binChunk.readUInt32LE(idxBase + i * 4);
+            if (val < vertCount) indices.push(val);
+          }
+        }
+      } else {
+        const usable = Math.min(vertCount, (MAX_TOTAL_TRIS - totalTris) * 3);
+        for (let i = 0; i < usable - (usable % 3); i++) indices.push(i);
+      }
+
+      if (indices.length < 3) continue;
+
+      let normals: number[] = [];
+      const normAccIdx = prim.attributes?.NORMAL;
+      if (normAccIdx !== undefined && accessors[normAccIdx]?.componentType === 5126) {
+        const normAcc = accessors[normAccIdx];
+        const normView = normAcc.bufferView !== undefined ? views[normAcc.bufferView] : undefined;
+        if (normView && normAcc.count === vertCount) {
+          const nStride = normView.byteStride || 12;
+          const nBase = (normView.byteOffset || 0) + (normAcc.byteOffset || 0);
+          if (nBase + (vertCount - 1) * nStride + 12 <= binChunk.length) {
+            normals = new Array(vertCount * 3);
+            for (let v = 0; v < vertCount; v++) {
+              const o = nBase + v * nStride;
+              normals[v * 3] = binChunk.readFloatLE(o);
+              normals[v * 3 + 1] = binChunk.readFloatLE(o + 4);
+              normals[v * 3 + 2] = binChunk.readFloatLE(o + 8);
+            }
+          }
+        }
+      }
+      if (normals.length !== positions.length) {
+        normals = computeFlatVertexNormals(positions, indices);
+      }
+
+      const triCount = Math.floor(indices.length / 3);
+      totalTris += triCount;
+      const baseLabel = mesh.name || path.basename(filePath, path.extname(filePath)) || `Piece_${mi + 1}`;
+      out.push({
+        name: prims.length > 1 ? `${baseLabel}_${pi + 1}` : baseLabel,
+        vertexCount: vertCount,
+        triangleCount: triCount,
+        positions,
+        normals,
+        indices,
+      });
+    }
+  }
+
+  return out;
+}
+
+function parseObjFile(filePath: string, currentTris: number): ModSubmeshPreview[] {
+  let raw = '';
+  try {
+    raw = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
+
+  const globalVerts: Array<[number, number, number]> = [];
+  const groups = new Map<string, Array<[number, number, number]>>();
+  let currentGroup = path.basename(filePath, path.extname(filePath)) || 'Outfit';
+
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    if (t.startsWith('v ')) {
+      const parts = t.split(/\s+/);
+      globalVerts.push([
+        Number.parseFloat(parts[1]) || 0,
+        Number.parseFloat(parts[2]) || 0,
+        Number.parseFloat(parts[3]) || 0,
+      ]);
+    } else if (t.startsWith('o ') || t.startsWith('g ')) {
+      const name = t.slice(2).trim();
+      if (name) currentGroup = name;
+    } else if (t.startsWith('f ')) {
+      const parts = t.slice(2).trim().split(/\s+/);
+      if (parts.length < 3) continue;
+      const faceIdx = parts.map((tok) => {
+        const vIdx = Number.parseInt(tok.split('/')[0], 10);
+        return vIdx < 0 ? globalVerts.length + vIdx : vIdx - 1;
+      });
+      let list = groups.get(currentGroup);
+      if (!list) {
+        list = [];
+        groups.set(currentGroup, list);
+      }
+      for (let i = 1; i + 1 < faceIdx.length; i++) {
+        list.push([faceIdx[0], faceIdx[i], faceIdx[i + 1]]);
+      }
+    }
+  }
+
+  const out: ModSubmeshPreview[] = [];
+  let totalTris = currentTris;
+
+  for (const [groupName, tris] of groups.entries()) {
+    if (out.length >= MAX_SUBMESHES || totalTris >= MAX_TOTAL_TRIS) break;
+    const maxTris = Math.min(tris.length, MAX_TOTAL_TRIS - totalTris);
+    if (maxTris < 1) continue;
+
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const remap = new Map<number, number>();
+
+    for (let t = 0; t < maxTris; t++) {
+      const tri = tris[t];
+      if (
+        !globalVerts[tri[0]] ||
+        !globalVerts[tri[1]] ||
+        !globalVerts[tri[2]]
+      ) {
+        continue;
+      }
+      for (const gi of tri) {
+        let li = remap.get(gi);
+        if (li === undefined) {
+          li = positions.length / 3;
+          const gv = globalVerts[gi];
+          positions.push(gv[0], gv[1], gv[2]);
+          remap.set(gi, li);
+        }
+        indices.push(li);
+      }
+    }
+
+    if (indices.length < 3) continue;
+    const normals = computeFlatVertexNormals(positions, indices);
+    const triCount = Math.floor(indices.length / 3);
+    totalTris += triCount;
+    out.push({
+      name: groupName,
+      vertexCount: positions.length / 3,
+      triangleCount: triCount,
+      positions,
+      normals,
+      indices,
+    });
+  }
+
   return out;
 }
 
@@ -68,8 +395,8 @@ function encodeRgbaToPngDataUrl(width: number, height: number, rgba: Uint8Array)
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
@@ -77,7 +404,7 @@ function encodeRgbaToPngDataUrl(width: number, height: number, rgba: Uint8Array)
   const stride = width * 4;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {
-    raw[y * (stride + 1)] = 0; // filter None
+    raw[y * (stride + 1)] = 0;
     Buffer.from(rgba.buffer, rgba.byteOffset + y * stride, stride).copy(
       raw,
       y * (stride + 1) + 1
@@ -96,9 +423,9 @@ function encodeRgbaToPngDataUrl(width: number, height: number, rgba: Uint8Array)
 // ===================== PURE-JS DDS DECODER (DXT1 / DXT3 / DXT5 / RGBA8) =====================
 
 function rgb565ToRgb(c: number): [number, number, number] {
-  const r = ((c >> 11) & 0x1f) * 255 / 31;
-  const g = ((c >> 5) & 0x3f) * 255 / 63;
-  const b = (c & 0x1f) * 255 / 31;
+  const r = (((c >> 11) & 0x1f) * 255) / 31;
+  const g = (((c >> 5) & 0x3f) * 255) / 63;
+  const b = ((c & 0x1f) * 255) / 31;
   return [Math.round(r), Math.round(g), Math.round(b)];
 }
 
@@ -178,7 +505,6 @@ function decodeDdsToPreview(
             palette[6] = 0;
             palette[7] = 255;
           }
-          // 48 bits of 3-bit alpha indices
           const lo = buf.readUInt32LE(ptr + 2);
           const hi = buf.readUInt16LE(ptr + 6);
           for (let i = 0; i < 16; i++) {
@@ -207,10 +533,25 @@ function decodeDdsToPreview(
           [r0, g0, b0, 255],
           [r1, g1, b1, 255],
           c0 > c1 || format !== 'DXT1'
-            ? [Math.round((2 * r0 + r1) / 3), Math.round((2 * g0 + g1) / 3), Math.round((2 * b0 + b1) / 3), 255]
-            : [Math.round((r0 + r1) / 2), Math.round((g0 + g1) / 2), Math.round((b0 + b1) / 2), 255],
+            ? [
+                Math.round((2 * r0 + r1) / 3),
+                Math.round((2 * g0 + g1) / 3),
+                Math.round((2 * b0 + b1) / 3),
+                255,
+              ]
+            : [
+                Math.round((r0 + r1) / 2),
+                Math.round((g0 + g1) / 2),
+                Math.round((b0 + b1) / 2),
+                255,
+              ],
           c0 > c1 || format !== 'DXT1'
-            ? [Math.round((r0 + 2 * r1) / 3), Math.round((g0 + 2 * g1) / 3), Math.round((b0 + 2 * b1) / 3), 255]
+            ? [
+                Math.round((r0 + 2 * r1) / 3),
+                Math.round((g0 + 2 * g1) / 3),
+                Math.round((b0 + 2 * b1) / 3),
+                255,
+              ]
             : [0, 0, 0, 0],
         ];
 
@@ -251,7 +592,6 @@ function decodeDdsToPreview(
     return { width, height, format };
   }
 
-  // Downsample to max 512x512 for fast UI rendering
   const maxDim = 512;
   let outW = width;
   let outH = height;
@@ -292,7 +632,7 @@ interface IniResourceSpec {
   format?: string;
 }
 
-function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPreview[] {
+function parseSubmeshesFromIni(iniFiles: string[], currentTris: number): ModSubmeshPreview[] {
   const resources: IniResourceSpec[] = [];
 
   for (const iniFile of iniFiles) {
@@ -347,16 +687,14 @@ function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPr
   const vbResources = resources.filter(
     (r) =>
       (r.stride && r.stride >= 12) ||
-      /\.(vb|buf)$/i.test(r.filePath) && /position|vb0/i.test(r.name + path.basename(r.filePath))
+      (/\.(vb|buf)$/i.test(r.filePath) && /position|vb0/i.test(r.name + path.basename(r.filePath)))
   );
   const ibResources = resources.filter(
-    (r) =>
-      /\.ib$/i.test(r.filePath) ||
-      (r.format && /R(16|32)_UINT/i.test(r.format))
+    (r) => /\.ib$/i.test(r.filePath) || (r.format && /R(16|32)_UINT/i.test(r.format))
   );
 
   const submeshes: ModSubmeshPreview[] = [];
-  let totalTris = 0;
+  let totalTris = currentTris;
 
   for (const vb of vbResources) {
     if (submeshes.length >= MAX_SUBMESHES || totalTris >= MAX_TOTAL_TRIS) break;
@@ -368,14 +706,15 @@ function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPr
       continue;
     }
     const vertCount = Math.floor(vbBuf.length / stride);
-    if (vertCount < 3 || vertCount > 150000) continue;
+    if (vertCount < 3 || vertCount > 180000) continue;
 
-    // Pair with matching IB if available
-    const vbStem = path.basename(vb.filePath).replace(/Position|VB0|\.[^.]+$/gi, '').toLowerCase();
+    const vbStem = path
+      .basename(vb.filePath)
+      .replace(/Position|VB0|\.[^.]+$/gi, '')
+      .toLowerCase();
     const matchedIb =
-      ibResources.find((ib) =>
-        path.basename(ib.filePath).toLowerCase().includes(vbStem)
-      ) || ibResources[submeshes.length];
+      ibResources.find((ib) => path.basename(ib.filePath).toLowerCase().includes(vbStem)) ||
+      ibResources[submeshes.length];
 
     let indices: number[] = [];
     if (matchedIb) {
@@ -399,7 +738,6 @@ function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPr
       }
     }
 
-    // Fallback sequential triangles if no valid IB paired
     if (indices.length < 3) {
       const maxVerts = Math.min(vertCount, (MAX_TOTAL_TRIS - totalTris) * 3);
       const usable = maxVerts - (maxVerts % 3);
@@ -410,8 +748,6 @@ function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPr
 
     const positions: number[] = [];
     const normals: number[] = [];
-    let minX = Infinity, minY = Infinity, minZ = Infinity;
-    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
     for (let v = 0; v < vertCount; v++) {
       const off = v * stride;
@@ -422,12 +758,6 @@ function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPr
         positions.push(0, 0, 0);
       } else {
         positions.push(x, y, z);
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (z < minZ) minZ = z;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-        if (z > maxZ) maxZ = z;
       }
 
       if (stride >= 24) {
@@ -442,18 +772,6 @@ function parseSubmeshesFromIni(modDir: string, iniFiles: string[]): ModSubmeshPr
       } else {
         normals.push(0, 1, 0);
       }
-    }
-
-    // Normalize into [-1, 1] bounding sphere for clean turntable framing
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const cz = (minZ + maxZ) / 2;
-    const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.0001);
-    const scale = 2 / span;
-    for (let i = 0; i < positions.length; i += 3) {
-      positions[i] = (positions[i] - cx) * scale;
-      positions[i + 1] = (positions[i + 1] - cy) * scale;
-      positions[i + 2] = (positions[i + 2] - cz) * scale;
     }
 
     const triCount = Math.floor(indices.length / 3);
@@ -486,14 +804,13 @@ function scanPakAssetPaths(pakFiles: string[]): {
       const fd = fs.openSync(filePath, 'r');
       const chunks: string[] = [];
 
-      // Read first 128KB and last 512KB (UE5 pak index sits at the tail)
-      const headLen = Math.min(stat.size, 128 * 1024);
+      const headLen = Math.min(stat.size, 192 * 1024);
       const headBuf = Buffer.alloc(headLen);
       fs.readSync(fd, headBuf, 0, headLen, 0);
       chunks.push(headBuf.toString('latin1'));
 
       if (stat.size > headLen) {
-        const tailLen = Math.min(stat.size - headLen, 512 * 1024);
+        const tailLen = Math.min(stat.size - headLen, 768 * 1024);
         const tailBuf = Buffer.alloc(tailLen);
         fs.readSync(fd, tailBuf, 0, tailLen, stat.size - tailLen);
         chunks.push(tailBuf.toString('latin1'));
@@ -515,14 +832,14 @@ function scanPakAssetPaths(pakFiles: string[]): {
           const clean = m.replace(/[\x00-\x1f]+/g, '').trim();
           if (clean.length >= 6) {
             found.add(clean);
-            if (found.size >= 200) break;
+            if (found.size >= 250) break;
           }
         }
       }
     } catch {
       // ignore unreadable pak
     }
-    if (found.size >= 200) break;
+    if (found.size >= 250) break;
   }
 
   return {
@@ -613,6 +930,8 @@ export async function inspectModAssets(modId: string): Promise<ModInspectionData
       pakAssetPaths: [],
       shaderHashes: mod?.shaderHashes || [],
       iniConstants: [],
+      galleryImages: mod?.thumbnailUrl ? [mod.thumbnailUrl] : [],
+      previewSource: 'procedural',
     };
   }
 
@@ -620,8 +939,15 @@ export async function inspectModAssets(modId: string): Promise<ModInspectionData
   let totalSizeBytes = 0;
   const files: ModInspectionData['files'] = [];
   const textures: ModTextureEntry[] = [];
+  const galleryImages: string[] = [];
   const iniFiles: string[] = [];
   const pakFiles: string[] = [];
+  const glbFiles: string[] = [];
+  const objFiles: string[] = [];
+
+  if (mod.thumbnailUrl) {
+    galleryImages.push(mod.thumbnailUrl);
+  }
 
   for (const fullPath of allFiles) {
     let sizeBytes = 0;
@@ -639,6 +965,10 @@ export async function inspectModAssets(modId: string): Promise<ModInspectionData
       iniFiles.push(fullPath);
     } else if (ext === '.pak' || ext === '.utoc') {
       pakFiles.push(fullPath);
+    } else if (ext === '.glb') {
+      glbFiles.push(fullPath);
+    } else if (ext === '.obj') {
+      objFiles.push(fullPath);
     } else if (ext === '.dds' && textures.length < 24) {
       const decoded = decodeDdsToPreview(fullPath);
       textures.push({
@@ -652,23 +982,58 @@ export async function inspectModAssets(modId: string): Promise<ModInspectionData
         previewDataUrl: decoded.previewDataUrl,
       });
     } else if (
-      (ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.webp' || ext === '.svg') &&
-      textures.length < 24
+      ext === '.png' ||
+      ext === '.jpg' ||
+      ext === '.jpeg' ||
+      ext === '.webp' ||
+      ext === '.svg'
     ) {
-      textures.push({
-        name: path.basename(fullPath),
-        relPath,
-        ext,
-        sizeBytes,
-        format: ext.slice(1).toUpperCase(),
-        previewDataUrl: toMediaUrl(fullPath),
-      });
+      const mediaUrl = toMediaUrl(fullPath);
+      if (!galleryImages.includes(mediaUrl) && galleryImages.length < 16) {
+        galleryImages.push(mediaUrl);
+      }
+      if (textures.length < 24) {
+        textures.push({
+          name: path.basename(fullPath),
+          relPath,
+          ext,
+          sizeBytes,
+          format: ext.slice(1).toUpperCase(),
+          previewDataUrl: mediaUrl,
+        });
+      }
     }
   }
 
-  const meshes = parseSubmeshesFromIni(mod.sourcePath, iniFiles);
+  const rawMeshes: ModSubmeshPreview[] = [];
+  let runningTris = 0;
+
+  for (const glb of glbFiles) {
+    const parsed = parseGlbFile(glb, runningTris);
+    for (const m of parsed) runningTris += m.triangleCount;
+    rawMeshes.push(...parsed);
+  }
+  for (const obj of objFiles) {
+    if (runningTris >= MAX_TOTAL_TRIS) break;
+    const parsed = parseObjFile(obj, runningTris);
+    for (const m of parsed) runningTris += m.triangleCount;
+    rawMeshes.push(...parsed);
+  }
+  if (iniFiles.length > 0 && runningTris < MAX_TOTAL_TRIS) {
+    const parsed = parseSubmeshesFromIni(iniFiles, runningTris);
+    rawMeshes.push(...parsed);
+  }
+
+  const meshes = normalizeSubmeshesTogether(rawMeshes);
   const { pakMountPoint, pakAssetPaths } = scanPakAssetPaths(pakFiles);
   const iniConstants = extractIniConstants(mod.sourcePath, iniFiles);
+
+  const previewSource: ModInspectionData['previewSource'] =
+    meshes.length > 0
+      ? glbFiles.length > 0 || objFiles.length > 0
+        ? 'ue5-skeletal-mesh'
+        : 'xxmi-buffers'
+      : 'procedural';
 
   return {
     modId: mod.id,
@@ -683,5 +1048,7 @@ export async function inspectModAssets(modId: string): Promise<ModInspectionData
     pakAssetPaths,
     shaderHashes: mod.shaderHashes || [],
     iniConstants,
+    galleryImages,
+    previewSource,
   };
 }
