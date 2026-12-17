@@ -1177,6 +1177,34 @@ export function ModViewerModal({
                     </div>
                   )}
 
+                  {/* UE5 Pak Asset Overrides (when present) */}
+                  {data?.pakAssetPaths && data.pakAssetPaths.length > 0 && (
+                    <div className="space-y-2 border-t border-[#dfe6f6]/10 pt-4">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                        <Package className="h-3.5 w-3.5" />
+                        {t('modals.viewer.pakOverridesTitle', {
+                          count: data.pakAssetPaths.length,
+                        })}
+                      </div>
+                      {data.pakMountPoint && (
+                        <div className="rounded bg-[#090b14]/80 px-2 py-1 font-mono text-[10px] text-[#8f9bbd] truncate" title={data.pakMountPoint}>
+                          {t('modals.viewer.pakMountPoint', { mount: data.pakMountPoint })}
+                        </div>
+                      )}
+                      <div className="max-h-48 overflow-y-auto space-y-1 rounded-lg bg-[#090b14]/75 border border-[#dfe6f6]/10 p-2">
+                        {data.pakAssetPaths.map((p, idx) => (
+                          <div
+                            key={`${p}-${idx}`}
+                            className="truncate font-mono text-[10px] text-[#dfe6f6]/80"
+                            title={p}
+                          >
+                            {p}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Save 3D Stage Snapshot CTA */}
                   <div className="pt-2 mt-auto border-t border-[#dfe6f6]/10">
                     <button
@@ -1434,6 +1462,11 @@ export function ModViewerModal({
                       count: data.pakAssetPaths.length,
                     })}
                   </div>
+                  {data.pakMountPoint && (
+                    <div className="rounded bg-[#090b14]/80 px-2.5 py-1 font-mono text-[11px] text-[#8f9bbd] truncate" title={data.pakMountPoint}>
+                      {t('modals.viewer.pakMountPoint', { mount: data.pakMountPoint })}
+                    </div>
+                  )}
                   <div className="max-h-48 overflow-y-auto space-y-1 font-mono text-[11px] text-[#b8c4e0]">
                     {data.pakAssetPaths.map((p, idx) => (
                       <div key={`${p}-${idx}`} className="truncate">
@@ -1443,6 +1476,30 @@ export function ModViewerModal({
                   </div>
                 </div>
               )}
+
+              <section className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/70 p-4 space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                  {t('modals.viewer.shaderHashesTitle', {
+                    count: data?.shaderHashes?.length ?? 0,
+                  })}
+                </h3>
+                {data?.shaderHashes && data.shaderHashes.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.shaderHashes.map((h) => (
+                      <code
+                        key={h}
+                        className="rounded-lg bg-[#090b14]/85 border border-[#dfe6f6]/12 px-2.5 py-1 font-mono text-xs text-[#dfe6f6]"
+                      >
+                        {h}
+                      </code>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#8f9bbd]">
+                    {t('modals.viewer.noShaderHashes')}
+                  </p>
+                )}
+              </section>
 
               <div className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/70 overflow-hidden">
                 <div className="border-b border-[#dfe6f6]/10 bg-[#151b31] px-4 py-2.5 text-xs font-semibold text-[#dfe6f6]">
