@@ -9,7 +9,6 @@ export interface RpcActivityState {
   gameRunning: boolean;
 }
 
-const DISCORD_CLIENT_ID = '1581903240440578110';
 const OP_HANDSHAKE = 0;
 const OP_FRAME = 1;
 const OP_CLOSE = 2;
@@ -17,6 +16,7 @@ const OP_CLOSE = 2;
 let socket: net.Socket | null = null;
 let connected = false;
 let connecting = false;
+let useMinimalPayload = false;
 let sessionStartSec = Math.floor(Date.now() / 1000);
 let pollTimer: NodeJS.Timeout | null = null;
 let stateProvider: (() => RpcActivityState) | null = null;
@@ -65,7 +65,8 @@ function tryConnectPipe(index = 0): void {
     return;
   }
 
-  const pipePath = `\\\\?\\pipe\\discord-ipc-${index}`;
+  // Standard Windows named pipe prefix for Discord Desktop / PTB / Canary
+  const pipePath = `\\\\.\\pipe\\discord-ipc-${index}`;
   const client = net.createConnection(pipePath);
 
   const onError = () => {
@@ -101,9 +102,13 @@ function tryConnectPipe(index = 0): void {
         }
         if (op === OP_FRAME) {
           try {
-            const msg = JSON.parse(body) as { evt?: string };
+            const msg = JSON.parse(body) as { evt?: string; cmd?: string };
             if (msg.evt === 'READY') {
               setConnected(true);
+              sendActivityUpdate();
+            } else if (msg.evt === 'ERROR' && msg.cmd === 'SET_ACTIVITY' && !useMinimalPayload) {
+              // Retry without custom Rich Presence asset keys if the app has no uploaded image key
+              useMinimalPayload = true;
               sendActivityUpdate();
             }
           } catch {
@@ -126,7 +131,7 @@ function tryConnectPipe(index = 0): void {
       client.write(
         encodeIpcFrame(OP_HANDSHAKE, {
           v: 1,
-          client_id: DISCORD_CLIENT_ID,
+          client_id: SILVERIUM_BRANDING.discordClientId,
         })
       );
     } catch {
@@ -145,32 +150,27 @@ function sendActivityUpdate(): void {
 
   const st = stateProvider();
   const details = st.gameRunning
-    ? `In Silver Palace • ${st.activeModCount} active mod${st.activeModCount === 1 ? '' : 's'}`
-    : `Managing ${st.totalModCount} mod${st.totalModCount === 1 ? '' : 's'} (${st.activeModCount} active)`;
+    ? `Playing Silver Palace • ${st.activeModCount} mod${st.activeModCount === 1 ? '' : 's'} on`
+    : `Managing ${st.totalModCount} mod${st.totalModCount === 1 ? '' : 's'} (${st.activeModCount} on)`;
+
+  const activity: Record<string, unknown> = {
+    details,
+    state: `Silverium v${SILVERIUM_BRANDING.version}`,
+    timestamps: { start: sessionStartSec },
+  };
+
+  if (!useMinimalPayload) {
+    activity.assets = {
+      large_image: 'silverium_logo',
+      large_text: `Silverium v${SILVERIUM_BRANDING.version}`,
+    };
+  }
 
   const payload = {
     cmd: 'SET_ACTIVITY',
     args: {
       pid: process.pid,
-      activity: {
-        details,
-        state: `Silverium v${SILVERIUM_BRANDING.version} • by 3`,
-        timestamps: { start: sessionStartSec },
-        assets: {
-          large_image: 'silverium_logo',
-          large_text: `Silverium v${SILVERIUM_BRANDING.version} — Silver Palace Mod Hub`,
-        },
-        buttons: [
-          {
-            label: 'Get Silverium',
-            url: SILVERIUM_BRANDING.githubReleasesUrl,
-          },
-          {
-            label: 'Join Discord',
-            url: SILVERIUM_BRANDING.discordInviteUrl,
-          },
-        ],
-      },
+      activity,
     },
     nonce: crypto.randomUUID(),
   };
