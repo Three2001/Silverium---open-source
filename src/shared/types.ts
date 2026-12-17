@@ -1,3 +1,7 @@
+import type { ExternalLocalePack } from './i18n/types';
+
+export type { ExternalLocalePack, LocaleMeta } from './i18n/types';
+
 export type NavTab = 'library' | 'discover' | 'live' | 'settings';
 
 export type ModdingMode = 'safe' | 'hybrid' | 'xxmi-only';
@@ -150,6 +154,7 @@ export interface SilveriumConfig {
   moddingMode?: ModdingMode;
   pakDeployFolder?: '~mods' | 'SilveriumMods';
   runtimePatterns?: RuntimePatternConfig;
+  language?: string;
 }
 
 export interface PakLoaderStatus {
@@ -487,10 +492,15 @@ export interface SilveriumAPI {
   }>;
   restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: string }>;
 
+  // i18n / External language packs
+  getExternalLocales(): Promise<{ localesDir: string; packs: ExternalLocalePack[] }>;
+  openLocalesDir(): Promise<string>;
+
   // Main -> Renderer push events
   onModsUpdated(cb: (snapshot: LibrarySnapshot) => void): () => void;
   onGameStatus(cb: (status: GameLiveStatus) => void): () => void;
   onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;
+  onConfigUpdated(cb: (config: SilveriumConfig) => void): () => void;
 }
 
 declare global {

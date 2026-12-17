@@ -15,7 +15,9 @@ import {
   detectSilverPalacePaths,
   ensureDirSync,
   fromMediaUrl,
+  getLocalesDir,
   loadConfig,
+  loadExternalLocales,
   locateGameRoot,
   saveConfig,
 } from './services/storage';
@@ -172,8 +174,16 @@ function registerIpcHandlers(): void {
     if (partial.ue5PakModsPath !== undefined || partial.win64PluginsPath !== undefined) {
       void syncPatternsToDisk(updated);
     }
+    sendToRenderer('config:updated', updated);
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
+  });
+  ipcMain.handle('i18n:getExternalLocales', () => loadExternalLocales());
+  ipcMain.handle('i18n:openLocalesDir', async () => {
+    const dir = getLocalesDir();
+    ensureDirSync(dir);
+    await shell.openPath(dir);
+    return dir;
   });
   ipcMain.handle('config:detectPaths', () => {
     const current = loadConfig();

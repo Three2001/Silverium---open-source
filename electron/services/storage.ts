@@ -4,7 +4,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { LaunchTarget, ModItem, ModPreset, SilveriumConfig } from '../../src/shared/types';
+import type {
+  ExternalLocalePack,
+  LaunchTarget,
+  ModItem,
+  ModPreset,
+  SilveriumConfig,
+} from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 
 const execFileAsync = promisify(execFile);
@@ -64,6 +70,78 @@ export function getTempDir(): string {
 
 export function getRuntimeVaultDir(): string {
   return path.join(getSilveriumRoot(), 'Runtime');
+}
+
+export function getLocalesDir(): string {
+  return path.join(getSilveriumRoot(), 'locales');
+}
+
+const MAX_EXTERNAL_LOCALE_BYTES = 2 * 1024 * 1024;
+
+export function loadExternalLocales(): { localesDir: string; packs: ExternalLocalePack[] } {
+  const localesDir = getLocalesDir();
+  ensureDirSync(localesDir);
+
+  const packs: ExternalLocalePack[] = [];
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(localesDir, { withFileTypes: true });
+  } catch {
+    return { localesDir, packs };
+  }
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue;
+    const filePath = path.join(localesDir, entry.name);
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.size <= 0 || stat.size > MAX_EXTERNAL_LOCALE_BYTES) continue;
+      const raw = fs.readFileSync(filePath, 'utf-8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+
+      const obj = parsed as Record<string, unknown>;
+      const rawMeta =
+        obj._meta && typeof obj._meta === 'object' && !Array.isArray(obj._meta)
+          ? (obj._meta as Record<string, unknown>)
+          : {};
+
+      const stem = entry.name.replace(/\.json$/i, '').trim();
+      const code =
+        typeof rawMeta.code === 'string' && rawMeta.code.trim() ? rawMeta.code.trim() : stem;
+      if (!code || code.toLowerCase() === 'auto') continue;
+
+      const nativeName =
+        typeof rawMeta.nativeName === 'string' && rawMeta.nativeName.trim()
+          ? rawMeta.nativeName.trim()
+          : code;
+      const englishName =
+        typeof rawMeta.englishName === 'string' && rawMeta.englishName.trim()
+          ? rawMeta.englishName.trim()
+          : nativeName;
+      const author =
+        typeof rawMeta.author === 'string' && rawMeta.author.trim()
+          ? rawMeta.author.trim()
+          : undefined;
+
+      packs.push({
+        meta: {
+          code,
+          nativeName,
+          englishName,
+          ...(author ? { author } : {}),
+          isExternal: true,
+          filePath,
+        },
+        messages: obj,
+      });
+    } catch {
+      // Ignore malformed external locale JSON files
+    }
+  }
+
+  packs.sort((a, b) => a.meta.code.localeCompare(b.meta.code));
+  return { localesDir, packs };
 }
 
 export function getBundledRuntimeDir(): string | null {
@@ -492,6 +570,10 @@ export function detectSilverPalacePaths(
     ...(existing?.overlayBounds ? { overlayBounds: existing.overlayBounds } : {}),
     moddingMode: existing?.moddingMode || 'hybrid',
     pakDeployFolder: 'SilveriumMods',
+    language:
+      typeof existing?.language === 'string' && existing.language.trim()
+        ? existing.language.trim()
+        : 'auto',
   };
 
   return detected;
@@ -512,7 +594,8 @@ export function loadConfig(): SilveriumConfig {
         parsed.xxmiModsPath !== merged.xxmiModsPath ||
         parsed.xxmiLauncherExePath !== merged.xxmiLauncherExePath ||
         parsed.cloudDbUrl !== merged.cloudDbUrl ||
-        parsed.moddingMode !== merged.moddingMode
+        parsed.moddingMode !== merged.moddingMode ||
+        parsed.language !== merged.language
       ) {
         atomicWriteJsonSync(cfgPath, merged);
       }

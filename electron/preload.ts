@@ -80,6 +80,10 @@ const api: SilveriumAPI = {
   applyUe5Tweaks: (tweakIds) => ipcRenderer.invoke('ue5:applyTweaks', tweakIds),
   restoreUe5ConfigBackup: () => ipcRenderer.invoke('ue5:restoreBackup'),
 
+  // i18n / External language packs
+  getExternalLocales: () => ipcRenderer.invoke('i18n:getExternalLocales'),
+  openLocalesDir: () => ipcRenderer.invoke('i18n:openLocalesDir'),
+
   // Main -> Renderer push events
   onModsUpdated: (cb) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: LibrarySnapshot) => {
@@ -106,6 +110,15 @@ const api: SilveriumAPI = {
     ipcRenderer.on('download:progress', handler);
     return () => {
       ipcRenderer.removeListener('download:progress', handler);
+    };
+  },
+  onConfigUpdated: (cb) => {
+    const handler = (_event: Electron.IpcRendererEvent, cfg: import('../src/shared/types').SilveriumConfig) => {
+      cb(cfg);
+    };
+    ipcRenderer.on('config:updated', handler);
+    return () => {
+      ipcRenderer.removeListener('config:updated', handler);
     };
   },
 };
