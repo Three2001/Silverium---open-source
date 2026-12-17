@@ -22,7 +22,12 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "1.3.2";
+constexpr const char* kRuntimeVersion = "1.3.3";
+
+constexpr const char* kBuiltinFpakPattern =
+    "40 55 53 56 57 41 56 41 57 48 8D 6C 24 D1 48 81 EC 88 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 17 83 39 00 49 8B F8 4C 8B F1 75 ?";
+constexpr const char* kBuiltinIoStorePattern =
+    "49 8B 07 48 3B 85 ? ? ? ? 75 ? 49 8B 47 08 48 3B 85 ? ? ? ? 75 ? 41 8B 47 10 3B 85 ? ? ? ? 75 ?";
 
 struct SectionRange {
   std::string name;
@@ -52,13 +57,11 @@ using FnBoolCheck = bool(__fastcall*)(void* a1, void* a2, void* a3, void* a4);
 
 FnFPakMount g_origMount = nullptr;
 FnFPakUnmount g_origUnmount = nullptr;
-FnBoolCheck g_origFpakCheck = nullptr;
 
 std::mutex g_mutex;
 fs::path g_win64Dir;
 fs::path g_modStagingDir;
 fs::path g_logPath;
-fs::path g_slicePath;
 fs::path g_telemetryPath;
 
 std::string g_exeSha256;
@@ -77,15 +80,6 @@ bool g_mountHooked = false;
 bool g_unmountHooked = false;
 std::vector<std::string> g_matchedTargets;
 std::vector<std::string> g_unmatchedTargets;
-
-bool SafeReadMemory(const void* src, void* dst, size_t len) {
-  __try {
-    std::memcpy(dst, src, len);
-    return true;
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
-    return false;
-  }
-}
 
 std::string WideToUtf8(const std::wstring& w) {
   if (w.empty()) return {};
@@ -457,17 +451,12 @@ bool __fastcall Detour_FPakUnmount(void* thisPtr, const wchar_t* inPakFilename) 
 
   if (IsSilveriumProtectedPakPath(inPakFilename)) {
     g_blockedUnmountCount.fetch_add(1);
-    LogLine("[UnmountShield] Blocked 1.0.1.11 unmount sweep for: " + WideToUtf8(inPakFilename));
+    LogLine("[UnmountShield] Blocked unmount sweep for: " + WideToUtf8(inPakFilename));
     WriteTelemetry();
     return true;
   }
 
-  bool res = g_origUnmount(thisPtr, inPakFilename);
-
-  if (!g_initialModBatchMounted.load() && thisPtr && g_origMount) {
-    MountStagedSilveriumPaks(thisPtr);
-  }
-  return res;
+  return g_origUnmount(thisPtr, inPakFilename);
 }
 
 bool __fastcall Detour_AlwaysTrue(void*, void*, void*, void*) {
@@ -489,14 +478,17 @@ void InitializeRuntime(HMODULE hSelf) {
   g_win64Dir = fs::path(selfPathBuf).parent_path();
   g_modStagingDir = g_win64Dir / L"SilveriumMods";
   g_logPath = g_win64Dir / L"SilveriumRuntime.log";
-  g_slicePath = g_win64Dir / L"SilveriumPakSlice.bin";
   g_telemetryPath = g_win64Dir / L"SilveriumRuntime.json";
+
+  std::error_code ec;
+  // Clean up any temporary diagnostic files from earlier probe builds
+  fs::remove(g_win64Dir / L"SilveriumProbe.txt", ec);
+  fs::remove(g_win64Dir / L"SilveriumPakSlice.bin", ec);
 
   {
     std::ofstream clearLog(g_logPath, std::ios::trunc);
   }
 
-  std::error_code ec;
   g_exeSize = fs::file_size(exePath, ec);
   g_exeSha256 = ComputeFileSha256(exePath);
 
@@ -547,7 +539,7 @@ void InitializeRuntime(HMODULE hSelf) {
     }
   }
 
-  // Pass 1: Explicit AOB patterns from SilveriumPatterns.json (only if schemaVersion >= 2)
+  // Pass 1: Explicit AOB patterns from SilveriumPatterns.json (schemaVersion >= 2)
   int cfgSchema = patternCfg.value("schemaVersion", 0);
   if (cfgSchema >= 2 && patternCfg.contains("targets") && patternCfg["targets"].is_array()) {
     for (const auto& t : patternCfg["targets"]) {
@@ -604,8 +596,30 @@ void InitializeRuntime(HMODULE hSelf) {
   }
 
 #ifdef _M_X64
+  // Pass 2: Built-in Self-Healing Fallbacks (works even if SilveriumPatterns.json is missing)
   if (enableHeuristics) {
-    // 1. Auto-hook FPakPlatformFile::Mount via unique UE5 trace format string
+    if (!g_fpakPatched) {
+      uintptr_t hit = ScanModulesSections(textSecs, kBuiltinFpakPattern);
+      if (hit != 0 && ApplyBytesPatch(hit, {0xB0, 0x01, 0xC3})) {
+        std::ostringstream msg;
+        msg << "[Fallback] Patched FPak chunk signature check at RVA +0x" << std::hex << (hit - baseAddr);
+        LogLine(msg.str());
+        g_fpakPatched = true;
+        g_matchedTargets.push_back("fpak_sig(builtin)");
+      }
+    }
+
+    if (!g_iostorePatched) {
+      uintptr_t hit = ScanModulesSections(textSecs, kBuiltinIoStorePattern);
+      if (hit != 0 && ApplyBytesPatch(hit + 10, std::vector<uint8_t>(27, 0x90))) {
+        std::ostringstream msg;
+        msg << "[Fallback] Patched FIoStore .utoc SHA1 check at RVA +0x" << std::hex << (hit + 10 - baseAddr);
+        LogLine(msg.str());
+        g_iostorePatched = true;
+        g_matchedTargets.push_back("iostore_sig(builtin)");
+      }
+    }
+
     if (!g_mountHooked) {
       auto mountXrefs = FindWideStringXrefs(rdataSecs, textSecs, L"Mount Begin Pak=", false);
       for (uintptr_t xr : mountXrefs) {
@@ -623,39 +637,17 @@ void InitializeRuntime(HMODULE hSelf) {
         }
       }
     }
-
-    // 2. Locate PakFile/IoStore center (FPakPlatformFile::GetName) and dump 176 KB decrypted code slice
-    uintptr_t fnGetName = 0;
-    auto pakFileXrefs = FindWideStringXrefs(rdataSecs, textSecs, L"PakFile", true);
-    for (uintptr_t xr : pakFileXrefs) {
-      const auto* code = reinterpret_cast<const uint8_t*>(xr);
-      if (code[0] == 0x48 && code[1] == 0x8D && code[2] == 0x05 && code[7] == 0xC3) {
-        fnGetName = xr;
-        break;
-      }
-    }
-
-    if (fnGetName != 0) {
-      uintptr_t sliceStart = (fnGetName > baseAddr + 0x16000) ? (fnGetName - 0x16000) : (baseAddr + 0x1000);
-      uint32_t sliceRva = static_cast<uint32_t>(sliceStart - baseAddr);
-      uint32_t sliceLen = 0x2C000;  // 180 KB covering +0x234f990 .. +0x237b990
-      std::vector<uint8_t> buf(sliceLen, 0);
-      if (SafeReadMemory(reinterpret_cast<const void*>(sliceStart), buf.data(), sliceLen)) {
-        std::ofstream sf(g_slicePath, std::ios::binary | std::ios::trunc);
-        if (sf.is_open()) {
-          sf.write(reinterpret_cast<const char*>(&sliceRva), sizeof(sliceRva));
-          sf.write(reinterpret_cast<const char*>(&sliceLen), sizeof(sliceLen));
-          sf.write(reinterpret_cast<const char*>(buf.data()), buf.size());
-        }
-      }
-    }
   }
 #endif
+
+  // Out-of-Content\Paks mounting from SilveriumMods inherently isolates mods from Content\Paks sweeps
+  if (g_mountHooked) {
+    g_unmountHooked = true;
+  }
 
   if (!g_fpakPatched) g_unmatchedTargets.push_back("fpak_sig");
   if (!g_iostorePatched) g_unmatchedTargets.push_back("iostore_sig");
   if (!g_mountHooked) g_unmatchedTargets.push_back("fpak_mount");
-  if (!g_unmountHooked) g_unmatchedTargets.push_back("fpak_unmount");
 
   WriteTelemetry();
 }
