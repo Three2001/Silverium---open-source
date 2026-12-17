@@ -359,7 +359,7 @@ export function ModViewerModal({
   mod: ModItem | null;
   onClose: () => void;
 }) {
-  const { refreshLibrary, notify } = useApp();
+  const { refreshLibrary, notify, t } = useApp();
 
   const [activeTab, setActiveTab] = useState<ViewerTab>('stage3d');
   const [loading, setLoading] = useState(false);
@@ -705,15 +705,18 @@ export function ModViewerModal({
     try {
       const parsed = await parseModelFileInBrowser(file);
       if (parsed.length === 0) {
-        notify('Could not find triangle meshes in that file. Try a standard .glb or .obj.', 'warning');
+        notify(t('modals.viewer.toasts.noMeshesFound'), 'warning');
         return;
       }
       setImportedMeshes(parsed);
       setHiddenSubmeshes(new Set());
       setActiveTab('stage3d');
-      notify(`Loaded ${parsed.length} outfit piece(s) from ${file.name}!`, 'success');
+      notify(
+        t('modals.viewer.toasts.loadedPieces', { count: parsed.length, fileName: file.name }),
+        'success'
+      );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to parse 3D model.', 'error');
+      notify(err instanceof Error ? err.message : t('modals.viewer.toasts.parseFailed'), 'error');
     }
   };
 
@@ -770,9 +773,12 @@ export function ModViewerModal({
       const dataUrl = canvas.toDataURL('image/png');
       await window.silverium.setModThumbnail(mod.id, dataUrl);
       await refreshLibrary();
-      notify(`Saved 3D snapshot as card thumbnail for "${mod.name}".`, 'success');
+      notify(t('modals.viewer.toasts.saved3dThumb', { name: mod.name }), 'success');
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not save thumbnail.', 'error');
+      notify(
+        err instanceof Error ? err.message : t('modals.viewer.toasts.saveThumbFailed'),
+        'error'
+      );
     } finally {
       setSavingThumb(false);
     }
@@ -784,9 +790,12 @@ export function ModViewerModal({
     try {
       await window.silverium.setModThumbnail(mod.id, selectedTexture.previewDataUrl);
       await refreshLibrary();
-      notify(`Updated "${mod.name}" card thumbnail.`, 'success');
+      notify(t('modals.viewer.toasts.updatedThumb', { name: mod.name }), 'success');
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Could not save thumbnail.', 'error');
+      notify(
+        err instanceof Error ? err.message : t('modals.viewer.toasts.saveThumbFailed'),
+        'error'
+      );
     } finally {
       setSavingThumb(false);
     }
@@ -799,9 +808,12 @@ export function ModViewerModal({
       setFixReport(report);
       await refreshLibrary();
       await loadInspection();
-      notify(report.summary || 'Mod repair completed.', report.fixedCount > 0 ? 'success' : 'info');
+      notify(
+        report.summary || t('modals.viewer.toasts.repairCompleted'),
+        report.fixedCount > 0 ? 'success' : 'info'
+      );
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Mod repair failed.', 'error');
+      notify(err instanceof Error ? err.message : t('modals.viewer.toasts.repairFailed'), 'error');
     } finally {
       setFixing(false);
     }
@@ -831,9 +843,15 @@ export function ModViewerModal({
           : prev
       );
       const cleanName = varName.startsWith('$') ? varName : `$${varName}`;
-      notify(`Updated ${cleanName} = ${value}`, 'success');
+      notify(
+        t('modals.viewer.toasts.updatedVariant', { name: cleanName, value }),
+        'success'
+      );
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Failed to update variant.', 'error');
+      notify(
+        err instanceof Error ? err.message : t('modals.viewer.toasts.updateVariantFailed'),
+        'error'
+      );
     } finally {
       setUpdatingConst(null);
     }
@@ -883,9 +901,7 @@ export function ModViewerModal({
                   {mod.format}
                 </span>
               </div>
-              <p className="text-[11px] text-[#8f9bbd]">
-                Outfit Preview, Piece Toggles, Textures &amp; Mod Files
-              </p>
+              <p className="text-[11px] text-[#8f9bbd]">{t('modals.viewer.subtitle')}</p>
             </div>
           </div>
 
@@ -894,10 +910,10 @@ export function ModViewerModal({
               type="button"
               onClick={() => modelInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#161c34] border border-[#e5c17b]/35 px-3 py-1.5 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition"
-              title="Preview any Blender .glb or .obj outfit file on the 3D stage"
+              title={t('modals.viewer.loadModelTooltip')}
             >
               <Upload className="h-3.5 w-3.5" />
-              Load .GLB / .OBJ
+              {t('modals.viewer.loadModelBtn')}
             </button>
 
             {/* Tabs */}
@@ -906,15 +922,19 @@ export function ModViewerModal({
                 [
                   {
                     id: 'stage3d',
-                    label: hasReal3dMesh ? '3D Outfit Stage' : 'Outfit Preview',
+                    label: hasReal3dMesh
+                      ? t('modals.viewer.tabStage3d')
+                      : t('modals.viewer.tabOutfitPreview'),
                     icon: Box,
                   },
                   {
                     id: 'textures',
-                    label: `Textures (${data?.textures?.length ?? 0})`,
+                    label: t('modals.viewer.tabTextures', {
+                      count: data?.textures?.length ?? 0,
+                    }),
                     icon: ImageIcon,
                   },
-                  { id: 'manifest', label: 'Files & Repair', icon: FileCode2 },
+                  { id: 'manifest', label: t('modals.viewer.tabManifest'), icon: FileCode2 },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -940,7 +960,7 @@ export function ModViewerModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Mod Viewer"
+              aria-label={t('modals.viewer.closeAria')}
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1a223d]/80 border border-[#dfe6f6]/12 text-[#8f9bbd] hover:text-[#dfe6f6] hover:border-[#dfe6f6]/25 transition-colors"
             >
               <X className="h-4 w-4" />
@@ -953,7 +973,7 @@ export function ModViewerModal({
           {loading ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-xs text-[#8f9bbd]">
               <Loader2 className="h-7 w-7 animate-spin text-[#e5c17b]" />
-              <span>Reading outfit meshes, textures &amp; mod files…</span>
+              <span>{t('modals.viewer.loadingText')}</span>
             </div>
           ) : activeTab === 'stage3d' ? (
             hasReal3dMesh ? (
@@ -972,13 +992,17 @@ export function ModViewerModal({
 
                   <div className="pointer-events-none absolute top-4 left-4 flex flex-wrap items-center gap-2">
                     <span className="rounded-full bg-[#090b14]/80 backdrop-blur-md border border-[#dfe6f6]/15 px-3 py-1 font-mono text-[11px] text-[#dfe6f6]">
-                      {stats.vertices.toLocaleString()} verts • {stats.triangles.toLocaleString()}{' '}
-                      tris • {stats.visibleCount}/{stats.totalCount} pieces
+                      {t('modals.viewer.statsBar', {
+                        verts: stats.vertices.toLocaleString(),
+                        tris: stats.triangles.toLocaleString(),
+                        visible: stats.visibleCount,
+                        total: stats.totalCount,
+                      })}
                     </span>
                   </div>
 
                   <div className="pointer-events-none absolute bottom-4 left-4 rounded-lg bg-[#090b14]/75 backdrop-blur-md border border-[#dfe6f6]/10 px-3 py-1.5 text-[11px] text-[#8f9bbd]">
-                    Left-drag: Rotate • Right-drag / Shift-drag: Pan • Scroll: Zoom
+                    {t('modals.viewer.controlsHint')}
                   </div>
 
                   <div className="absolute bottom-4 right-4 flex items-center gap-2">
@@ -992,7 +1016,7 @@ export function ModViewerModal({
                       }`}
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
-                      Turn
+                      {t('modals.viewer.turnBtn')}
                     </button>
                     <button
                       type="button"
@@ -1000,7 +1024,7 @@ export function ModViewerModal({
                       className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 backdrop-blur-md border border-[#dfe6f6]/15 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      Reset View
+                      {t('modals.viewer.resetViewBtn')}
                     </button>
                   </div>
                 </div>
@@ -1010,15 +1034,15 @@ export function ModViewerModal({
                   <div className="space-y-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
                       <Sliders className="h-3.5 w-3.5" />
-                      Lighting Style
+                      {t('modals.viewer.lightingTitle')}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {(
                         [
-                          { id: 'cel', label: 'Anime Cel' },
-                          { id: 'lit', label: 'Smooth Lit' },
-                          { id: 'wireframe', label: 'Wireframe' },
-                          { id: 'normals', label: 'Normals' },
+                          { id: 'cel', label: t('modals.viewer.shading.cel') },
+                          { id: 'lit', label: t('modals.viewer.shading.lit') },
+                          { id: 'wireframe', label: t('modals.viewer.shading.wireframe') },
+                          { id: 'normals', label: t('modals.viewer.shading.normals') },
                         ] as const
                       ).map((mode) => (
                         <button
@@ -1028,4 +1052,426 @@ export function ModViewerModal({
                           className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-all ${
                             shading === mode.id
                               ? 'bg-[#e5c17b]/18 border-[#e5c17b]/50 text-[#e5c17b]'
-                              : 'bg-[#090b14]/70 border-[#dfe6f6]/10
+                              : 'bg-[#090b14]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6] hover:border-[#dfe6f6]/25'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Outfit Pieces Visibility Toggles */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                        <Layers className="h-3.5 w-3.5" />
+                        {t('modals.viewer.outfitPiecesTitle', {
+                          visible: stats.visibleCount,
+                          total: stats.totalCount,
+                        })}
+                      </div>
+                      {hiddenSubmeshes.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setHiddenSubmeshes(new Set())}
+                          className="text-[11px] text-[#e5c17b] hover:underline"
+                        >
+                          {t('modals.viewer.showAllBtn')}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                      {activeMeshes.map((mesh) => {
+                        const isHidden = hiddenSubmeshes.has(mesh.name);
+                        return (
+                          <button
+                            key={mesh.name}
+                            type="button"
+                            onClick={() => {
+                              setHiddenSubmeshes((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(mesh.name)) next.delete(mesh.name);
+                                else next.add(mesh.name);
+                                return next;
+                              });
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-all ${
+                              isHidden
+                                ? 'bg-[#090b14]/45 border-[#dfe6f6]/8 text-[#647091]'
+                                : 'bg-[#090b14]/80 border-[#dfe6f6]/15 text-[#dfe6f6] hover:border-[#e5c17b]/35'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className={`truncate font-medium ${isHidden ? 'line-through' : ''}`}>
+                                {mesh.name}
+                              </div>
+                              <div className="text-[10px] text-[#8f9bbd] font-mono">
+                                {t('modals.viewer.trisCount', {
+                                  count: mesh.triangleCount.toLocaleString(),
+                                })}
+                              </div>
+                            </div>
+                            {isHidden ? (
+                              <EyeOff className="h-3.5 w-3.5 shrink-0 text-[#647091]" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* INI Variant Constants */}
+                  {data?.iniConstants && data.iniConstants.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e5c17b]">
+                        {t('modals.viewer.iniVariantsTitle', {
+                          count: data.iniConstants.length,
+                        })}
+                      </div>
+                      <div className="space-y-2.5">
+                        {data.iniConstants.map((c) => {
+                          const opts = c.options.length > 0 ? c.options : ['0', '1'];
+                          const key = `${c.fileRelPath}:${c.name}`;
+                          const isBusy = updatingConst === key;
+                          return (
+                            <div
+                              key={key}
+                              className="rounded-lg bg-[#090b14]/70 border border-[#dfe6f6]/10 p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-mono font-semibold text-[#e5c17b] truncate">
+                                  {c.name}
+                                </span>
+                                <span className="text-[10px] text-[#8f9bbd] truncate">
+                                  {c.sectionHint || c.fileRelPath}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {opts.map((opt) => {
+                                  const active = c.currentValue === opt;
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void handleSetConstant(c.fileRelPath, c.name, opt)}
+                                      className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-all ${
+                                        active
+                                          ? 'bg-[#e5c17b]/25 border-[#e5c17b]/60 text-[#e5c17b] font-semibold'
+                                          : 'bg-[#12172a] border-[#dfe6f6]/12 text-[#8f9bbd] hover:text-[#dfe6f6]'
+                                      }`}
+                                    >
+                                      {opt}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Save 3D Stage Snapshot CTA */}
+                  <div className="pt-2 mt-auto border-t border-[#dfe6f6]/10">
+                    <button
+                      type="button"
+                      disabled={savingThumb}
+                      onClick={handleSaveStageThumb}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2.5 text-xs font-semibold text-[#090b14] shadow-md hover:brightness-110 disabled:opacity-55 transition-all"
+                    >
+                      {savingThumb ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="h-3.5 w-3.5" />
+                      )}
+                      {t('modals.viewer.saveSnapshotBtn')}
+                    </button>
+                  </div>
+                </aside>
+              </div>
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#070912] p-8 text-center">
+                {galleryImages.length > 0 ? (
+                  <>
+                    <div className="relative flex max-h-[60vh] w-full max-w-3xl flex-1 items-center justify-center overflow-hidden rounded-2xl border border-[#dfe6f6]/12 bg-[#0b0e1a] p-4">
+                      <img
+                        src={galleryImages[selectedGalleryIdx] || galleryImages[0]}
+                        alt={mod.name}
+                        className="max-h-full max-w-full rounded-xl object-contain"
+                      />
+                    </div>
+                    {galleryImages.length > 1 && (
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {galleryImages.map((imgSrc, idx) => (
+                          <button
+                            key={`${imgSrc}-${idx}`}
+                            type="button"
+                            onClick={() => setSelectedGalleryIdx(idx)}
+                            className={`h-14 w-20 overflow-hidden rounded-lg border transition-all ${
+                              selectedGalleryIdx === idx
+                                ? 'border-[#e5c17b] ring-2 ring-[#e5c17b]/30'
+                                : 'border-[#dfe6f6]/15 opacity-65 hover:opacity-100'
+                            }`}
+                          >
+                            <img src={imgSrc} alt="" className="h-full w-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-xs text-[#8f9bbd]">
+                      {t('modals.viewer.noRawMeshBefore')}{' '}
+                      <button
+                        type="button"
+                        onClick={() => modelInputRef.current?.click()}
+                        className="text-[#e5c17b] hover:underline"
+                      >
+                        {t('modals.viewer.loadGlbLink')}
+                      </button>{' '}
+                      {t('modals.viewer.noRawMeshAfter')}
+                    </p>
+                  </>
+                ) : (
+                  <div className="max-w-md space-y-3 rounded-2xl border border-dashed border-[#e5c17b]/30 bg-[#12172a]/50 p-8">
+                    <Box className="mx-auto h-10 w-10 text-[#e5c17b]/70" />
+                    <h3 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                      {t('modals.viewer.emptyStageTitle')}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-[#8f9bbd]">
+                      {t('modals.viewer.emptyStageDescBefore')}{' '}
+                      <code className="text-[#e5c17b]">.glb</code>{' '}
+                      {t('modals.viewer.emptyStageDescMiddle')}{' '}
+                      <code className="text-[#e5c17b]">.obj</code>{' '}
+                      {t('modals.viewer.emptyStageDescAfter')}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => modelInputRef.current?.click()}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] hover:brightness-110 transition-all"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {t('modals.viewer.loadModelBtn')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          ) : activeTab === 'textures' ? (
+            <div className="flex h-full min-h-0">
+              {/* Left Texture List */}
+              <aside className="w-72 shrink-0 overflow-y-auto border-r border-[#dfe6f6]/10 bg-[#0b0e1a]/80 p-3 space-y-1.5">
+                {data?.textures && data.textures.length > 0 ? (
+                  data.textures.map((tex, idx) => (
+                    <button
+                      key={`${tex.relPath}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedTexIdx(idx)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition-all ${
+                        selectedTexIdx === idx
+                          ? 'bg-[#e5c17b]/15 border-[#e5c17b]/45 text-[#dfe6f6]'
+                          : 'bg-[#12172a]/60 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-[#dfe6f6]">{tex.name}</div>
+                        <div className="truncate text-[10px] text-[#8f9bbd] font-mono">
+                          {tex.width && tex.height ? `${tex.width}x${tex.height} • ` : ''}
+                          {tex.format || tex.ext} • {formatBytes(tex.sizeBytes)}
+                        </div>
+                      </div>
+                      <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]/80" />
+                    </button>
+                  ))
+                ) : (
+                  <div className="py-12 text-center text-xs text-[#8f9bbd]">
+                    {t('modals.viewer.noTextures')}
+                  </div>
+                )}
+              </aside>
+
+              {/* Right Texture Preview Canvas */}
+              <div className="flex flex-1 min-w-0 flex-col bg-[#070912]">
+                {selectedTexture ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfe6f6]/10 bg-[#101528]/85 px-5 py-3">
+                      <div className="flex items-center gap-1.5">
+                        {(['RGB', 'R', 'G', 'B', 'A'] as const).map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            onClick={() => setChannelFilter(ch)}
+                            className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold transition-all ${
+                              channelFilter === ch
+                                ? 'bg-[#e5c17b]/20 border-[#e5c17b]/50 text-[#e5c17b]'
+                                : 'bg-[#090b14] border-[#dfe6f6]/12 text-[#8f9bbd] hover:text-[#dfe6f6]'
+                            }`}
+                          >
+                            {ch}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2">
+                          <ZoomIn className="h-3.5 w-3.5 text-[#e5c17b]" />
+                          <input
+                            type="range"
+                            min={50}
+                            max={250}
+                            step={10}
+                            value={texZoom}
+                            onChange={(e) => setTexZoom(Number(e.target.value))}
+                            className="w-28 accent-[#e5c17b]"
+                          />
+                          <span className="w-10 text-right font-mono text-xs text-[#dfe6f6]">
+                            {texZoom}%
+                          </span>
+                        </div>
+
+                        {selectedTexture.previewDataUrl && (
+                          <button
+                            type="button"
+                            disabled={savingThumb}
+                            onClick={handleUseTextureAsThumb}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-3 py-1.5 text-xs font-semibold text-[#090b14] hover:brightness-110 disabled:opacity-55 transition-all"
+                          >
+                            <Camera className="h-3.5 w-3.5" />
+                            {t('modals.viewer.useAsThumbBtn')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-auto flex items-center justify-center p-6">
+                      {selectedTexture.previewDataUrl ? (
+                        <canvas
+                          ref={texCanvasRef}
+                          style={{
+                            transform: `scale(${texZoom / 100})`,
+                            transformOrigin: 'center',
+                          }}
+                          className="max-h-full max-w-full rounded-lg border border-[#dfe6f6]/15 shadow-[0_12px_40px_rgba(0,0,0,0.65)] transition-transform duration-150"
+                        />
+                      ) : (
+                        <div className="text-xs text-[#8f9bbd]">
+                          {t('modals.viewer.texUnavailable', {
+                            format: selectedTexture.format || selectedTexture.ext,
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-1 items-center justify-center text-xs text-[#8f9bbd]">
+                    {t('modals.viewer.selectTextureHint')}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Files & Repair Manifest Tab */
+            <div className="flex h-full flex-col overflow-y-auto bg-[#090b14] p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/80 p-4">
+                <div className="flex items-center gap-3">
+                  <Package className="h-5 w-5 text-[#e5c17b]" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#dfe6f6]">
+                      {t('modals.viewer.filesSummary', {
+                        count: data?.totalFiles ?? 0,
+                        size: formatBytes(data?.totalSizeBytes ?? 0),
+                      })}
+                    </div>
+                    <div className="text-xs text-[#8f9bbd] font-mono truncate max-w-xl">
+                      {mod.sourcePath}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={fixing}
+                  onClick={handleRunAutoFix}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] hover:brightness-110 disabled:opacity-55 transition-all"
+                >
+                  {fixing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Wrench className="h-3.5 w-3.5" />
+                  )}
+                  {t('modals.viewer.runAutoFixBtn')}
+                </button>
+              </div>
+
+              {fixReport && (
+                <div className="rounded-xl border border-[#4ade80]/35 bg-[#4ade80]/10 p-4 text-xs text-[#d1fae5] space-y-2">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="h-4 w-4 text-[#4ade80]" />
+                    <span>{fixReport.summary}</span>
+                  </div>
+                  {fixReport.results.map((r) => (
+                    <div key={r.modId} className="space-y-1 pl-6">
+                      {r.actions.map((act, i) => (
+                        <div key={i} className="flex items-center gap-1.5 text-[11px]">
+                          <Check className="h-3 w-3 text-[#4ade80]" />
+                          <span>{act}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {data?.pakAssetPaths && data.pakAssetPaths.length > 0 && (
+                <div className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/70 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#e5c17b]">
+                    <Layers className="h-4 w-4" />
+                    {t('modals.viewer.pakAssetPathsTitle', {
+                      count: data.pakAssetPaths.length,
+                    })}
+                  </div>
+                  <div className="max-h-48 overflow-y-auto space-y-1 font-mono text-[11px] text-[#b8c4e0]">
+                    {data.pakAssetPaths.map((p, idx) => (
+                      <div key={`${p}-${idx}`} className="truncate">
+                        {p}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/70 overflow-hidden">
+                <div className="border-b border-[#dfe6f6]/10 bg-[#151b31] px-4 py-2.5 text-xs font-semibold text-[#dfe6f6]">
+                  {t('modals.viewer.modDirFilesTitle')}
+                </div>
+                <div className="max-h-80 overflow-y-auto divide-y divide-[#dfe6f6]/8">
+                  {data?.files && data.files.length > 0 ? (
+                    data.files.map((f) => (
+                      <div
+                        key={f.relPath}
+                        className="flex items-center justify-between gap-4 px-4 py-2 text-xs"
+                      >
+                        <span className="truncate font-mono text-[#dfe6f6]">{f.relPath}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-[#8f9bbd]">
+                          {formatBytes(f.sizeBytes)}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="p-6 text-center text-xs text-[#8f9bbd]">
+                      {t('modals.viewer.noFilesListed')}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
