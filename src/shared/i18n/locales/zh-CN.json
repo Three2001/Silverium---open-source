@@ -1,0 +1,1219 @@
+{
+  "_meta": {
+    "code": "zh-CN",
+    "nativeName": "简体中文",
+    "englishName": "Simplified Chinese",
+    "author": "Silverium"
+  },
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "close": "关闭",
+    "done": "完成",
+    "open": "打开",
+    "clear": "清除",
+    "search": "搜索",
+    "refresh": "刷新",
+    "retry": "重试",
+    "loading": "加载中...",
+    "unknownError": "未知错误",
+    "unassigned": "未分类",
+    "byAuthor": "作者 {{author}}",
+    "active": "已启用",
+    "mods": "个 Mod",
+    "mod": "个 Mod",
+    "enabled": "已启用",
+    "disabled": "已禁用",
+    "verified": "已验证",
+    "unverified": "未验证",
+    "recommended": "推荐",
+    "on": "开启",
+    "off": "关闭"
+  },
+  "nav": {
+    "brandSubtitle": "白银之城 • by 3",
+    "activeMods": "已启用 Mod",
+    "clashes": "冲突检测",
+    "libraryLabel": "MOD 库",
+    "librarySubtitle": "本地已安装管理",
+    "discoverLabel": "发现",
+    "discoverSubtitle": "GameBanana 资源站",
+    "liveLabel": "实时与引擎",
+    "liveSubtitle": "F10 热重载与 UE5 优化",
+    "settingsLabel": "设置",
+    "settingsSubtitle": "路径、语言与挂载",
+    "supportTitle": "支持作者 3",
+    "supportBadge": "Silverium",
+    "supportDesc": "支持作者 3 持续开发《白银之城》独立 Mod 工具、F10 实时重载与角色名录更新。",
+    "supportFooter": "Patreon • Ko-fi • Discord"
+  },
+  "titlebar": {
+    "modHubSubtitle": "白银之城 Mod 中心",
+    "changelogTooltip": "查看 v{{version}} 更新日志与代码透明度",
+    "updateBadge": "发现新版本 v{{version}}",
+    "updateTooltip": "前往 GitHub Releases 下载 Silverium v{{version}}",
+    "rpcConnectedTooltip": "Discord 富状态 (RPC) 已连接",
+    "gameRunning": "游戏运行中 • 支持 F10 热重载",
+    "stagedOffline": "游戏未运行（已就绪）",
+    "f10Tooltip": "向《白银之城》发送 F10 热重载脉冲",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "close": "关闭"
+  },
+  "topbar": {
+    "guides": "使用指南",
+    "safetyBadge": "v{{version}} & 安全说明",
+    "safetyTooltip": "查看 v{{version}} 更新日志与代码安全透明度",
+    "hudButton": "悬浮窗 ({{hotkey}})",
+    "hudTooltip": "切换游戏内悬浮控制窗 ({{hotkey}})",
+    "issues": "故障排查",
+    "syncDb": "同步云库",
+    "syncDbTooltip": "同步《白银之城》云端哈希库并检查版本更新",
+    "modeSwitcherTooltip": "专用 Mod 运行模式（即时无损同步至磁盘）",
+    "modes": {
+      "safe": {
+        "label": "纯净模式",
+        "tooltip": "安全纯净模式 • 游戏目录零 Mod 文件（保留当前启用清单）"
+      },
+      "hybrid": {
+        "label": "混合模式",
+        "tooltip": "PAK + ASI + XXMI • 默认完整 Mod 模式"
+      },
+      "xxmiOnly": {
+        "label": "仅 XXMI",
+        "tooltip": "仅 3DMigoto 模式 • 暂存停用 .pak 与 Win64 插件"
+      }
+    },
+    "disableAll": "全部禁用",
+    "disableAllTooltip": "禁用所有未锁定的 Mod",
+    "randomize": "随机搭配",
+    "randomizeTooltip": "为角色随机切换已安装的 Mod",
+    "launchGame": "启动游戏",
+    "launchTooltip": "当前启动方式：{{target}}（{{mode}}）",
+    "chooseLaunchMode": "选择启动方式",
+    "launchTargets": {
+      "auto": {
+        "title": "智能启动（推荐）",
+        "shortDesc": "自动唤醒官方启动器 / XXMI 并挂载原生 Pak 运行时",
+        "badge": "Pak 运行时已就绪"
+      },
+      "launcher": {
+        "title": "官方启动器",
+        "shortDesc": "Launcher.exe • 登录鉴权与托盘唤醒"
+      },
+      "xxmi": {
+        "title": "XXMI / Mod 加载器",
+        "readyDesc": "XXMI Launcher.exe • 支持 F10 实时刷新 3DMigoto 皮肤",
+        "pendingDesc": "待 XXMI 正式支持《白银之城》SPMI 后自动解锁",
+        "awaitingBadge": "等待 SPMI"
+      },
+      "client": {
+        "title": "直连客户端（高级）",
+        "shortDesc": "SilverPalaceClient.exe • 无启动器令牌时将直接退出"
+      }
+    },
+    "toasts": {
+      "disabledAll": "已禁用所有未锁定的 Mod。",
+      "disableAllFailed": "全部禁用失败：{{error}}",
+      "randomized": "已完成角色 Mod 随机搭配。",
+      "randomizeFailed": "随机搭配失败：{{error}}",
+      "overlayOpened": "已开启游戏内悬浮窗（随时按 [{{hotkey}}] 隐藏/显示）。",
+      "overlayClosed": "已关闭游戏内悬浮窗。",
+      "overlayFailed": "切换悬浮窗失败：{{error}}",
+      "launchError": "无法启动《白银之城》，请先在设置中检查路径配置。",
+      "launchingTarget": "正在启动 {{target}}...",
+      "launchFailed": "启动失败：{{error}}"
+    }
+  },
+  "settings": {
+    "title": "设置与《白银之城》运行架构",
+    "subtitle": "配置界面语言、白银之城 1.0.1.11+ 游戏路径、Mod 模式、智能启动、游戏内悬浮窗、Discord RPC 与云端数据库。",
+    "locateRootBtn": "一键定位游戏目录",
+    "locateRootTooltip": "选择《白银之城》安装根目录（如 D:\\Silver Palace），自动填充客户端、Shipping、SilveriumMods、Win64 与配置路径",
+    "reDetectBtn": "重新自动探测",
+    "savePathsBtn": "保存路径",
+    "languageSection": {
+      "title": "界面语言 (Interface Language)",
+      "subtitle": "即时切换应用与游戏内悬浮窗语言，支持将自定义 .json 语言包放入 locales 目录进行零编译扩展。",
+      "selectLabel": "当前显示语言",
+      "autoOption": "跟随系统语言（自动检测 — {{detected}}）",
+      "builtInGroup": "内置语言",
+      "customGroup": "玩家自定义语言包",
+      "customBadge": "外部扩展",
+      "authorBy": "译者：{{author}}",
+      "openFolderBtn": "打开语言包目录",
+      "rescanBtn": "重新扫描",
+      "hint": "多语言扩展指南：复制 en.json 并翻译后放入 {{dir}}，点击「重新扫描」即可生效，缺失词条将自动回退英文。",
+      "rescannedToast": "已重新扫描语言包目录：共加载 {{count}} 个自定义语言包。",
+      "changedToast": "界面语言已切换为：{{label}}。",
+      "openDirError": "无法打开语言包目录。"
+    },
+    "pathsSection": {
+      "title": "游戏与加载器路径配置",
+      "tipPrefix": "提示：如果游戏安装在 D:\\ 或 E:\\ 等其他盘符，请直接点击上方",
+      "tipHighlight": "一键定位游戏目录",
+      "tipSuffix": "。",
+      "generateFoldersBtn": "生成角色分类目录",
+      "verified": "已识别",
+      "browseExe": "选择 .exe",
+      "browseFolder": "选择文件夹",
+      "openBtn": "打开",
+      "openTooltip": "在 Windows 资源管理器中打开",
+      "pathPlaceholder": "尚未设置路径...",
+      "cards": {
+        "launcherPath": {
+          "label": "《白银之城》官方启动器 (Launcher.exe)",
+          "description": "位于 SilverPalaceLauncherGlobal\\<版本号>\\ 下的 Launcher.exe，用于验证账号登录会话。"
+        },
+        "xxmiLauncherExePath": {
+          "label": "XXMI 启动器可执行文件",
+          "description": "用于 3DMigoto 模型与贴图注入的 XXMI Launcher.exe（SPMI 适配后自动启用）。"
+        },
+        "gameClientExePath": {
+          "label": "游戏客户端引导程序 (SilverPalaceClient.exe)",
+          "description": "根目录游戏引导程序（需要由官方启动器传入登录令牌）。"
+        },
+        "shippingExePath": {
+          "label": "游戏主程序 DX12 (Shipping.exe)",
+          "description": "SilverPalaceClient-Win64-Shipping.exe，用于进程状态监控与 F10 实时热重载。"
+        },
+        "xxmiModsPath": {
+          "label": "XXMI / SPMI Mods 目录",
+          "description": "存放 3DMigoto / XXMI 角色目录联接（Junction）的生效文件夹。"
+        },
+        "ue5PakModsPath": {
+          "label": "UE5 SilveriumMods 目录 (.pak / .utoc / .ucas)",
+          "description": "位于 SilverPalace/Binaries/Win64/SilveriumMods 的防清理挂载目录（适配 1.0.1.11+）。"
+        },
+        "win64PluginsPath": {
+          "label": "Win64 二进制与 Pak 运行时目录",
+          "description": "SilverPalace/Binaries/Win64 目录，用于存放 winmm.dll、SilveriumRuntime.asi 等插件。"
+        },
+        "ue5ConfigDir": {
+          "label": "UE5 WindowsClient 配置目录",
+          "description": "包含 Engine.ini 与 GameUserSettings.ini 的 Saved/Config/WindowsClient 文件夹。"
+        },
+        "managedLibraryPath": {
+          "label": "Silverium 本地 Mod 仓库",
+          "description": "位于 AppData 的安全隔离仓库，存放解压后的 Mod 源文件与回滚备份。"
+        }
+      }
+    },
+    "modeSection": {
+      "title": "Mod 运行模式与游戏启动行为",
+      "deployRuntimeBtn": "部署 / 刷新 Win64 Pak 运行时",
+      "spmiInstalled": "已检测到 XXMI SPMI",
+      "spmiPending": "SPMI 待适配 — 智能启动将唤醒官方启动器",
+      "modes": {
+        "safe": {
+          "title": "安全 / 纯净模式",
+          "badge": "游戏目录 0 文件",
+          "desc": "从游戏目录彻底撤除所有 .pak、.asi 与 XXMI 联接，同时完整保留你当前的 Mod 启用列表。"
+        },
+        "hybrid": {
+          "title": "混合模式（默认推荐）",
+          "badge": "Pak + IoStore + XXMI",
+          "desc": "将 .pak/.utoc/.ucas 部署至 SilveriumMods，并配合 winmm.dll + SilveriumRuntime.asi 与 XXMI 同时生效。"
+        },
+        "xxmiOnly": {
+          "title": "仅 XXMI 模式",
+          "badge": "仅 3DMigoto",
+          "desc": "仅部署 XXMI 着色器/模型目录联接，并暂时撤除所有 UE5 .pak 与 Win64 .asi 文件。"
+        }
+      },
+      "launchTargets": {
+        "auto": {
+          "title": "智能启动（自动）",
+          "subtitle": "唤醒官方启动器（在混合模式下自动部署 SilveriumRuntime.asi），并在 SPMI 就绪后自动衔接 XXMI。",
+          "badge": "推荐"
+        },
+        "launcher": {
+          "title": "官方启动器",
+          "subtitle": "启动或唤醒 SilverPalaceLauncherGlobal\\Launcher.exe 以完成账号登录鉴权。"
+        },
+        "xxmi": {
+          "title": "XXMI 启动器",
+          "subtitle": "以 XXMI Launcher.exe (--nogui --xxmi SPMI) 启动，加载 3DMigoto 模型与贴图 Mod。"
+        },
+        "client": {
+          "title": "直连客户端（高级）",
+          "subtitle": "直接运行 SilverPalaceClient.exe —— 若无有效登录令牌，客户端将立即退出。",
+          "badge": "需登录令牌"
+        }
+      },
+      "customArgsTitle": "自定义 UE5 启动参数（可选）",
+      "saveArgsBtn": "保存参数",
+      "customArgsPlaceholder": "例如：-fileopenlog -dx12"
+    },
+    "overlaySection": {
+      "title": "游戏内悬浮窗 HUD",
+      "desc": "无需切屏（无边框窗口模式下），直接在游戏画面上方开关 Mod、切换 .ini 变体并发送 F10 重载脉冲。",
+      "globalHotkey": "全局呼出热键",
+      "bindBtn": "绑定",
+      "hudOpacity": "悬浮窗不透明度"
+    },
+    "discordSection": {
+      "title": "Discord Rich Presence",
+      "desc": "仅通过本地命名管道在 Discord 上展示当前《白银之城》游玩状态与已启用 Mod 数量（零遥测、零网络令牌）。",
+      "ipcStatusLabel": "本地 Discord IPC 状态",
+      "appIdLabel": "应用 ID: {{id}}",
+      "connected": "已连接至 Discord",
+      "standby": "待命中（请打开 Discord）",
+      "disabled": "已关闭"
+    },
+    "deploySection": {
+      "title": "XXMI Mod 部署方式",
+      "junction": {
+        "title": "Windows 目录联接 (NTFS Junction)",
+        "badge": "推荐 • 零磁盘重复占用",
+        "desc": "即时生效、无损的 NTFS 目录联接，无需额外复制文件即可让游戏目录保持整洁。"
+      },
+      "disabledPrefix": {
+        "title": "传统 DISABLED 前缀重命名",
+        "badge": "3DMigoto 传统标准",
+        "descBeforeCode": "通过为文件夹添加 XXMI 可识别的",
+        "descAfterCode": "前缀来原地切换 Mod 启停状态。"
+      }
+    },
+    "nsfwSection": {
+      "title": "NSFW 与成人内容预览过滤",
+      "blur": {
+        "title": "模糊 NSFW 缩略图（点击后显示）",
+        "desc": "在发现页与本地库中对成人标签卡片应用毛玻璃模糊，点击后临时揭示。"
+      },
+      "hide": {
+        "title": "完全隐藏 NSFW Mod",
+        "desc": "在 GameBanana 发现页信息流中彻底过滤带有成人标记的投稿。"
+      },
+      "show": {
+        "title": "直接显示全部预览图",
+        "desc": "不进行任何模糊或隐藏，完整展示所有 Mod 缩略图。"
+      }
+    },
+    "cloudSection": {
+      "title": "云端角色库、着色器哈希迁移与 1.0.1.11+ 运行时特征码同步",
+      "descPrefix": "无需重装 Silverium，即可获取最新《白银之城》角色、着色器哈希迁移规则以及",
+      "descSuffix": "内存特征码。",
+      "syncNowBtn": "立即同步云端数据库"
+    },
+    "aboutSection": {
+      "craftedLabel": "{{creator}} 匠心打造 • 专为《{{game}}》设计的 Mod 管理器",
+      "changelogBtn": "查看 v{{version}} 更新日志与代码透明度",
+      "supportBtn": "支持作者 {{creator}} 与社区链接",
+      "githubBtn": "GitHub 仓库"
+    },
+    "toasts": {
+      "selectTitlePrefix": "选择 {{label}}",
+      "updatedPath": "已更新 {{label}}。",
+      "browseError": "无法打开文件选择窗口。",
+      "locatedRoot": "已成功定位《白银之城》安装目录，并自动填充客户端、Shipping、SilveriumMods、Win64 与配置路径！",
+      "locateRootError": "未能定位游戏目录。",
+      "savedPaths": "已保存《白银之城》路径配置。",
+      "detectedPaths": "已自动探测游戏安装路径与 Mod 目录。",
+      "detectError": "路径自动探测失败。",
+      "createdFolders": "已在 {{basePath}} 创建 {{count}} 个分类角色文件夹",
+      "foldersUpToDate": "{{basePath}} 下的所有角色分类文件夹均已就绪",
+      "generateFoldersError": "生成角色文件夹失败。",
+      "emptyPath": "路径为空。",
+      "openExplorerError": "无法在 Windows 资源管理器中打开该路径。",
+      "savedLaunchArgs": "已保存自定义启动参数。",
+      "overlayHotkeySet": "已将悬浮窗热键设置为 {{hotkey}}。"
+    }
+  },
+  "library": {
+    "tabs": {
+      "characters": "可操控角色",
+      "npcs": "NPC 与首领",
+      "weapons": "武器与饰品",
+      "system": "引擎与插件"
+    },
+    "toolbar": {
+      "presets": "预设方案",
+      "scanDisk": "扫描磁盘",
+      "generateFolders": "生成目录",
+      "autoSort": "自动归类",
+      "fixAll": "一键修复全部",
+      "fixAllTooltip": "对所有已安装的 Mod 执行一键修复（修复前自动创建回滚备份）",
+      "installMod": "安装 Mod（压缩包）"
+    },
+    "filters": {
+      "searchPlaceholder": "搜索 Mod、角色名、标签、作者... (Ctrl+F)",
+      "allAttributes": "全部属性",
+      "attrTooltip": "按反应属性筛选",
+      "allFactions": "全部阵营",
+      "factionTooltip": "按白银之城阵营筛选",
+      "allRarity": "全部星级",
+      "rarityTooltip": "按角色星级筛选",
+      "rarity5": "5★ 五星",
+      "rarity4": "4★ 四星",
+      "activeOnly": "仅看已启用",
+      "clashesOnly": "仅看冲突项",
+      "clashesOnlyCount": "仅看冲突项 ({{count}})"
+    },
+    "sidebar": {
+      "allInTab": "当前分类全部",
+      "unassigned": "未分配 / 待整理",
+      "statsLine": "{{total}} 个 Mod • {{active}} 个已启用",
+      "reactorTitle": "{{attr}} 属性",
+      "unpinChar": "取消置顶角色",
+      "pinChar": "置顶常用角色",
+      "noRosterMatch": "没有符合当前筛选条件的角色条目。",
+      "addCustomBtn": "添加自定义角色",
+      "addModalTitle": "添加自定义名录条目",
+      "charNameLabel": "角色 / 实体名称",
+      "charNamePlaceholder": "例如：贝阿特丽丝夫人",
+      "charTitleLabel": "称号 / 副标题",
+      "charTitlePlaceholder": "例如：丝绒发条决斗家",
+      "attrLabel": "反应属性",
+      "rarityLabel": "星级",
+      "roleLabel": "定位 / 职能",
+      "rolePlaceholder": "例如：先锋输出",
+      "addEntryBtn": "确认添加"
+    },
+    "modeBanner": {
+      "safeTitle": "纯净模式生效中：",
+      "xxmiTitle": "仅 XXMI 模式生效中：",
+      "safeBody": "{{count}} 个已勾选的 Mod 已安全撤离磁盘（游戏目录保持 0 文件）。",
+      "xxmiBody": "{{count}} 个非 XXMI Mod 已暂存停用，XXMI 皮肤联接保持生效。",
+      "switchHybridBtn": "切换回混合模式"
+    },
+    "pakCallout": {
+      "title": "检测到 UE5 .PAK Mod 已部署 — 游戏内需要 Silverium Pak 运行时才能加载",
+      "activeBadge": "已有 {{count}} 个 .PAK 处于启用状态",
+      "descPart1": "你的 UE5",
+      "descPart2": "容器文件已部署至磁盘，但《白银之城》1.0.1.11+ 的 IoStore 机制需要在 Win64 下配合 ASI 加载器（如",
+      "descPart3": "）与客户端签名插件（SilveriumRuntime.asi）方可挂载未签名资源包。",
+      "deployBtn": "一键部署 Silverium Pak 运行时",
+      "diagnosticsBtn": "打开运行时与 Pak 诊断",
+      "installArchiveBtn": "手动安装运行时压缩包 / .ASI",
+      "dismissTooltip": "暂不提示"
+    },
+    "header": {
+      "unassignedMods": "未分配的 Mod",
+      "showingMods": "当前显示 {{count}} 个已安装的 Mod",
+      "shownBadge": "已显示 {{count}} 项",
+      "shownCount": "已显示 {{count}} 个 Mod"
+    },
+    "empty": {
+      "readyTitle": "Silverium Mod 仓库已准备就绪",
+      "readyDescBefore": "你可以直接从 GameBanana 下载安装，或将任意",
+      "readyDescMiddle": "压缩包拖拽到此窗口中，也可将已有 Mod 放入 XXMI 文件夹后按",
+      "readyDescAfter": "刷新扫描。",
+      "browseGbBtn": "浏览 GameBanana 资源",
+      "installArchiveBtn": "导入本地 Mod 压缩包",
+      "openXxmiBtn": "打开 XXMI Mods 目录",
+      "noModsTitle": "此处暂无 Mod",
+      "noModsDesc": "将 .zip、.7z 或 .rar 格式的 Mod 压缩包直接拖拽至此窗口，或点击上方「安装 Mod（压缩包）」。"
+    },
+    "dropzone": {
+      "title": "松手即可导入并安装至 Silverium",
+      "subtitle": "支持 .zip、.7z 与 .rar 格式的 XXMI、UE5 .pak 及 Win64 .asi Mod"
+    },
+    "fixReport": {
+      "title": "Mod 一键修复报告",
+      "noRepairs": "所有检查的 Mod 均无需修复。",
+      "repaired": "已修复",
+      "healthy": "状态正常"
+    },
+    "card": {
+      "fmtXxmi": "XXMI",
+      "fmtPak": "UE5 PAK",
+      "fmtAsi": "WIN64 ASI",
+      "fmtArchive": "压缩包",
+      "thumbTooltip": "点击设置缩略图，或选中卡片后按 Ctrl+V 粘贴剪贴板图片",
+      "nsfwUnblur": "NSFW — 点击解除模糊",
+      "clickOrPaste": "点击或 Ctrl+V 粘贴封面",
+      "rollback": "已备份",
+      "heldSafe": "已暂撤（纯净模式）",
+      "pausedXxmi": "已暂停（仅 XXMI）",
+      "suspendedTooltip": "在预设清单中处于启用状态，但因当前 Mod 运行模式而被暂时从游戏目录撤出",
+      "mounted": "已挂载 ({{folder}})",
+      "mountedTooltip": "已部署至游戏目录 Content\\Paks\\{{folder}}",
+      "removeFav": "取消收藏",
+      "markFav": "收藏 Mod",
+      "unlockMod": "解除锁定",
+      "lockMod": "锁定（防全部禁用/随机误改）",
+      "win64Plugin": "Win64 引擎插件",
+      "disabledStamp": "DISABLED",
+      "openFolderTooltip": "打开 Mod 所在目录",
+      "viewerPakTooltip": "3D 骨骼网格、贴图与 UE5 Pak 差异预览",
+      "viewerTooltip": "3D 旋转预览与资源检查器",
+      "viewerPakLabel": "3D 与 Pak 预览",
+      "autoFixTooltip": "一键修复 Mod 与着色器哈希",
+      "iniTooltip": "编辑 .ini 快捷键与变体 ({{count}})",
+      "restoreBackupTooltip": "恢复回滚快照",
+      "createBackupTooltip": "创建回滚快照",
+      "reassignTooltip": "重新分配所属角色",
+      "deleteTooltip": "删除 Mod",
+      "clashesBtn": "查看冲突详情 ({{count}})",
+      "disableBtn": "禁用 Mod",
+      "enableBtn": "启用 Mod"
+    },
+    "toasts": {
+      "scanned": "已完成 XXMI、UE5 容器及本地仓库磁盘扫描。",
+      "scanFailed": "磁盘扫描失败：{{error}}",
+      "generatedFolders": "已生成 {{count}} 个《白银之城》角色目录。",
+      "generateFailed": "生成目录失败：{{error}}",
+      "autoSorted": "已自动将 {{count}} 个未分类 Mod 归类到对应角色。",
+      "autoSortNone": "没有未分类 Mod 匹配到角色关键词。",
+      "autoSortFailed": "自动归类失败：{{error}}",
+      "fixSummaryFallback": "已检查 {{checked}} 个 Mod，修复 {{fixed}} 个。",
+      "autoFixFailed": "自动修复失败：{{error}}",
+      "installedArchives": "成功安装 {{count}} 个 Mod 压缩包。",
+      "installFailed": "安装失败：{{error}}",
+      "pickerFailed": "无法打开压缩包选择对话框：{{error}}",
+      "enterCharName": "请输入角色名称。",
+      "addedCustomChar": "已将「{{name}}」添加到角色名录。",
+      "updateFailed": "更新失败：{{error}}",
+      "unlockedMod": "已解锁 {{name}}。",
+      "lockedMod": "已锁定 {{name}}（将免受全部禁用与随机切换影响）。",
+      "updatedThumb": "已更新 {{name}} 的预览缩略图。",
+      "thumbFailed": "缩略图更新失败：{{error}}",
+      "restoredBackup": "已恢复 {{name}} 的回滚快照。",
+      "createdBackup": "已为 {{name}} 创建回滚快照。",
+      "rollbackError": "回滚操作出错：{{error}}",
+      "reassignedMod": "已重新分配 {{name}} 的所属角色。",
+      "reassignFailed": "角色分配失败：{{error}}",
+      "unlockBeforeDelete": "请先解锁此 Mod 再执行删除。",
+      "removedMod": "已从库中移除 {{name}}。",
+      "deleteFailed": "删除失败：{{error}}"
+    }
+  },
+  "discover": {
+    "categories": "分类目录",
+    "gbIdLine": "GameBanana • 游戏 ID {{id}}",
+    "allMods": "全部 Mod",
+    "quickCharSearch": "角色快捷筛选",
+    "title": "发现《白银之城》Mod",
+    "subtitle": "实时同步 GameBanana 社区资源 • 一键下载并自动安装",
+    "searchPlaceholder": "搜索角色、外观、界面美化...",
+    "searchBtn": "搜索",
+    "refreshTooltip": "刷新列表",
+    "pills": {
+      "all": "全部",
+      "top": "热门点赞",
+      "featured": "精选推荐",
+      "newest": "最新发布",
+      "installed": "已安装"
+    },
+    "nsfwLabel": "NSFW：",
+    "nsfwBlur": "模糊",
+    "nsfwHide": "隐藏",
+    "nsfwOff": "显示",
+    "hideInstalled": "隐藏已安装",
+    "sort": {
+      "default": "默认排序",
+      "newest": "最新发布优先",
+      "mostLiked": "最多点赞",
+      "mostViewed": "最多浏览",
+      "mostDownloaded": "最多下载"
+    },
+    "errorTitle": "无法加载 GameBanana 列表",
+    "errorFallback": "无法连接 GameBanana《白银之城》专区。",
+    "retryBtn": "重新连接",
+    "emptyTitle": "未找到匹配的 Mod",
+    "emptySearchDesc": "当前页没有找到与「{{query}}」匹配的《白银之城》投稿。",
+    "emptyFilterDesc": "请尝试调整分类、NSFW 过滤或搜索关键词。",
+    "resetFiltersBtn": "重置筛选条件",
+    "pagination": {
+      "summary": "第 {{page}} 页显示 {{shown}} 个结果",
+      "totalSuffix": " • 资源库共 {{total}} 项",
+      "prev": "上一页",
+      "next": "下一页"
+    },
+    "nsfwToast": "NSFW 过滤已切换为：{{mode}}。",
+    "nsfwModeNames": {
+      "show": "全部显示",
+      "blur": "模糊遮罩",
+      "hide": "完全隐藏"
+    },
+    "card": {
+      "archiveLabel": "Silverium 档案",
+      "installed": "已安装",
+      "featured": "精选",
+      "nsfw": "NSFW",
+      "viewsTooltip": "{{count}} 次浏览",
+      "likesTooltip": "{{count}} 次点赞",
+      "nsfwUnblur": "NSFW — 点击解除模糊",
+      "defaultCategory": "Mod",
+      "unknownAuthor": "匿名作者",
+      "downloading": "正在下载压缩包…",
+      "extracting": "正在解压并安装…",
+      "installedToast": "已安装至本地库",
+      "downloadFailed": "下载失败",
+      "viewDetails": "查看详情",
+      "viewInstall": "详情 / 安装",
+      "agoMinutes": "{{count}} 分钟前",
+      "agoHours": "{{count}} 小时前",
+      "agoDays": "{{count}} 天前"
+    }
+  },
+  "live": {
+    "eyebrow": "实时运行时与虚幻引擎控制台",
+    "title": "实时引擎桥接与 UE5 优化",
+    "hideHudBtn": "隐藏游戏内悬浮窗",
+    "openHudBtn": "打开游戏内悬浮窗",
+    "gameActive": "{{process}} 运行中",
+    "gameActivePid": "{{process}} 运行中 (PID {{pid}})",
+    "gameOffline": "游戏进程未运行",
+    "zombieMsgBefore": "检测到残留的无窗口后台进程",
+    "zombieMsgAfter": "(PID {{pids}})。重新部署运行时或重启游戏前建议先清理。",
+    "terminatingBtn": "正在清理…",
+    "killZombiesBtn": "一键清理残留进程",
+    "pakSection": {
+      "title": "Silverium 原生 UE5 Pak 运行时",
+      "activeBadge": "运行时已激活",
+      "notDeployedBadge": "尚未部署",
+      "defaultAdvice": "将 winmm.dll 与 SilveriumRuntime.asi 部署至 Binaries\\Win64，使 .pak 与 IoStore (.utoc/.ucas) 外观从 SilveriumMods 安全挂载，不受 1.0.1.11+ 清理影响。",
+      "syncPatternsBtn": "同步云端特征码",
+      "switchHybridTooltip": "请先在顶部栏切换为「混合模式」再部署 Win64 Pak 运行时",
+      "deployTooltip": "安装 winmm.dll 与 SilveriumRuntime.asi 至 Binaries\\Win64",
+      "verifyRefreshBtn": "校验 / 刷新运行时",
+      "deployBtn": "一键部署 Pak 运行时",
+      "asiLoaderLabel": "Win64 ASI 代理加载器",
+      "activeDefault": "winmm.dll（已就绪）",
+      "notInstalled": "未安装",
+      "shieldLabel": "FPak + IoStore + 防卸载护盾",
+      "containersLabel": "生效中的 UE5 .PAK / IoStore 容器",
+      "stagedCount": "{{count}} 个容器位于 Binaries\\Win64\\SilveriumMods",
+      "mountedSuffix": "（已挂载 {{count}} 个）"
+    },
+    "bridgeSection": {
+      "title": "游戏热重载桥接与 F10 脉冲",
+      "descBefore": "免内存 Hook，直接通过 Win32",
+      "descMiddle": "向",
+      "descAfter": "发送消息以触发 XXMI 着色器即时刷新。",
+      "pulseBtn": "立即发送 F10 热重载",
+      "targetBinary": "目标主程序 (Shipping)",
+      "lastPulse": "上次 F10 脉冲",
+      "neverPulsed": "本次会话尚未触发",
+      "dispatchMethod": "Win32 按键发送模式",
+      "postMessageTitle": "PostMessage",
+      "postMessageDesc": "后台窗口直发（无需切屏）",
+      "sendInputTitle": "SendInput",
+      "sendInputDesc": "聚焦前台 + 模拟硬件按键",
+      "autoReloadTitle": "切换 Mod 时自动热重载",
+      "autoReloadDescBefore": "当游戏正在运行时，每次启停 Mod 或修改快捷键后自动发送",
+      "autoReloadDescAfter": "刷新信号。",
+      "zeroHooks": "F10 热重载通道完全不注入游戏内存"
+    },
+    "keybindsSection": {
+      "title": "已启用 Mod 快捷键矩阵",
+      "descBefore": "在一张总览表中查看并改绑所有已启用 XXMI Mod 的",
+      "descAfter": "快捷键与循环变量。",
+      "activeCountBadge": "{{count}} 个生效绑定",
+      "emptyTitleBefore": "当前没有已启用的 Mod 暴露",
+      "emptyTitleAfter": "快捷键配置段。",
+      "emptyDisabledHint": "仓库中另有 {{count}} 个已禁用的 Mod 包含可配置 .ini 快捷键——在 Mod 库中启用后即可在此实时编辑。",
+      "emptyNoModsHint": "安装带有外观变体开关（如披风、发型、饰品切换）的 XXMI 角色 Mod 后，即可在此直接改键。",
+      "colMod": "Mod 名称",
+      "colSection": "INI 配置段与路径",
+      "colVars": "切换变量",
+      "colKey": "触发按键",
+      "colDefault": "默认值",
+      "colAction": "操作",
+      "keyPlaceholder": "例如 VK_UP 或 8"
+    },
+    "ue5Section": {
+      "titlePrefix": "虚幻引擎 5 画质与帧率优化",
+      "descBefore": "精选适用《白银之城》的 UE5",
+      "descMiddle": "参数预设，提升画面锐度、缓解着色器卡顿并优化帧生成时间。首次写入前自动备份",
+      "descAfter": "。",
+      "openConfigBtn": "打开配置目录",
+      "restoreBtn": "恢复原始备份",
+      "applyBtn": "应用选中预设 ({{count}})",
+      "targetFile": "目标配置文件：",
+      "dirFound": "已找到配置目录",
+      "dirPending": "应用时将自动创建（或检查设置路径）",
+      "activeInIni": "已在 INI 生效",
+      "categories": {
+        "clarity": "画面清晰度",
+        "performance": "性能优化",
+        "framerate": "帧率响应"
+      },
+      "risks": {
+        "safe": "安全",
+        "moderate": "中等"
+      }
+    },
+    "ue5Presets": {
+      "crisp-victorian-clarity": {
+        "title": "维多利亚暗夜高清锐化",
+        "subtitle": "减弱过重的色差、胶片颗粒与镜头光晕雾化，让白银城维多利亚建筑轮廓更加清晰锐利。"
+      },
+      "shadow-fog-stabilizer": {
+        "title": "阴影与体积雾稳定",
+        "subtitle": "平滑级联阴影过渡并抑制白银城煤气灯街区的体积雾噪点闪烁。"
+      },
+      "shader-stutter-mitigation": {
+        "title": "DX12 着色器卡顿缓解",
+        "subtitle": "启用异步 PSO 预编译与管线缓存预热，大幅减少跑图与切场景时的微小卡顿。"
+      },
+      "taa-tsr-sharpening": {
+        "title": "TAA / TSR 精细锐化",
+        "subtitle": "收紧时域超分辨率反馈并适度增强后处理锐化，让角色服装与 Mod 纹理更清晰。"
+      },
+      "frame-pacing-lock": {
+        "title": "帧生成节奏与输入延迟优化",
+        "subtitle": "减少渲染队列积压，让高速战斗切换时的帧时间曲线更稳定、操作更跟手。"
+      }
+    },
+    "toasts": {
+      "killedZombies": "已清理 {{count}} 个残留的《白银之城》后台进程。",
+      "killZombiesError": "无法结束残留后台进程。",
+      "killZombiesFailed": "清理残留进程失败。",
+      "savedKeybind": "已为 {{modName}} 保存快捷键 [{{section}}]",
+      "saveKeybindError": "保存 .ini 快捷键失败",
+      "appliedTweaks": "已应用 {{count}} 项 UE5 Engine.ini 优化预设。",
+      "writeIniError": "无法写入 Engine.ini。",
+      "tweaksFailed": "更新 Engine.ini 失败",
+      "restoredBackup": "已恢复原始 Engine.ini 备份。",
+      "noBackupFound": "未找到 Engine.ini 备份文件。",
+      "restoreFailed": "恢复备份失败"
+    }
+  },
+  "overlay": {
+    "title": "SILVERIUM 悬浮窗",
+    "statusSummary": "已启用 {{count}} 项 • {{status}}",
+    "gameLive": "游戏运行中",
+    "staged": "待命就绪",
+    "modeTooltip": "当前模式：{{mode}} — 点击循环切换 纯净 / 混合 / 仅 XXMI",
+    "modeSafe": "纯净",
+    "modeHybrid": "混合",
+    "modeXxmi": "XXMI",
+    "hideTooltip": "隐藏游戏内悬浮窗",
+    "opacity": "透明度",
+    "allMods": "全部 Mod ({{count}})",
+    "pulseF10": "F10 刷新",
+    "pulseF10Tooltip": "立即发送 F10 热重载信号",
+    "emptyTitle": "尚未安装任何 Mod",
+    "emptyDesc": "在 Silverium 主界面安装 Mod 后，即可随时按 [{{hotkey}}] 在游戏内快速开关或切换服装变体。",
+    "expandTooltip": "展开变体 / 部件开关",
+    "heldByMode": "当前模式已暂撤",
+    "defaultVariant": "外观变体",
+    "noVariants": "该 Mod 未检测到可切换的 .ini 部件变量。",
+    "dragHint": "拖动顶部栏可移动位置",
+    "hideHint": "按 [{{hotkey}}] 隐藏",
+    "variantFailed": "切换变体失败：{{error}}"
+  },
+  "roster": {
+    "attributes": {
+      "Ignis": {
+        "label": "燃烧 · Ignis",
+        "description": "炽焰炼金的烈燃与绯红余烬。"
+      },
+      "Glacies": {
+        "label": "凝结 · Glacies",
+        "description": "极寒冰霜与凝晶般的静谧。"
+      },
+      "Radiatio": {
+        "label": "辐射 · Radiatio",
+        "description": "煌金辉光与耀目日冕辐射。"
+      },
+      "Alba": {
+        "label": "纯化 · Alba",
+        "description": "液银月华的谐振与澄澈以太。"
+      },
+      "Gravitas": {
+        "label": "重力 · Gravitas",
+        "description": "引力坍缩与深渊般的沉坠。"
+      },
+      "Fulmen": {
+        "label": "电击 · Fulmen",
+        "description": "高压电弧迸裂与骤雨雷霆。"
+      },
+      "Ferrugo": {
+        "label": "腐化 · Ferrugo",
+        "description": "蚀铁锈毒与发条齿轮的尘砂。"
+      },
+      "Neutral": {
+        "label": "通用 · Neutral",
+        "description": "白银城通用或无属性关联资源。"
+      }
+    },
+    "characters": {
+      "cinderella": {
+        "name": "厄什栗",
+        "title": "蝼蚁的复仇"
+      },
+      "red-rose": {
+        "name": "红蔷薇",
+        "title": "玫瑰是战斗的武器"
+      },
+      "alf": {
+        "name": "阿芙",
+        "title": "为你而生的故事"
+      },
+      "cordelia": {
+        "name": "考狄莱",
+        "title": "艰难时刻"
+      },
+      "gratia": {
+        "name": "库拉蒂",
+        "title": "女王的恩宠"
+      },
+      "argos": {
+        "name": "尔阁",
+        "title": "阿耳戈斯之眼"
+      },
+      "bentham": {
+        "name": "边沁",
+        "title": "石英之网"
+      },
+      "firtho": {
+        "name": "法索",
+        "title": "科学柳叶刀"
+      },
+      "captain-kaboom": {
+        "name": "咯噔队长",
+        "title": "扳手与童谣"
+      },
+      "skink": {
+        "name": "蓝舌",
+        "title": "口蜜剑"
+      },
+      "cynthia-ii": {
+        "name": "馨西亚二世",
+        "title": "未熟的金枝"
+      },
+      "tinsley": {
+        "name": "汀思黎",
+        "title": "远大前程"
+      },
+      "gucia": {
+        "name": "古科",
+        "title": "自象牙塔"
+      },
+      "detective-female": {
+        "name": "侦探（女）",
+        "title": "乌鸦的利爪"
+      },
+      "detective-male": {
+        "name": "侦探（男）",
+        "title": "鸦喙"
+      },
+      "feys": {
+        "name": "菲斯",
+        "title": "河中不系舟"
+      },
+      "susan": {
+        "name": "梭闪",
+        "title": "迷途不鸣鸟"
+      },
+      "bunsen": {
+        "name": "绊生",
+        "title": "暮色晨星"
+      },
+      "rex": {
+        "name": "雷可司",
+        "title": "黑与白的秤尺"
+      },
+      "lorin": {
+        "name": "劳伦警长",
+        "title": "不可或缺的一角"
+      },
+      "grimm": {
+        "name": "格林",
+        "title": "铁笔与喉舌"
+      },
+      "morgane": {
+        "name": "摩戈",
+        "title": "窥心的魔女"
+      },
+      "npcs-mounts": {
+        "name": "液态银马 / 夜影飞马",
+        "title": "Starlight Steed 与夜影飞马"
+      },
+      "npcs-royalty": {
+        "name": "菲莉亚娜女王与剧情 NPC",
+        "title": "白银城王室与居民"
+      },
+      "npcs-enemies": {
+        "name": "Vita et Mors 与首领",
+        "title": "主要首领与敌对势力"
+      },
+      "weapons-melee": {
+        "name": "刀剑、手杖与火器",
+        "title": "武器武装"
+      },
+      "weapons-gliders": {
+        "name": "配饰与器物",
+        "title": "装备外观"
+      },
+      "system-ui": {
+        "name": "UI、HUD 与菜单界面",
+        "title": "界面交互重制"
+      },
+      "system-shaders": {
+        "name": "着色器、光照与画质",
+        "title": "视觉增强效果"
+      },
+      "system-audio": {
+        "name": "音效、语音与背景音乐",
+        "title": "声景音频包"
+      },
+      "unassigned": {
+        "name": "未分配 / 通用",
+        "title": "待整理的 Mod"
+      }
+    },
+    "factions": {
+      "oz_school_of_metallurgy": "盎世冶金学校",
+      "miss_maid_institute": "女仆协会",
+      "united_mining_industry_umi": "联合矿物公司",
+      "the_corner_clinic": "斜角诊所",
+      "crag_edgers": "棱地帮",
+      "house_luna": "朔那家族",
+      "hunters_guild": "猎人行会",
+      "river_constabulary": "环河警局",
+      "house_flora_royalty_aristocracy": "绯落拉",
+      "royalty_aristocracy": "王室",
+      "fableborne": "Fableborne",
+      "silvernia_detective": "侦探",
+      "s_t_a_t_s": "S.T.A.T.S.",
+      "equestrian_stables": "坐骑马厩",
+      "silvernia_adversaries": "白银城敌对势力",
+      "armory": "军械库",
+      "silverium_core": "Silverium 核心",
+      "archive": "档案库",
+      "custom_archive": "自定义档案"
+    },
+    "roleParts": {
+      "hero": "英雄",
+      "guardian": "护卫",
+      "saviour": "救星",
+      "witness": "证人",
+      "outlaw": "凶手",
+      "victim": "亡者",
+      "striker_dps": "主 C · 直伤",
+      "combat_support": "战场支援",
+      "resonance_striker": "邪阵输出",
+      "skill_breaker": "压制 · 破刃",
+      "survival_sustain": "生存 · 护盾",
+      "universal_support": "支援 · 增伤",
+      "sustain_healer": "治疗 · 续航",
+      "resonance_suppressor": "副 C · 破势",
+      "resonance_support": "邪阵 · 支援",
+      "skill_striker": "直伤输出",
+      "resonance_dps": "邪阵输出",
+      "resonance_breaker": "压制 · 破刃",
+      "vanguard": "先锋",
+      "vanguard_dps": "先锋输出",
+      "mount": "坐骑",
+      "story_npc": "剧情 NPC",
+      "enemy_boss": "首领 / 敌人",
+      "weapon": "武器",
+      "accessory": "配饰",
+      "system": "系统",
+      "visuals": "视觉",
+      "audio": "音频",
+      "general": "通用",
+      "custom": "自定义"
+    }
+  },
+  "toast": {
+    "loadLibraryFailed": "加载 Mod 库失败：{{error}}",
+    "saveSettingsFailed": "保存设置失败：{{error}}",
+    "modEnabled": "已启用 {{name}}",
+    "modDisabled": "已禁用 {{name}}",
+    "toggleFailed": "切换状态失败：{{error}}",
+    "modeSafe": "纯净模式",
+    "modeHybrid": "混合模式",
+    "modeXxmiOnly": "仅 XXMI 模式",
+    "modeActiveWarning": "{{label}}已生效（{{warning}}）",
+    "modeSafeSwitched": "已切换至纯净模式 —— {{withheld}} 个 Mod 已安全撤出游戏目录。",
+    "modeSwitched": "已切换至{{label}}（已部署 {{deployed}} 项）。",
+    "modeSwitchedWithPaused": "已切换至{{label}}（已部署 {{deployed}} 项，暂停 {{withheld}} 项）。",
+    "modeSwitchFailed": "切换运行模式失败：{{error}}",
+    "deployedRuntime": "已部署 Silverium Pak 运行时（共 {{count}} 个文件）至 Binaries\\Win64。",
+    "deployRuntimeError": "无法部署 Pak 运行时。",
+    "deployRuntimeFailed": "部署运行时失败：{{error}}",
+    "f10NotActive": "游戏进程未启动，无法发送 F10 重载信号。",
+    "f10Sent": "已向《白银之城》发送 F10 热重载脉冲。",
+    "f10Failed": "F10 重载失败：{{error}}",
+    "syncingCloudDb": "正在同步《白银之城》云端哈希库...",
+    "cloudSynced": "云端数据库同步完成。",
+    "cloudSyncFailed": "云端数据库同步失败：{{error}}",
+    "initWarning": "初始化提示：{{error}}",
+    "gbInstalled": "已从 GameBanana 安装「{{modName}}」。",
+    "gbDownloadError": "下载 {{modName}} 时出错：{{error}}"
+  },
+  "modals": {
+    "clash": {
+      "title": "Mod 冲突检查器",
+      "subtitle": "涉及冲突的 Mod：",
+      "empty": "该 Mod 当前已无有效冲突。",
+      "reasons": {
+        "shader-hash": "着色器哈希碰撞",
+        "same-character": "同角色槽位冲突",
+        "file-collision": "部署文件路径重叠"
+      },
+      "disablePeer": "禁用",
+      "disabledPeer": "已禁用",
+      "disableThisMod": "禁用当前 Mod"
+    },
+    "presets": {
+      "title": "Mod 搭配预设方案",
+      "subtitle": "一键保存与切换完整的《白银之城》Mod 启用组合",
+      "snapshotHeading": "保存当前搭配快照（已启用 {{count}} 个 Mod）",
+      "namePlaceholder": "预设名称（例如：暗夜盛典）",
+      "notePlaceholder": "备注说明（可选）",
+      "saveBtn": "保存当前搭配",
+      "empty": "暂无已保存的预设方案。请在上方保存当前已启用的 Mod 组合。",
+      "modsCount": "{{count}} 个 Mod",
+      "applyBtn": "应用",
+      "deleteTooltip": "删除预设",
+      "toasts": {
+        "enterName": "请先输入预设名称。",
+        "saved": "已保存搭配预设「{{name}}」（包含 {{count}} 个启用 Mod）。",
+        "saveFailed": "保存预设失败：{{error}}",
+        "applied": "已应用预设「{{name}}」。",
+        "applyFailed": "应用预设失败：{{error}}",
+        "deleted": "已删除预设「{{name}}」。",
+        "deleteFailed": "删除预设失败：{{error}}"
+      }
+    },
+    "iniDrawer": {
+      "subtitle": "XXMI .ini 快捷键与实时变体开关",
+      "emptyTitle": "未找到 .ini 快捷键",
+      "emptyDesc": "该 Mod 的 .ini 文件中未包含可配置的 [Key*] 切换配置段。",
+      "triggerKey": "触发按键",
+      "keyPlaceholder": "例如：VK_F1、1、x、no_modifiers 7",
+      "variablesHeading": "配置段内变量",
+      "savingBtn": "正在保存...",
+      "saveAndPulseBtn": "保存并发送 F10",
+      "footerHint": "保存后将直接写入该 Mod 的 .ini 文件",
+      "toasts": {
+        "updated": "已将 [{{section}}] 的快捷键更新为「{{key}}」并发送 F10 重载。",
+        "saveFailed": "保存 .ini 快捷键失败：{{error}}"
+      }
+    },
+    "guides": {
+      "title": "Silverium 使用手册",
+      "subtitle": "《白银之城》Mod 安装、F10 实时热重载与冲突安全速查指南",
+      "closeBtn": "关闭手册",
+      "sections": {
+        "s1": {
+          "title": "1. 安装与部署 Mod（零额外磁盘占用）",
+          "body": "将任意 .zip、.7z 或 .rar 压缩包直接拖拽到「MOD 库」窗口，或在「发现」页直接从 GameBanana 下载安装。Silverium 会自动识别 XXMI (3DMigoto .ini)、UE5 .pak/.ucas/.utoc 与 Win64 .asi 格式，并通过 Windows 目录联接（Junction）即时无损部署。"
+        },
+        "s2": {
+          "title": "2. 游戏运行中 F10 实时热重载",
+          "body": "无需退出《白银之城》，即可在 Silverium 中随时开关 XXMI 皮肤 Mod。开启「自动热重载」后，Silverium 会向 SilverPalaceClient-Win64-Shipping.exe 后台发送 F10 信号，无需切屏即可刷新贴图与模型（UE5 .pak 变更需重启游戏生效）。"
+        },
+        "s3": {
+          "title": "3. 编辑 Mod 快捷键与服装变体（.ini 抽屉）",
+          "body": "点击任意 XXMI Mod 卡片上的键盘图标，即可查看并改绑 [Key*] 开关（例如服装部件、配饰变体切换）。保存后会直接更新 .ini 文件并立即触发 F10 刷新。"
+        },
+        "s4": {
+          "title": "4. 反作弊与冲突安全提示",
+          "body": "XXMI 着色器替换与外观类 UE5 .pak Mod 均在各自隔离目录运行；Win64 .asi / .dll 插件卡片会带有安全提示标识。若两个已启用 Mod 指向同一角色或存在着色器哈希冲突，可点击卡片上的「查看冲突详情」快速排查。"
+        },
+        "s5": {
+          "title": "5. 异常 Mod 二分法排查工具",
+          "body": "若游戏版本更新后出现皮肤破面或贴图缺失，请点击顶部栏的「故障排查」。Silverium 会对已启用的 Mod 执行自动化二分法测试，几步之内即可精准定位问题 Mod。"
+        }
+      }
+    },
+    "support": {
+      "title": "支持 {{appName}}",
+      "creatorBadge": "由 {{creator}} 创作与维护",
+      "subtitle": "帮助 {{creator}} 让 Silverium 保持免费、无广告，并持续跟进《{{game}}》每次版本更新。",
+      "openError": "无法打开 {{label}}。",
+      "honorRollTitle": "赞助者荣誉榜",
+      "honorRollWithPatrons": "衷心感谢白银城的赞助者们",
+      "honorRollEmptyBadge": "创始赞助者名录",
+      "noPatronsText": "暂无登记的赞助者 —— 在 Patreon 上支持 {{creator}}，成为 Silverium 荣誉榜的创始成员。",
+      "becomePatronBtn": "成为创始赞助者",
+      "links": {
+        "patreon": {
+          "label": "Patreon",
+          "subtitle": "按月支持作者 3 —— 解锁 Discord 赞助者专属频道、抢先体验版与软件内荣誉榜展示",
+          "badge": "官方"
+        },
+        "kofi": {
+          "label": "Ko-fi",
+          "subtitle": "在 Ko-fi 上向作者 3 进行一次性打赏支持"
+        },
+        "discord": {
+          "label": "Discord 社区",
+          "subtitle": "加入 Silverium 与《白银之城》Mod 官方交流 Discord"
+        },
+        "github": {
+          "label": "GitHub 开源仓库",
+          "subtitle": "获取官方发布版、源码、Issue 反馈与云端数据库"
+        }
+      }
+    },
+    "transparency": {
+      "title": "Silverium v{{version}} 更新日志与代码透明度",
+      "creatorBadge": "by {{creator}}",
+      "subtitle": "版本更新说明、零注入安全架构及可核验的核心代码摘要",
+      "tabChangelog": "v{{version}} 更新内容",
+      "tabTransparency": "代码与安全透明度",
+      "networkTitle": "严格双域名网络边界 • 零遥测 • 零内存注入",
+      "networkDescBefore": "Silverium 仅向",
+      "networkDescMiddle": "（《白银之城》Game ID 24145 Mod 浏览与下载）以及",
+      "networkDescAfter": "（云端角色名录与版本检查）发起 HTTPS 请求。Discord 富状态仅通过本地 Windows 命名管道通信，无任何外部数据上报。",
+      "releasesLink": "前往 GitHub 查看官方发布页",
+      "changelog": {
+        "v1_3_3": {
+          "title": "适配《白银之城》1.0.1.11+ Pak 加载器、WebGL 3D 预览与界面精简",
+          "h0": "完整兼容《白银之城》1.0.1.11+（SilveriumRuntime.asi）：内置开源 C++ 运行时，支持 FPak + FIoStore (.utoc/.ucas) 双重签名绕过、脱离 Content\\Paks 的安全挂载（Binaries\\Win64\\SilveriumMods）以及 cloud-db.json 在线特征码热更新。",
+          "h1": "IoStore 容器名称保留与旧版 ~mods 自动迁移：自动将旧版 Content\\Paks\\~mods 中的 Mod 迁移至防清理目录，完整保留已烘焙的 .utoc/.ucas 与 pakchunk* 容器命名。",
+          "h2": "WebGL 硬件 3D 服装预览器（.glb / .obj / XXMI）与部件开关：升级 3D 渲染管线、统一全身比例缩放、支持子网格隐藏/显示勾选、拖放 .glb/.obj 预览，并为 Oodle .pak 提供多图画廊兜底展示。",
+          "h3": "界面文案精简、残留进程一键清理与 Discord RPC 修复：简化各标签页操作文案，新增后台卡死 SilverPalaceClient-Win64-Shipping.exe 进程清理，并修复本地 Discord IPC 封包问题。"
+        },
+        "v1_2_0": {
+          "title": "三大 Mod 运行模式、智能启动与 Pak 诊断",
+          "h0": "智能启动可跨磁盘自动扫描 SilverPalaceLauncherGlobal\\<版本号>\\Launcher.exe 安装路径，并唤醒最小化至系统托盘的官方启动器。",
+          "h1": "新增 3 种专用模式（纯净模式 / 混合模式 / 仅 XXMI）：一键切换磁盘部署状态，同时完整记忆你已勾选的 Mod 清单。"
+        },
+        "v1_1_0": {
+          "title": "角色头像名录、一键修复与游戏内悬浮窗",
+          "h0": "内置《白银之城》官方角色立绘头像、一键 Mod 修复引擎以及快捷键呼出的悬浮控制窗。"
+        },
+        "v1_0_0": {
+          "title": "首个公开发布版本",
+          "h0": "实现零拷贝 Windows 目录联接、GameBanana 实时浏览、冲突检测以及 UE5 Engine.ini 帧率优化。"
+        }
+      },
+      "sections": {
+        "win64-guard": {
+          "title": "1. Win64 官方二进制与代理文件保护白名单",
+          "summary": "Silverium 强制锁定官方游戏主程序、Silverium 运行时及受限代理 DLL 名称白名单，防止任何第三方压缩包覆盖或破坏官方文件。"
+        },
+        "open-source-runtime": {
+          "title": "2. 开源客户端 Pak 加载器 (native/SilveriumRuntime)",
+          "summary": "SilveriumRuntime.asi 由 native/SilveriumRuntime/SilveriumRuntime.cpp 通过 GitHub Actions 透明编译，仅从 Binaries\\Win64\\SilveriumMods 挂载外观容器，绝不篡改 Content\\Paks。"
+        },
+        "junction-backup": {
+          "title": "3. 零拷贝目录联接与 .silverium.bak 配置备份",
+          "summary": "所有 Mod 源文件安全存放在 %APPDATA%\\Silverium 隔离目录；切换至纯净模式可一键清除游戏目录中的所有部署文件，同时保留你的启用配置。"
+        },
+        "network-boundary": {
+          "title": "4. 严格双域名网络边界与本地 Discord 管道",
+          "summary": "所有外部 HTTPS 请求仅限 gamebanana.com 与 github.com / raw.githubusercontent.com，不包含任何分析统计或遥测代码。"
+        }
+      }
+    },
+    "troubleshooter": {
+      "title": "异常 Mod 二分法定位器",
+      "subtitle": "通过二分检索快速锁定导致闪退、着色器异常或贴图缺失的 Mod",
+      "closeTooltip": "关闭排查器",
+      "idleDescBefore": "Silverium 将把你当前启用的",
+      "idleActiveCount": "{{count}} 个 Mod",
+      "idleDescMiddle": "逐轮对半启用并发送",
+      "idleDescAfter": "信号，帮你在 O(log n) 步内精准定位问题源头。",
+      "startBtn": "开始二分法排查（当前 {{count}} 个已启用）",
+      "stepLabel": "第 {{step}} 步",
+      "testingCount": "正在测试 {{active}} / {{total}} 个疑似项",
+      "testingPromptBefore": "请切回《白银之城》查看画面（必要时可按",
+      "testingPromptAfter": "刷新）。异常或贴图错乱是否仍然存在？",
+      "yesBrokenBtn": "是的，依然异常",
+      "noCleanBtn": "没有，已恢复正常",
+      "resendF10Btn": "重新发送 F10 脉冲",
+      "abortBtn": "中止并恢复原状",
+      "culpritLabel": "已定位问题 Mod",
+      "noCulprit": "未能锁定单一问题 Mod",
+      "folderLabel": "文件夹：",
+      "disableCulpritBtn": "禁用该 Mod 并恢复其余",
+      "restoreAllBtn": "全部恢复原状",
+      "toasts": {
+        "stepError": "排查步骤出错：{{error}}",
+        "needTwoMods": "请至少启用 2 个 Mod 才能运行二分法排查。",
+        "step1Started": "二分排查第 1 步：已启用 {{active}} / {{total}} 个 Mod，请进游戏查看效果。",
+        "culpritDisabled": "已禁用问题 Mod，并恢复其余 Mod 的原始状态。",
+        "restoredOriginal": "已恢复所有 Mod 的原始启用状态。"
+      }
+    },
+    "detail": {
+      "defaultCategory": "GameBanana Mod",
+      "modFallbackTitle": "Mod #{{id}}",
+      "installedBadge": "已安装",
+      "unknownSubmitter": "未知投稿者",
+      "viewsCount": "{{count}} 次浏览",
+      "likesCount": "{{count}} 次点赞",
+      "postsCount": "{{count}} 条评论",
+      "gbButton": "GameBanana 原帖",
+      "closeAria": "关闭详情弹窗",
+      "modPreviewAlt": "Mod 预览图",
+      "downloadTitle": "一键下载并自动安装",
+      "downloadDesc": "自动解压、识别 XXMI / UE5 PAK 格式并注册进 Silverium 本地仓库。",
+      "assignTo": "归类到：",
+      "autoDetectChar": "自动识别所属角色",
+      "fetchingManifest": "正在从 GameBanana 获取文件清单…",
+      "fetchError": "从 GameBanana 加载 Mod 详情失败。",
+      "downloadsCount": "{{count}} 次下载",
+      "avClean": "安全检测通过",
+      "installingBtn": "正在安装…",
+      "downloadInstallBtn": "下载并安装",
+      "statusDownloading": "正在下载压缩包…",
+      "statusExtracting": "正在解压并部署…",
+      "statusInstalled": "安装成功！",
+      "statusError": "安装过程中出错",
+      "noFiles": "该投稿暂未提供可下载的压缩包文件。",
+      "descriptionTitle": "简介与作者说明",
+      "noDescription": "作者未填写简介说明。",
+      "toasts": {
+        "installed": "已将「{{name}}」安装至 Silverium 本地库。",
+        "installFailed": "下载并安装压缩包失败。"
+      }
+    },
+    "viewer": {
+      "subtitle": "外观预览、部件开关、贴图检查与文件列表",
+      "loadModelBtn": "加载 .GLB / .OBJ",
+      "loadModelTooltip": "在 3D 舞台中预览任意 Blender .glb 或 .obj 服装模型",
+      "tabStage3d": "3D 服装舞台",
+      "tabOutfitPreview": "外观预览",
+      "tabTextures": "贴图 ({{count}})",
+      "tabManifest": "文件与修复",
+      "closeAria": "关闭 Mod 查看器",
+      "loadingText": "正在读取服装网格、贴图与 Mod 文件…",
+      "statsBar": "{{verts}} 顶点 • {{tris}} 三角面 • {{visible}}/{{total}} 个部件",
+      "controlsHint": "左键拖拽：旋转 • 右键 / Shift+拖拽：平移 • 滚轮：缩放",
+      "turnBtn": "自动旋转",
+      "resetViewBtn": "重置视角",
+      "lightingTitle": "着色与光照模式",
+      "shading": {
+        "cel": "二次元赛璐璐",
+        "lit": "平滑光照",
+        "wireframe": "线框模式",
+        "normals": "法线贴图"
+      },
+      "outfitPiecesTitle": "服装子部件 ({{visible}}/{{total}})",
+      "showAllBtn": "全部显示",
+      "trisCount": "{{count}} 面",
+      "iniVariantsTitle": "INI 变体开关 ({{count}})",
+      "saveSnapshotBtn": "将 3D 截图设为卡片封面",
+      "noRawMeshBefore": "该 Mod 中未检测到原始 3D 顶点缓冲，可拖拽或",
+      "loadGlbLink": "加载 .GLB / .OBJ 文件",
+      "noRawMeshAfter": "进行 3D 预览。",
+      "emptyStageTitle": "未找到 3D 网格或画廊预览图",
+      "emptyStageDescBefore": "将任意 Blender",
+      "emptyStageDescMiddle": "或",
+      "emptyStageDescAfter": "文件拖拽到此窗口即可在硬件 WebGL 中检查模型几何结构。",
+      "noTextures": "该 Mod 中未找到贴图文件。",
+      "useAsThumbBtn": "设为卡片缩略图",
+      "texUnavailable": "暂不支持预览此贴图压缩格式 ({{format}})。",
+      "selectTextureHint": "请在左侧选择一张贴图以检查颜色通道与尺寸。",
+      "filesSummary": "共 {{count}} 个文件 • {{size}}",
+      "runAutoFixBtn": "一键自动修复",
+      "pakAssetPathsTitle": "UE5 Pak 内部资源路径 ({{count}})",
+      "modDirFilesTitle": "Mod 目录文件清单",
+      "noFilesListed": "未列出文件。",
+      "toasts": {
+        "noMeshesFound": "未在该文件中找到三角网格，请尝试标准的 .glb 或 .obj 文件。",
+        "loadedPieces": "已从 {{fileName}} 加载 {{count}} 个服装部件！",
+        "parseFailed": "解析 3D 模型失败。",
+        "saved3dThumb": "已将 3D 舞台截图保存为「{{name}}」的卡片封面。",
+        "saveThumbFailed": "无法保存缩略图。",
+        "updatedThumb": "已更新「{{name}}」的卡片缩略图。",
+        "repairCompleted": "Mod 修复已完成。",
+        "repairFailed": "Mod 修复失败。",
+        "updatedVariant": "已更新 {{name}} = {{value}}",
+        "updateVariantFailed": "更新变体失败。"
+      }
+    }
+  }
+}

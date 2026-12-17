@@ -1,0 +1,1219 @@
+{
+  "_meta": {
+    "code": "en",
+    "nativeName": "English",
+    "englishName": "English",
+    "author": "3"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "done": "Done",
+    "open": "Open",
+    "clear": "Clear",
+    "search": "Search",
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "loading": "Loading...",
+    "unknownError": "Unknown error",
+    "unassigned": "Unassigned",
+    "byAuthor": "by {{author}}",
+    "active": "active",
+    "mods": "mods",
+    "mod": "mod",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "verified": "Verified",
+    "unverified": "Unverified",
+    "recommended": "Recommended",
+    "on": "ON",
+    "off": "OFF"
+  },
+  "nav": {
+    "brandSubtitle": "Silver Palace • by 3",
+    "activeMods": "Active Mods",
+    "clashes": "Clashes",
+    "libraryLabel": "LIBRARY",
+    "librarySubtitle": "Installed Mods",
+    "discoverLabel": "DISCOVER",
+    "discoverSubtitle": "GameBanana Hub",
+    "liveLabel": "LIVE & ENGINE",
+    "liveSubtitle": "F10 & UE5 Tweaks",
+    "settingsLabel": "SETTINGS",
+    "settingsSubtitle": "Paths & Hooks",
+    "supportTitle": "Support 3",
+    "supportBadge": "Silverium",
+    "supportDesc": "Back 3's independent Silver Palace modding tools, live F10 research, and roster updates.",
+    "supportFooter": "Patreon • Ko-fi • Discord"
+  },
+  "titlebar": {
+    "modHubSubtitle": "Silver Palace Mod Hub",
+    "changelogTooltip": "View v{{version}} Changelog & Code Transparency",
+    "updateBadge": "Update v{{version}}",
+    "updateTooltip": "Download Silverium v{{version}} from GitHub Releases",
+    "rpcConnectedTooltip": "Discord Rich Presence Connected",
+    "gameRunning": "Game Running • Live F10",
+    "stagedOffline": "Staged Offline",
+    "f10Tooltip": "Pulse F10 Hot-Reload to Silver Palace",
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "close": "Close"
+  },
+  "topbar": {
+    "guides": "Guides",
+    "safetyBadge": "v{{version}} & Safety",
+    "safetyTooltip": "View v{{version}} Changelog & Code Safety Transparency",
+    "hudButton": "HUD ({{hotkey}})",
+    "hudTooltip": "Toggle floating In-Game HUD Overlay ({{hotkey}})",
+    "issues": "Issues",
+    "syncDb": "Sync DB",
+    "syncDbTooltip": "Sync Silver Palace Cloud DB & check for updates",
+    "modeSwitcherTooltip": "Dedicated Modding Mode (instant non-destructive disk sync)",
+    "modes": {
+      "safe": {
+        "label": "Safe",
+        "tooltip": "Clean Vanilla • 0 Game Files on disk (loadout preserved)"
+      },
+      "hybrid": {
+        "label": "Hybrid",
+        "tooltip": "PAK + ASI + XXMI • Default full modding mode"
+      },
+      "xxmiOnly": {
+        "label": "XXMI Only",
+        "tooltip": "External GPU Only • Paks & Win64 plugins paused off disk"
+      }
+    },
+    "disableAll": "Disable All",
+    "disableAllTooltip": "Disable all unlocked mods",
+    "randomize": "Randomize",
+    "randomizeTooltip": "Randomize character mod loadout",
+    "launchGame": "Launch Game",
+    "launchTooltip": "Active Launch Mode: {{target}} ({{mode}} mode)",
+    "chooseLaunchMode": "Choose Launch Mode",
+    "launchTargets": {
+      "auto": {
+        "title": "Smart Launch (Auto)",
+        "shortDesc": "Wakes Official Launcher / XXMI + Native Pak Runtime",
+        "badge": "Pak Runtime Ready"
+      },
+      "launcher": {
+        "title": "Official Launcher",
+        "shortDesc": "Launcher.exe • Authenticated session & tray wake"
+      },
+      "xxmi": {
+        "title": "XXMI / Mod Loader",
+        "readyDesc": "XXMI Launcher.exe • Live F10 3DMigoto skins",
+        "pendingDesc": "Unlocks automatically when XXMI adds Silver Palace",
+        "awaitingBadge": "Awaiting SPMI"
+      },
+      "client": {
+        "title": "Direct Client (Advanced)",
+        "shortDesc": "SilverPalaceClient.exe • Exits without launcher token"
+      }
+    },
+    "toasts": {
+      "disabledAll": "Disabled all unlocked mods.",
+      "disableAllFailed": "Disable All failed: {{error}}",
+      "randomized": "Randomized character mod loadout.",
+      "randomizeFailed": "Randomize failed: {{error}}",
+      "overlayOpened": "Opened In-Game HUD Overlay (press [{{hotkey}}] anytime to toggle).",
+      "overlayClosed": "Closed In-Game HUD Overlay.",
+      "overlayFailed": "Overlay toggle failed: {{error}}",
+      "launchError": "Could not launch Silver Palace. Check paths in Settings.",
+      "launchingTarget": "Launching {{target}}...",
+      "launchFailed": "Launch failed: {{error}}"
+    }
+  },
+  "settings": {
+    "title": "Settings & Silver Palace Architecture",
+    "subtitle": "Configure Silver Palace 1.0.1.11+ paths, Modding Modes, Smart Launch, In-Game Overlay, Discord RPC, and Cloud DB.",
+    "locateRootBtn": "Locate Game Folder (1-Click)",
+    "locateRootTooltip": "Pick your Silver Palace install folder (e.g. D:\\Silver Palace) to populate all game paths in 1 click",
+    "reDetectBtn": "Re-Detect All Paths",
+    "savePathsBtn": "Save Paths",
+    "languageSection": {
+      "title": "Interface Language",
+      "subtitle": "Switch UI language instantly or drop custom .json packs into the locales folder.",
+      "selectLabel": "Display Language",
+      "autoOption": "Follow System (Auto — {{detected}})",
+      "builtInGroup": "Built-in Languages",
+      "customGroup": "Custom Community Packs",
+      "customBadge": "Custom",
+      "authorBy": "by {{author}}",
+      "openFolderBtn": "Open Locales Folder",
+      "rescanBtn": "Rescan",
+      "hint": "Community extension: copy en.json, translate strings, and place it in {{dir}} to load without recompiling.",
+      "rescannedToast": "Scanned locales folder: {{count}} custom language pack(s) loaded.",
+      "changedToast": "Interface language set to {{label}}.",
+      "openDirError": "Could not open locales folder."
+    },
+    "pathsSection": {
+      "title": "Game & Mod Loader Paths",
+      "tipPrefix": "Tip: Installed on D:\\ or E:\\? Click",
+      "tipHighlight": "Locate Game Folder (1-Click)",
+      "tipSuffix": "above.",
+      "generateFoldersBtn": "Generate Character Folders",
+      "verified": "Verified",
+      "browseExe": "Browse .exe",
+      "browseFolder": "Browse Folder",
+      "openBtn": "Open",
+      "openTooltip": "Open in Windows Explorer",
+      "pathPlaceholder": "Path not set...",
+      "cards": {
+        "launcherPath": {
+          "label": "Silver Palace Official Launcher",
+          "description": "Launcher.exe inside SilverPalaceLauncherGlobal\\<version>\\ — authenticates your login session."
+        },
+        "xxmiLauncherExePath": {
+          "label": "XXMI Launcher Executable",
+          "description": "XXMI Launcher.exe for 3DMigoto skin injection once SPMI releases."
+        },
+        "gameClientExePath": {
+          "label": "Silver Palace Game Client Bootstrapper",
+          "description": "SilverPalaceClient.exe (root bootstrapper — requires Official Launcher token)."
+        },
+        "shippingExePath": {
+          "label": "Silver Palace Shipping Executable (DX12)",
+          "description": "SilverPalaceClient-Win64-Shipping.exe target monitored for live F10 hot-reload."
+        },
+        "xxmiModsPath": {
+          "label": "XXMI / SPMI Mods Directory",
+          "description": "Active 3DMigoto / XXMI Mods directory where character junctions are deployed."
+        },
+        "ue5PakModsPath": {
+          "label": "UE5 SilveriumMods (.pak / .utoc / .ucas)",
+          "description": "SilverPalace/Binaries/Win64/SilveriumMods unmount-safe staging folder for 1.0.1.11+."
+        },
+        "win64PluginsPath": {
+          "label": "Win64 Binaries & Pak Runtime Directory",
+          "description": "SilverPalace/Binaries/Win64 directory for winmm.dll, SilveriumRuntime.asi & Win64 plugins."
+        },
+        "ue5ConfigDir": {
+          "label": "UE5 WindowsClient Config Directory",
+          "description": "Saved/Config/WindowsClient folder containing Engine.ini & GameUserSettings.ini."
+        },
+        "managedLibraryPath": {
+          "label": "Silverium Managed Mod Vault",
+          "description": "Safe staging vault in AppData where extracted archives & backups live."
+        }
+      }
+    },
+    "modeSection": {
+      "title": "Modding Mode & Game Launch Behavior",
+      "deployRuntimeBtn": "Deploy / Refresh Win64 Pak Runtime",
+      "spmiInstalled": "XXMI SPMI Installed",
+      "spmiPending": "SPMI Pending — Smart Launch wakes Official Launcher",
+      "modes": {
+        "safe": {
+          "title": "Safe / Vanilla Mode",
+          "badge": "0 Files on Disk",
+          "desc": "Withdraws all .pak, .asi, and XXMI files from disk while remembering your enabled loadout."
+        },
+        "hybrid": {
+          "title": "Hybrid Mode (Default)",
+          "badge": "Pak + IoStore + XXMI",
+          "desc": "Stages .pak/.utoc/.ucas into SilveriumMods with winmm.dll + SilveriumRuntime.asi alongside XXMI."
+        },
+        "xxmiOnly": {
+          "title": "XXMI-Only Mode",
+          "badge": "3DMigoto Only",
+          "desc": "Deploys only XXMI shader/model junctions and withdraws UE5 .pak and Win64 .asi files."
+        }
+      },
+      "launchTargets": {
+        "auto": {
+          "title": "Smart Launch (Auto)",
+          "subtitle": "Wakes Official Launcher (deploying SilveriumRuntime.asi in Hybrid mode) and switches to XXMI once SPMI is installed.",
+          "badge": "Recommended"
+        },
+        "launcher": {
+          "title": "Official Launcher",
+          "subtitle": "Opens or restores SilverPalaceLauncherGlobal\\Launcher.exe for authenticated login."
+        },
+        "xxmi": {
+          "title": "XXMI Launcher",
+          "subtitle": "Launches XXMI Launcher.exe (--nogui --xxmi SPMI) for 3DMigoto shader & model mods."
+        },
+        "client": {
+          "title": "Direct Client (Advanced)",
+          "subtitle": "Runs SilverPalaceClient.exe directly — closes immediately unless passed a live session token.",
+          "badge": "Token Required"
+        }
+      },
+      "customArgsTitle": "Custom UE5 Launch Arguments (Optional)",
+      "saveArgsBtn": "Save Args",
+      "customArgsPlaceholder": "e.g. -fileopenlog -dx12"
+    },
+    "overlaySection": {
+      "title": "In-Game Overlay HUD",
+      "desc": "Toggle mods, switch .ini variants, and pulse F10 directly over Silver Palace (Borderless Windowed) without Alt-Tabbing.",
+      "globalHotkey": "Global Hotkey",
+      "bindBtn": "Bind",
+      "hudOpacity": "HUD Opacity"
+    },
+    "discordSection": {
+      "title": "Discord Rich Presence",
+      "desc": "Displays your active Silver Palace session and enabled mod count on Discord via local IPC pipe (zero external telemetry, zero network tokens).",
+      "ipcStatusLabel": "Local Discord IPC Status",
+      "appIdLabel": "App ID: {{id}}",
+      "connected": "Connected to Discord",
+      "standby": "Standby (Open Discord)",
+      "disabled": "Disabled"
+    },
+    "deploySection": {
+      "title": "Mod Deployment Method",
+      "junction": {
+        "title": "Windows Directory Junctions",
+        "badge": "Recommended • 0 Disk Duplication",
+        "desc": "Instant, non-destructive NTFS directory junctions without requiring Administrator elevation. Keeps your game folder spotless."
+      },
+      "disabledPrefix": {
+        "title": "Classic DISABLED Folder Prefix",
+        "badge": "3DMigoto Standard",
+        "descBeforeCode": "Toggles mods in-place by renaming folders with the",
+        "descAfterCode": "prefix understood by XXMI."
+      }
+    },
+    "nsfwSection": {
+      "title": "NSFW & Mature Preview Filter",
+      "blur": {
+        "title": "Blur NSFW Thumbnails (Click to Reveal)",
+        "desc": "Applies frosted-glass blur on mature GameBanana & Library cards until clicked."
+      },
+      "hide": {
+        "title": "Hide NSFW Mods Completely",
+        "desc": "Filters mature-flagged submissions out of the Discover feed."
+      },
+      "show": {
+        "title": "Show All Previews Unfiltered",
+        "desc": "Displays all mod thumbnails without blurring."
+      }
+    },
+    "cloudSection": {
+      "title": "Cloud Roster, Hash Migrations & 1.0.1.11+ Runtime Patterns",
+      "descPrefix": "Pull new Silver Palace characters, shader hash migrations, and",
+      "descSuffix": "hook signatures without reinstalling Silverium.",
+      "syncNowBtn": "Sync Cloud DB Now"
+    },
+    "aboutSection": {
+      "craftedLabel": "Crafted {{creator}} • Dedicated Mod Manager for {{game}}",
+      "changelogBtn": "View v{{version}} Changelog & Code Transparency",
+      "supportBtn": "Support {{creator}} & Community Links",
+      "githubBtn": "GitHub"
+    },
+    "toasts": {
+      "selectTitlePrefix": "Select {{label}}",
+      "updatedPath": "Updated {{label}}.",
+      "browseError": "Could not open file browser.",
+      "locatedRoot": "Located Silver Palace installation and populated Client, Shipping, SilveriumMods, Win64 & Config paths!",
+      "locateRootError": "Could not locate game folder.",
+      "savedPaths": "Saved Silver Palace path configuration.",
+      "detectedPaths": "Auto-detected Silver Palace installation & mod directories.",
+      "detectError": "Path auto-detection failed.",
+      "createdFolders": "Created {{count}} categorized Silver Palace folders in {{basePath}}",
+      "foldersUpToDate": "All categorized character folders are up to date in {{basePath}}",
+      "generateFoldersError": "Failed to generate folders.",
+      "emptyPath": "Path is empty.",
+      "openExplorerError": "Could not open path in Windows Explorer.",
+      "savedLaunchArgs": "Saved custom launch arguments.",
+      "overlayHotkeySet": "Overlay hotkey set to {{hotkey}}."
+    }
+  },
+  "library": {
+    "tabs": {
+      "characters": "Playable Characters",
+      "npcs": "NPCs",
+      "weapons": "Weapons & Relics",
+      "system": "Engine & Plugins"
+    },
+    "toolbar": {
+      "presets": "Presets",
+      "scanDisk": "Scan Disk",
+      "generateFolders": "Generate Folders",
+      "autoSort": "Auto-Sort",
+      "fixAll": "Fix All Mods",
+      "fixAllTooltip": "Run 1-Click Auto-Fixer on all installed mods (with automatic rollback backups)",
+      "installMod": "Install Mod (Archive)"
+    },
+    "filters": {
+      "searchPlaceholder": "Search mods, characters, tags, authors... (Ctrl+F)",
+      "allAttributes": "All Attributes",
+      "attrTooltip": "Filter by Reactor Attribute",
+      "allFactions": "All Factions",
+      "factionTooltip": "Filter by Silver Palace Faction",
+      "allRarity": "All Rarity",
+      "rarityTooltip": "Filter by Rarity",
+      "rarity5": "5★ Sovereign",
+      "rarity4": "4★ Specialist",
+      "activeOnly": "Active Only",
+      "clashesOnly": "Clashes Only",
+      "clashesOnlyCount": "Clashes Only ({{count}})"
+    },
+    "sidebar": {
+      "allInTab": "All in Tab",
+      "unassigned": "Unassigned",
+      "statsLine": "{{total}} mods • {{active}} active",
+      "reactorTitle": "{{attr}} Reactor Attribute",
+      "unpinChar": "Unpin Character",
+      "pinChar": "Pin Favorite Character",
+      "noRosterMatch": "No roster entries match the active filters.",
+      "addCustomBtn": "Add Custom Character",
+      "addModalTitle": "Add Custom Roster Entry",
+      "charNameLabel": "Character / Entity Name",
+      "charNamePlaceholder": "e.g. Lady Beatrice",
+      "charTitleLabel": "Title / Epithet",
+      "charTitlePlaceholder": "e.g. Velvet Clockwork Duelist",
+      "attrLabel": "Reactor Attribute",
+      "rarityLabel": "Rarity",
+      "roleLabel": "Role",
+      "rolePlaceholder": "e.g. Vanguard DPS",
+      "addEntryBtn": "Add Entry"
+    },
+    "modeBanner": {
+      "safeTitle": "Safe Mode Active:",
+      "xxmiTitle": "XXMI-Only Mode Active:",
+      "safeBody": "{{count}} enabled mod(s) held cleanly off disk (0 files in game directories).",
+      "xxmiBody": "{{count}} enabled mod(s) paused off disk while XXMI GPU skins remain active.",
+      "switchHybridBtn": "Switch to Hybrid Mode"
+    },
+    "pakCallout": {
+      "title": "UE5 .PAK Mod Deployed — Silverium Pak Runtime Required In-Game",
+      "activeBadge": "{{count}} .PAK Active in Content\\Paks\\~mods",
+      "descPart1": "Your UE5",
+      "descPart2": "containers are deployed on disk, and Silver Palace's UE5 IoStore requires a Win64 ASI proxy (e.g.",
+      "descPart3": ") + client-side Pak Signature .asi plugin in Binaries\\Win64 to mount unsigned containers.",
+      "deployBtn": "Deploy Silverium Pak Runtime",
+      "diagnosticsBtn": "Open Live & Pak Diagnostics",
+      "installArchiveBtn": "Install Runtime Archive / .ASI",
+      "dismissTooltip": "Dismiss notice"
+    },
+    "header": {
+      "unassignedMods": "Unassigned Mods",
+      "showingMods": "Showing {{count}} installed mod(s)",
+      "shownBadge": "{{count}} shown",
+      "shownCount": "{{count}} mod(s) shown"
+    },
+    "empty": {
+      "readyTitle": "Your Silverium Archive is Ready",
+      "readyDescBefore": "Install mods directly from GameBanana, drag & drop any",
+      "readyDescMiddle": "archive onto this window, or drop existing mods into your XXMI folder and press",
+      "readyDescAfter": "to scan.",
+      "browseGbBtn": "Browse GameBanana Mods",
+      "installArchiveBtn": "Install Mod Archive",
+      "openXxmiBtn": "Open XXMI Mods Folder",
+      "noModsTitle": "No Mods Found Here",
+      "noModsDesc": "Drag and drop a .zip, .7z, or .rar mod archive anywhere onto this window, or click \"Install Mod (Archive)\" above."
+    },
+    "dropzone": {
+      "title": "Drop Archive to Install into Silverium",
+      "subtitle": "Supports .zip, .7z, and .rar for XXMI, UE5 .pak, and Win64 .asi mods"
+    },
+    "fixReport": {
+      "title": "Mod Auto-Fixer Report",
+      "noRepairs": "No mods required repairs.",
+      "repaired": "Repaired",
+      "healthy": "Healthy"
+    },
+    "card": {
+      "fmtXxmi": "XXMI",
+      "fmtPak": "UE5 PAK",
+      "fmtAsi": "WIN64 ASI",
+      "fmtArchive": "ARCHIVE",
+      "thumbTooltip": "Click to set thumbnail or focus card & press Ctrl+V to paste image",
+      "nsfwUnblur": "NSFW — Click to unblur",
+      "clickOrPaste": "Click or Paste Thumbnail",
+      "rollback": "Rollback",
+      "heldSafe": "Held (Safe Mode)",
+      "pausedXxmi": "Paused (XXMI-Only)",
+      "suspendedTooltip": "Enabled in your loadout, but currently withheld from game folders by the active Modding Mode",
+      "mounted": "Mounted ({{folder}})",
+      "mountedTooltip": "Deployed into Silver Palace Content\\Paks\\{{folder}}",
+      "removeFav": "Remove Favorite",
+      "markFav": "Mark Favorite",
+      "unlockMod": "Unlock Mod",
+      "lockMod": "Lock Mod",
+      "win64Plugin": "Win64 Engine Plugin",
+      "disabledStamp": "DISABLED",
+      "openFolderTooltip": "Open Mod Folder",
+      "viewerPakTooltip": "3D Skeletal Mesh, Textures & UE5 Pak Diff",
+      "viewerTooltip": "3D Turntable & Asset Inspector",
+      "viewerPakLabel": "3D & Pak Diff",
+      "autoFixTooltip": "1-Click Auto-Fix Mod & Hashes",
+      "iniTooltip": "Edit .ini Keybinds ({{count}})",
+      "restoreBackupTooltip": "Restore Rollback Snapshot",
+      "createBackupTooltip": "Create Rollback Snapshot",
+      "reassignTooltip": "Reassign Character",
+      "deleteTooltip": "Delete Mod",
+      "clashesBtn": "See what it clashes with ({{count}})",
+      "disableBtn": "Disable Mod",
+      "enableBtn": "Enable Mod"
+    },
+    "toasts": {
+      "scanned": "Scanned XXMI, UE5 ~mods, and managed library folders.",
+      "scanFailed": "Scan failed: {{error}}",
+      "generatedFolders": "Generated {{count}} Silver Palace character folders.",
+      "generateFailed": "Folder generation failed: {{error}}",
+      "autoSorted": "Auto-sorted {{count}} unassigned mod(s) to matching Silver Palace characters.",
+      "autoSortNone": "No unassigned mods matched roster aliases.",
+      "autoSortFailed": "Auto-sort failed: {{error}}",
+      "fixSummaryFallback": "Checked {{checked}} mod(s), fixed {{fixed}}.",
+      "autoFixFailed": "Auto-Fix failed: {{error}}",
+      "installedArchives": "Installed {{count}} mod archive(s).",
+      "installFailed": "Install failed: {{error}}",
+      "pickerFailed": "Could not open archive picker: {{error}}",
+      "enterCharName": "Enter a character name.",
+      "addedCustomChar": "Added \"{{name}}\" to your roster.",
+      "updateFailed": "Update failed: {{error}}",
+      "unlockedMod": "Unlocked {{name}}.",
+      "lockedMod": "Locked {{name}} (protected from Disable All / Randomize).",
+      "updatedThumb": "Updated preview thumbnail for {{name}}.",
+      "thumbFailed": "Thumbnail update failed: {{error}}",
+      "restoredBackup": "Restored rollback snapshot for {{name}}.",
+      "createdBackup": "Created rollback snapshot for {{name}}.",
+      "rollbackError": "Rollback error: {{error}}",
+      "reassignedMod": "Reassigned {{name}}.",
+      "reassignFailed": "Reassign failed: {{error}}",
+      "unlockBeforeDelete": "Unlock this mod before deleting it.",
+      "removedMod": "Removed {{name}} from library.",
+      "deleteFailed": "Delete failed: {{error}}"
+    }
+  },
+  "discover": {
+    "categories": "Categories",
+    "gbIdLine": "GameBanana • ID {{id}}",
+    "allMods": "All Mods",
+    "quickCharSearch": "Quick Character Search",
+    "title": "Discover Silver Palace Mods",
+    "subtitle": "Live GameBanana Archive • 1-Click Download & Auto-Install",
+    "searchPlaceholder": "Search characters, skins, UI...",
+    "searchBtn": "Search",
+    "refreshTooltip": "Refresh feed",
+    "pills": {
+      "all": "ALL MODS",
+      "top": "TOP",
+      "featured": "FEATURED",
+      "newest": "NEWEST",
+      "installed": "INSTALLED"
+    },
+    "nsfwLabel": "NSFW:",
+    "nsfwBlur": "Blur",
+    "nsfwHide": "Hide",
+    "nsfwOff": "Off",
+    "hideInstalled": "Hide Installed",
+    "sort": {
+      "default": "Default",
+      "newest": "Newest First",
+      "mostLiked": "Most Liked",
+      "mostViewed": "Most Viewed",
+      "mostDownloaded": "Most Downloaded"
+    },
+    "errorTitle": "Unable to Load GameBanana Feed",
+    "errorFallback": "Unable to reach GameBanana Silver Palace feed.",
+    "retryBtn": "Retry Connection",
+    "emptyTitle": "No Matching Mods Found",
+    "emptySearchDesc": "No Silver Palace submissions matched \"{{query}}\" on this page.",
+    "emptyFilterDesc": "Try adjusting your category, NSFW filter, or search criteria.",
+    "resetFiltersBtn": "Reset Filters",
+    "pagination": {
+      "summary": "Showing {{shown}} mod(s) on Page {{page}}",
+      "totalSuffix": " • {{total}} total in archive",
+      "prev": "Previous",
+      "next": "Next"
+    },
+    "nsfwToast": "NSFW filter set to {{mode}}.",
+    "nsfwModeNames": {
+      "show": "Off (Show All)",
+      "blur": "Blur",
+      "hide": "Hide"
+    },
+    "card": {
+      "archiveLabel": "Silverium Archive",
+      "installed": "Installed",
+      "featured": "Featured",
+      "nsfw": "NSFW",
+      "viewsTooltip": "{{count}} views",
+      "likesTooltip": "{{count}} likes",
+      "nsfwUnblur": "NSFW — Click to unblur",
+      "defaultCategory": "Mod",
+      "unknownAuthor": "Unknown Author",
+      "downloading": "Downloading archive…",
+      "extracting": "Extracting & installing…",
+      "installedToast": "Installed to Library",
+      "downloadFailed": "Download failed",
+      "viewDetails": "View Details",
+      "viewInstall": "View / Install",
+      "agoMinutes": "{{count}}m ago",
+      "agoHours": "{{count}}h ago",
+      "agoDays": "{{count}}d ago"
+    }
+  },
+  "live": {
+    "eyebrow": "Real-Time Runtime & Engine Control",
+    "title": "Live Engine & UE5 Optimizer",
+    "hideHudBtn": "Hide In-Game HUD",
+    "openHudBtn": "Open In-Game HUD",
+    "gameActive": "{{process}} Active",
+    "gameActivePid": "{{process}} Active (PID {{pid}})",
+    "gameOffline": "Game Process Offline",
+    "zombieMsgBefore": "Stuck headless",
+    "zombieMsgAfter": "background process detected (PID {{pids}}). Clear it before redeploying runtime files or relaunching.",
+    "terminatingBtn": "Terminating…",
+    "killZombiesBtn": "Kill Stuck Background Process",
+    "pakSection": {
+      "title": "Silverium Native UE5 Pak Runtime",
+      "activeBadge": "Runtime Active",
+      "notDeployedBadge": "Not Deployed",
+      "defaultAdvice": "Deploys winmm.dll + SilveriumRuntime.asi into Binaries\\Win64 so UE5 .pak & IoStore (.utoc/.ucas) skins mount from SilveriumMods safe from 1.0.1.11+ sweeps.",
+      "syncPatternsBtn": "Sync Cloud Patterns",
+      "switchHybridTooltip": "Switch to Hybrid Mode in the top bar to deploy the Win64 Pak Runtime",
+      "deployTooltip": "Install winmm.dll + SilveriumRuntime.asi into Binaries\\Win64",
+      "verifyRefreshBtn": "Verify / Refresh Runtime",
+      "deployBtn": "Deploy Pak Runtime",
+      "asiLoaderLabel": "Win64 ASI Proxy Loader",
+      "activeDefault": "winmm.dll (Active)",
+      "notInstalled": "Not Installed",
+      "shieldLabel": "FPak + IoStore + Unmount Shield",
+      "containersLabel": "Active UE5 .PAK / IoStore Containers",
+      "stagedCount": "{{count}} Staged in Binaries\\Win64\\SilveriumMods",
+      "mountedSuffix": " ({{count}} Mounted)"
+    },
+    "bridgeSection": {
+      "title": "Live Game Bridge & F10 Hot-Reload",
+      "descBefore": "Zero-hook Win32",
+      "descMiddle": "dispatch into",
+      "descAfter": "for instant XXMI shader refreshes.",
+      "pulseBtn": "Pulse F10 Reload Now",
+      "targetBinary": "Target Shipping Binary",
+      "lastPulse": "Last F10 Pulse",
+      "neverPulsed": "Never pulsed this session",
+      "dispatchMethod": "Win32 Key Dispatch Method",
+      "postMessageTitle": "PostMessage",
+      "postMessageDesc": "Background window (no alt-tab)",
+      "sendInputTitle": "SendInput",
+      "sendInputDesc": "Foreground focus + keybd_event",
+      "autoReloadTitle": "Auto-Reload on Mod Toggle",
+      "autoReloadDescBefore": "Automatically send",
+      "autoReloadDescAfter": "whenever you enable, disable, or edit a mod keybind while Silver Palace is running.",
+      "zeroHooks": "Zero game memory hooks for F10 keybind dispatch"
+    },
+    "keybindsSection": {
+      "title": "Active Mod Keybinds Matrix",
+      "descBefore": "Inspect and rebind",
+      "descAfter": "toggles across all currently enabled XXMI mods in one unified table.",
+      "activeCountBadge": "{{count}} Active Binding(s)",
+      "emptyTitleBefore": "No enabled mods currently expose",
+      "emptyTitleAfter": "sections.",
+      "emptyDisabledHint": "{{count}} disabled mod(s) in your Vault have configurable .ini keybinds — enable them in Mod Vault to edit live.",
+      "emptyNoModsHint": "Install an XXMI character mod with toggleable outfit parts (corset, cape, hair, weapons) to edit keys here.",
+      "colMod": "Mod",
+      "colSection": "INI Section & File",
+      "colVars": "Cycle Variables",
+      "colKey": "Key Trigger",
+      "colDefault": "Default Val",
+      "colAction": "Action",
+      "keyPlaceholder": "e.g. VK_UP or 8"
+    },
+    "ue5Section": {
+      "titlePrefix": "Unreal Engine 5 Optimizer",
+      "descBefore": "Curated UE5",
+      "descMiddle": "CVars for Silver Palace clarity, stutter reduction, and frame pacing. Automatic",
+      "descAfter": "backup before first write.",
+      "openConfigBtn": "Open Config Folder",
+      "restoreBtn": "Restore Original Backup",
+      "applyBtn": "Apply Selected Tweaks ({{count}})",
+      "targetFile": "Target File:",
+      "dirFound": "Directory Found",
+      "dirPending": "Created on Apply / Check Settings",
+      "activeInIni": "Active in INI",
+      "categories": {
+        "clarity": "clarity",
+        "performance": "performance",
+        "framerate": "framerate"
+      },
+      "risks": {
+        "safe": "safe",
+        "moderate": "moderate"
+      }
+    },
+    "ue5Presets": {
+      "crisp-victorian-clarity": {
+        "title": "Crisp Victorian Clarity",
+        "subtitle": "Reduces heavy chromatic aberration, film grain, and lens flare haze so Silvernia architecture stays razor-sharp."
+      },
+      "shadow-fog-stabilizer": {
+        "title": "Shadow & Volumetric Fog Stabilizer",
+        "subtitle": "Stabilizes cascading shadow transitions and nocturnal volumetric fog dithering across gas-lit streets."
+      },
+      "shader-stutter-mitigation": {
+        "title": "Shader Stutter Mitigation",
+        "subtitle": "Enables asynchronous PSO precaching and pipeline cache warming to cut traversal micro-stutters on DX12."
+      },
+      "taa-tsr-sharpening": {
+        "title": "TAA / TSR Fine Sharpening",
+        "subtitle": "Tightens temporal super-resolution feedback and applies subtle post-AA sharpening for character textures & mods."
+      },
+      "frame-pacing-lock": {
+        "title": "Frame Pacing & Input Latency Trim",
+        "subtitle": "Reduces render queue lag and stabilizes frame-time variance during fast combat swaps."
+      }
+    },
+    "toasts": {
+      "killedZombies": "Terminated {{count}} stuck background Silver Palace process(es).",
+      "killZombiesError": "Could not terminate background process.",
+      "killZombiesFailed": "Failed to terminate stuck process.",
+      "savedKeybind": "Saved keybind [{{section}}] for {{modName}}",
+      "saveKeybindError": "Failed to save .ini keybind",
+      "appliedTweaks": "Applied {{count}} UE5 Engine.ini preset(s).",
+      "writeIniError": "Could not write Engine.ini.",
+      "tweaksFailed": "Engine.ini update failed",
+      "restoredBackup": "Restored original Engine.ini backup.",
+      "noBackupFound": "No Engine.ini backup found.",
+      "restoreFailed": "Restore backup failed"
+    }
+  },
+  "overlay": {
+    "title": "SILVERIUM HUD",
+    "statusSummary": "{{count}} active • {{status}}",
+    "gameLive": "Game Live",
+    "staged": "Staged",
+    "modeTooltip": "Active Mode: {{mode}} — Click to cycle Safe / Hybrid / XXMI",
+    "modeSafe": "SAFE",
+    "modeHybrid": "HYBRID",
+    "modeXxmi": "XXMI",
+    "hideTooltip": "Hide In-Game HUD",
+    "opacity": "Opacity",
+    "allMods": "All Mods ({{count}})",
+    "pulseF10": "Pulse F10",
+    "pulseF10Tooltip": "Send Live F10 Reload Pulse",
+    "emptyTitle": "No Mods Installed Yet",
+    "emptyDesc": "Install mods in Silverium to toggle skins & clothing variants directly in-game using [{{hotkey}}].",
+    "expandTooltip": "Expand variant / part toggles",
+    "heldByMode": "HELD BY MODE",
+    "defaultVariant": "Variant",
+    "noVariants": "No toggleable .ini part variants detected for this mod.",
+    "dragHint": "Drag header to reposition",
+    "hideHint": "Press [{{hotkey}}] to hide",
+    "variantFailed": "Variant toggle failed: {{error}}"
+  },
+  "roster": {
+    "attributes": {
+      "Ignis": {
+        "label": "Ignis",
+        "description": "Pyro-alchemical combustion and crimson heat."
+      },
+      "Glacies": {
+        "label": "Glacies",
+        "description": "Cryogenic frost and crystalline stillness."
+      },
+      "Radiatio": {
+        "label": "Radiatio",
+        "description": "Luminous solar radiation and gilded flare."
+      },
+      "Alba": {
+        "label": "Alba",
+        "description": "Silver moonlight resonance and pure aether."
+      },
+      "Gravitas": {
+        "label": "Gravitas",
+        "description": "Gravitational distortion and abyssal weight."
+      },
+      "Fulmen": {
+        "label": "Fulmen",
+        "description": "Voltaic arc discharge and tempest current."
+      },
+      "Ferrugo": {
+        "label": "Ferrugo",
+        "description": "Corrosive iron oxide and clockwork grit."
+      },
+      "Neutral": {
+        "label": "Neutral",
+        "description": "Universal or non-elemental Silver Palace assets."
+      }
+    },
+    "characters": {
+      "cinderella": {
+        "name": "Cinderella (Ashley)",
+        "title": "The Vengeful Ant"
+      },
+      "red-rose": {
+        "name": "Red Rose",
+        "title": "The Rose as an Engine of War"
+      },
+      "alf": {
+        "name": "Alf",
+        "title": "A Story Truly Yours"
+      },
+      "cordelia": {
+        "name": "Cordelia",
+        "title": "The Delinquent"
+      },
+      "gratia": {
+        "name": "Gratia",
+        "title": "Her Majesty's Protégé"
+      },
+      "argos": {
+        "name": "Argos",
+        "title": "The Eye of Argos"
+      },
+      "bentham": {
+        "name": "Bentham",
+        "title": "The Quartz Net"
+      },
+      "firtho": {
+        "name": "Firtho",
+        "title": "The Medical Lancet"
+      },
+      "captain-kaboom": {
+        "name": "Captain Kaboom",
+        "title": "Of Tinkers and Tunes"
+      },
+      "skink": {
+        "name": "Skink",
+        "title": "The Honeyed Tongue"
+      },
+      "cynthia-ii": {
+        "name": "Cynthia II",
+        "title": "The Goldbud"
+      },
+      "tinsley": {
+        "name": "Tinsley",
+        "title": "Great Expectations"
+      },
+      "gucia": {
+        "name": "Gucia",
+        "title": "From the Ivory Tower"
+      },
+      "detective-female": {
+        "name": "Munin (Detective F)",
+        "title": "The Raven's Claws"
+      },
+      "detective-male": {
+        "name": "Hugin (Detective M)",
+        "title": "The Raven's Beak"
+      },
+      "feys": {
+        "name": "Feys",
+        "title": "A Ship Adrift"
+      },
+      "susan": {
+        "name": "Susan",
+        "title": "The Songless Bird, Lost"
+      },
+      "bunsen": {
+        "name": "Bunsen (v1.1)",
+        "title": "Twilight Morningstar"
+      },
+      "rex": {
+        "name": "Rex",
+        "title": "The Scales of Black and White"
+      },
+      "lorin": {
+        "name": "Lorin",
+        "title": "The Indispensable"
+      },
+      "grimm": {
+        "name": "Grimm",
+        "title": "Silver-tongued Headliner"
+      },
+      "morgane": {
+        "name": "Morgane",
+        "title": "The Mind Witch"
+      },
+      "npcs-mounts": {
+        "name": "Silverium Pegasus",
+        "title": "Starlight Steed & Nightstride"
+      },
+      "npcs-royalty": {
+        "name": "Queen Feliana & Story NPCs",
+        "title": "Monarch & Denizens of Silvernia"
+      },
+      "npcs-enemies": {
+        "name": "Vita et Mors & Bosses",
+        "title": "Major Bosses & Adversaries"
+      },
+      "weapons-melee": {
+        "name": "Blades, Canes & Firearms",
+        "title": "Armaments"
+      },
+      "weapons-gliders": {
+        "name": "Accessories & Relics",
+        "title": "Equipment Cosmetics"
+      },
+      "system-ui": {
+        "name": "UI, HUD & Menus",
+        "title": "Interface Overhauls"
+      },
+      "system-shaders": {
+        "name": "Shaders, Lighting & Visuals",
+        "title": "Visual Enhancements"
+      },
+      "system-audio": {
+        "name": "Audio, Voices & Music",
+        "title": "Soundscape Packs"
+      },
+      "unassigned": {
+        "name": "Unassigned / General",
+        "title": "Unsorted Mods"
+      }
+    },
+    "factions": {
+      "oz_school_of_metallurgy": "Oz School of Metallurgy",
+      "miss_maid_institute": "MISS (Maid Institute)",
+      "united_mining_industry_umi": "United Mining Industry (UMI)",
+      "the_corner_clinic": "The Corner Clinic",
+      "crag_edgers": "Crag Edgers",
+      "house_luna": "House Luna",
+      "hunters_guild": "Hunters' Guild",
+      "river_constabulary": "River Constabulary",
+      "house_flora_royalty_aristocracy": "House Flora (Royalty & Aristocracy)",
+      "royalty_aristocracy": "Royalty & Aristocracy",
+      "fableborne": "Fableborne",
+      "silvernia_detective": "Silvernia Detective",
+      "s_t_a_t_s": "S.T.A.T.S.",
+      "equestrian_stables": "Equestrian Stables",
+      "silvernia_adversaries": "Silvernia Adversaries",
+      "armory": "Armory",
+      "silverium_core": "Silverium Core",
+      "archive": "Archive",
+      "custom_archive": "Custom Archive"
+    },
+    "roleParts": {
+      "hero": "Hero",
+      "guardian": "Guardian",
+      "saviour": "Saviour",
+      "witness": "Witness",
+      "outlaw": "Outlaw",
+      "victim": "Victim",
+      "striker_dps": "Striker DPS",
+      "combat_support": "Combat Support",
+      "resonance_striker": "Resonance Striker",
+      "skill_breaker": "Skill Breaker",
+      "survival_sustain": "Survival & Sustain",
+      "universal_support": "Universal Support",
+      "sustain_healer": "Sustain Healer",
+      "resonance_suppressor": "Resonance Suppressor",
+      "resonance_support": "Resonance Support",
+      "skill_striker": "Skill Striker",
+      "resonance_dps": "Resonance DPS",
+      "resonance_breaker": "Resonance Breaker",
+      "vanguard": "Vanguard",
+      "vanguard_dps": "Vanguard DPS",
+      "mount": "Mount",
+      "story_npc": "Story NPC",
+      "enemy_boss": "Enemy / Boss",
+      "weapon": "Weapon",
+      "accessory": "Accessory",
+      "system": "System",
+      "visuals": "Visuals",
+      "audio": "Audio",
+      "general": "General",
+      "custom": "Custom"
+    }
+  },
+  "toast": {
+    "loadLibraryFailed": "Failed to load mod library: {{error}}",
+    "saveSettingsFailed": "Failed to save settings: {{error}}",
+    "modEnabled": "Enabled {{name}}",
+    "modDisabled": "Disabled {{name}}",
+    "toggleFailed": "Toggle failed: {{error}}",
+    "modeSafe": "Safe Mode",
+    "modeHybrid": "Hybrid Mode",
+    "modeXxmiOnly": "XXMI-Only Mode",
+    "modeActiveWarning": "{{label}} active ({{warning}})",
+    "modeSafeSwitched": "Switched to Safe Mode — {{withheld}} mod(s) held cleanly off disk.",
+    "modeSwitched": "Switched to {{label}} ({{deployed}} deployed).",
+    "modeSwitchedWithPaused": "Switched to {{label}} ({{deployed}} deployed, {{withheld}} paused).",
+    "modeSwitchFailed": "Mode switch failed: {{error}}",
+    "deployedRuntime": "Deployed Silverium Pak Runtime ({{count}} file(s)) to Binaries\\Win64.",
+    "deployRuntimeError": "Could not deploy Pak Runtime.",
+    "deployRuntimeFailed": "Runtime deploy failed: {{error}}",
+    "f10NotActive": "Game process not active for F10 reload.",
+    "f10Sent": "Sent F10 live hot-reload pulse to Silver Palace.",
+    "f10Failed": "F10 reload failed: {{error}}",
+    "syncingCloudDb": "Syncing Silver Palace Cloud Hash DB...",
+    "cloudSynced": "Cloud DB synchronized.",
+    "cloudSyncFailed": "Cloud DB sync failed: {{error}}",
+    "initWarning": "Initialization warning: {{error}}",
+    "gbInstalled": "Installed \"{{modName}}\" from GameBanana.",
+    "gbDownloadError": "Download error for {{modName}}: {{error}}"
+  },
+  "modals": {
+    "clash": {
+      "title": "Mod Clash Inspector",
+      "subtitle": "Conflicts affecting",
+      "empty": "No active clashes remain for this mod.",
+      "reasons": {
+        "shader-hash": "Shader Hash Collision",
+        "same-character": "Same Character Slot Conflict",
+        "file-collision": "Overlapping File Path"
+      },
+      "disablePeer": "Disable",
+      "disabledPeer": "Disabled",
+      "disableThisMod": "Disable This Mod"
+    },
+    "presets": {
+      "title": "Mod Loadout Presets",
+      "subtitle": "Save and switch full Silver Palace mod profiles with one click",
+      "snapshotHeading": "Snapshot Current Loadout ({{count}} active mods)",
+      "namePlaceholder": "Preset name (e.g. Nocturnal Gala)",
+      "notePlaceholder": "Optional note",
+      "saveBtn": "Save Current Loadout",
+      "empty": "No saved presets yet. Save your active mods above to create one.",
+      "modsCount": "{{count}} mods",
+      "applyBtn": "Apply",
+      "deleteTooltip": "Delete Preset",
+      "toasts": {
+        "enterName": "Enter a preset name first.",
+        "saved": "Saved loadout preset \"{{name}}\" ({{count}} active mods).",
+        "saveFailed": "Failed to save preset: {{error}}",
+        "applied": "Applied preset \"{{name}}\".",
+        "applyFailed": "Failed to apply preset: {{error}}",
+        "deleted": "Deleted preset \"{{name}}\".",
+        "deleteFailed": "Failed to delete preset: {{error}}"
+      }
+    },
+    "iniDrawer": {
+      "subtitle": "XXMI .ini Keybinds & Live Variant Toggles",
+      "emptyTitle": "No .ini Keybinds Found",
+      "emptyDesc": "This mod does not expose [Key*] toggle sections in its .ini files.",
+      "triggerKey": "Trigger Key",
+      "keyPlaceholder": "e.g. VK_F1, 1, x, no_modifiers 7",
+      "variablesHeading": "Variables in section",
+      "savingBtn": "Saving...",
+      "saveAndPulseBtn": "Save & Pulse F10",
+      "footerHint": "Saves write directly to the mod's .ini",
+      "toasts": {
+        "updated": "Updated [{{section}}] keybind to \"{{key}}\" and pulsed F10.",
+        "saveFailed": "Failed to save .ini keybind: {{error}}"
+      }
+    },
+    "guides": {
+      "title": "Silverium Field Manual",
+      "subtitle": "Quick reference for Silver Palace modding, F10 hot-reload, and conflict safety",
+      "closeBtn": "Close Manual",
+      "sections": {
+        "s1": {
+          "title": "1. Installing & Deploying Mods (Zero Disk Overhead)",
+          "body": "Drag and drop any .zip, .7z, or .rar archive anywhere onto the Library window, or install directly from GameBanana in the Discover tab. Silverium detects XXMI (3DMigoto .ini), UE5 .pak/.ucas/.utoc, and Win64 .asi mods automatically and deploys them via instant Windows Directory Junctions."
+        },
+        "s2": {
+          "title": "2. Live F10 Hot-Reload While Playing",
+          "body": "Keep Silver Palace running and toggle XXMI skin mods in Silverium. With Auto-Reload enabled, Silverium sends a background F10 pulse directly to SilverPalaceClient-Win64-Shipping.exe without forcing Alt-Tab. UE5 .pak mods require a game restart."
+        },
+        "s3": {
+          "title": "3. Editing Mod Hotkeys & Variants (.ini Drawer)",
+          "body": "Click the Keybinds icon on any XXMI mod card to inspect and rebind [Key*] toggles (such as clothing variants or accessories). Saving updates the mod .ini file cleanly and triggers an immediate F10 reload."
+        },
+        "s4": {
+          "title": "4. Anti-Cheat & Clash Safety",
+          "body": "XXMI shader overrides and cosmetic UE5 .pak mods run cleanly in their respective folders. Win64 .asi / .dll plugins carry an ACE anti-cheat caution badge. If two enabled mods target the same character or shader hash, click \"See what it clashes with\" to resolve conflicts."
+        },
+        "s5": {
+          "title": "5. Broken Mod Bisect Troubleshooter",
+          "body": "If a game patch breaks a skin or causes invisible textures, click \"Issues\" in the top bar. Silverium performs an automated binary search across your enabled mods to isolate the culprit in seconds."
+        }
+      }
+    },
+    "support": {
+      "title": "Support {{appName}}",
+      "creatorBadge": "Created & maintained by {{creator}}",
+      "subtitle": "Help {{creator}} keep Silverium free, ad-free, and ready for every {{game}} update.",
+      "openError": "Could not open {{label}}.",
+      "honorRollTitle": "Supporter Honor Roll",
+      "honorRollWithPatrons": "Thank you to our Silvernia Patrons",
+      "honorRollEmptyBadge": "Founding Patron Registry",
+      "noPatronsText": "No patrons inscribed yet — support {{creator}} on Patreon to become a founding member of the Silverium Honor Roll.",
+      "becomePatronBtn": "Become a Founding Patron",
+      "links": {
+        "patreon": {
+          "label": "Patreon",
+          "subtitle": "Support 3 monthly — unlock Discord Patron Sanctum, early builds & In-App Honor Roll",
+          "badge": "Official"
+        },
+        "kofi": {
+          "label": "Ko-fi",
+          "subtitle": "Support 3 with a one-time tip on Ko-fi"
+        },
+        "discord": {
+          "label": "Discord Community",
+          "subtitle": "Join the official Silverium & Silver Palace Modding Discord"
+        },
+        "github": {
+          "label": "GitHub Repository",
+          "subtitle": "Official releases, source code, issue tracker & Cloud DB"
+        }
+      }
+    },
+    "transparency": {
+      "title": "Silverium v{{version}} & Code Transparency",
+      "creatorBadge": "by {{creator}}",
+      "subtitle": "Release notes, zero-injection architecture, and verifiable safety excerpts",
+      "tabChangelog": "What's New in v{{version}}",
+      "tabTransparency": "Code & Safety Transparency",
+      "networkTitle": "Strict 2-Domain Network Boundary • Zero Telemetry • Zero Memory Injection",
+      "networkDescBefore": "Silverium only contacts",
+      "networkDescMiddle": "(Silver Palace Game ID 24145 mod browsing & downloads) and",
+      "networkDescAfter": "(Cloud DB roster & release version checks). Discord Rich Presence communicates exclusively over the local Windows named pipe with zero outbound telemetry.",
+      "releasesLink": "Official Releases on GitHub",
+      "changelog": {
+        "v1_3_3": {
+          "title": "Silver Palace 1.0.1.11+ Pak Loader, WebGL Outfit Viewer & Simplified UI",
+          "h0": "Full Silver Palace 1.0.1.11+ Compatibility (SilveriumRuntime.asi): Built an open-source C++ runtime with dual FPak + FIoStore (.utoc/.ucas) signature bypass, out-of-Content\\Paks mounting (Binaries\\Win64\\SilveriumMods), and Over-the-Air cloud-db.json pattern updates.",
+          "h1": "IoStore Container Preservation & Legacy ~mods Auto-Migration: Automatically migrates mods out of Content\\Paks\\~mods so 1.0.1.11 sweeps never drop skins, while preserving cooked .utoc/.ucas and pakchunk* container names.",
+          "h2": "GPU WebGL 3D Outfit Viewer (.glb / .obj / XXMI) + Piece Toggles: Upgraded the Mod Viewer with hardware WebGL rendering, unified full-body outfit scaling, submesh piece hide/show checkboxes, drag-and-drop .glb/.obj loading, and clean image showcase fallback for Oodle .pak mods.",
+          "h3": "Streamlined Plain-English UI, Stuck Process Cleaner & Discord RPC Fix: Simplified button labels across all tabs, added 1-click cleanup for stuck background SilverPalaceClient-Win64-Shipping.exe processes, and fixed local Discord IPC framing."
+        },
+        "v1_2_0": {
+          "title": "Modding Modes, Smart Launch & Pak Diagnostics",
+          "h0": "Smart Launch auto-discovers versioned SilverPalaceLauncherGlobal\\<version>\\Launcher.exe installs across all drives and wakes minimized/tray launcher instances.",
+          "h1": "3 Dedicated Modding Modes (Vanilla / Safe, Modded / Hybrid, XXMI Only): Switch modes in 1 click without losing your saved mod selections."
+        },
+        "v1_1_0": {
+          "title": "Character Portraits, Auto-Fixer & In-Game Menu",
+          "h0": "Bundled official Silver Palace character portraits, 1-Click Mod Repair, and the floating + In-Game Menu."
+        },
+        "v1_0_0": {
+          "title": "Initial Public Release",
+          "h0": "Zero-copy Windows directory junctions, live GameBanana Silver Palace browser, conflict detector, and UE5 Engine.ini FPS tweaks."
+        }
+      },
+      "sections": {
+        "win64-guard": {
+          "title": "1. Official Win64 Binary & Proxy Protection Whitelist",
+          "summary": "Silverium enforces a strict whitelist of official Silver Palace binaries, Silverium runtime files, and ACE-blocked proxy names so third-party archives can never corrupt game files."
+        },
+        "open-source-runtime": {
+          "title": "2. Open-Source Client-Only Pak Loader (native/SilveriumRuntime)",
+          "summary": "SilveriumRuntime.asi is compiled transparently from native/SilveriumRuntime/SilveriumRuntime.cpp via GitHub Actions and mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks."
+        },
+        "junction-backup": {
+          "title": "3. Zero-Copy Junctions & .silverium.bak Config Backups",
+          "summary": "Mods stay safely inside %APPDATA%\\Silverium. Switching to Vanilla (Safe) Mode removes all staged files from the game folder in one click while keeping your loadout saved."
+        },
+        "network-boundary": {
+          "title": "4. Strict 2-Domain Network Boundary & Local Discord Pipe",
+          "summary": "Silverium makes HTTPS requests ONLY to gamebanana.com (Silver Palace mods) and github.com / raw.githubusercontent.com (Cloud DB & updates). Zero analytics or external telemetry."
+        }
+      }
+    },
+    "troubleshooter": {
+      "title": "Broken Mod Bisect Finder",
+      "subtitle": "Binary-search isolation for crashes, shader glitches, or missing textures",
+      "closeTooltip": "Close Troubleshooter",
+      "idleDescBefore": "Silverium will halve your",
+      "idleActiveCount": "{{count}} active mods",
+      "idleDescMiddle": "each step and pulse",
+      "idleDescAfter": "so you can pinpoint the exact broken mod in O(log n) steps.",
+      "startBtn": "Start Binary-Search Isolation ({{count}} active)",
+      "stepLabel": "Step {{step}}",
+      "testingCount": "Testing {{active}} / {{total}} suspects",
+      "testingPromptBefore": "Check Silver Palace now (press",
+      "testingPromptAfter": "if needed). Is the graphical glitch or issue still happening?",
+      "yesBrokenBtn": "Yes, Still Broken",
+      "noCleanBtn": "No, Looks Clean",
+      "resendF10Btn": "Re-send F10 Pulse",
+      "abortBtn": "Abort & Restore",
+      "culpritLabel": "Culprit Isolated",
+      "noCulprit": "No single culprit identified",
+      "folderLabel": "Folder:",
+      "disableCulpritBtn": "Disable Culprit & Restore Rest",
+      "restoreAllBtn": "Restore All",
+      "toasts": {
+        "stepError": "Bisect step error: {{error}}",
+        "needTwoMods": "Enable at least 2 mods to run binary-search troubleshooting.",
+        "step1Started": "Bisect Step 1: Enabled {{active}} of {{total}} mods. Test in-game now.",
+        "culpritDisabled": "Culprit mod disabled and all other mods restored.",
+        "restoredOriginal": "Restored original mod state."
+      }
+    },
+    "detail": {
+      "defaultCategory": "GameBanana Mod",
+      "modFallbackTitle": "Mod #{{id}}",
+      "installedBadge": "Installed",
+      "unknownSubmitter": "Unknown Submitter",
+      "viewsCount": "{{count}} views",
+      "likesCount": "{{count}} likes",
+      "postsCount": "{{count}} posts",
+      "gbButton": "GameBanana",
+      "closeAria": "Close modal",
+      "modPreviewAlt": "Mod preview",
+      "downloadTitle": "1-Click Download & Auto-Install",
+      "downloadDesc": "Automatically extracts, detects XXMI / UE5 PAK format, and registers into Silverium.",
+      "assignTo": "Assign to:",
+      "autoDetectChar": "Auto-Detect Character",
+      "fetchingManifest": "Fetching archive manifest from GameBanana…",
+      "fetchError": "Failed to load mod details from GameBanana.",
+      "downloadsCount": "{{count}} downloads",
+      "avClean": "AV Clean",
+      "installingBtn": "Installing…",
+      "downloadInstallBtn": "Download & Install",
+      "statusDownloading": "Downloading archive…",
+      "statusExtracting": "Extracting & deploying…",
+      "statusInstalled": "Installed successfully!",
+      "statusError": "Error during install",
+      "noFiles": "No downloadable archive files listed for this submission.",
+      "descriptionTitle": "Description & Notes",
+      "noDescription": "No description provided by the author.",
+      "toasts": {
+        "installed": "Installed \"{{name}}\" to your Silverium library.",
+        "installFailed": "Failed to download and install archive."
+      }
+    },
+    "viewer": {
+      "subtitle": "Outfit Preview, Piece Toggles, Textures & Mod Files",
+      "loadModelBtn": "Load .GLB / .OBJ",
+      "loadModelTooltip": "Preview any Blender .glb or .obj outfit file on the 3D stage",
+      "tabStage3d": "3D Outfit Stage",
+      "tabOutfitPreview": "Outfit Preview",
+      "tabTextures": "Textures ({{count}})",
+      "tabManifest": "Files & Repair",
+      "closeAria": "Close Mod Viewer",
+      "loadingText": "Reading outfit meshes, textures & mod files…",
+      "statsBar": "{{verts}} verts • {{tris}} tris • {{visible}}/{{total}} pieces",
+      "controlsHint": "Left-drag: Rotate • Right-drag / Shift-drag: Pan • Scroll: Zoom",
+      "turnBtn": "Turn",
+      "resetViewBtn": "Reset View",
+      "lightingTitle": "Lighting Style",
+      "shading": {
+        "cel": "Anime Cel",
+        "lit": "Smooth Lit",
+        "wireframe": "Wireframe",
+        "normals": "Normals"
+      },
+      "outfitPiecesTitle": "Outfit Pieces ({{visible}}/{{total}})",
+      "showAllBtn": "Show All",
+      "trisCount": "{{count}} tris",
+      "iniVariantsTitle": "INI Variants ({{count}})",
+      "saveSnapshotBtn": "Use 3D Snapshot as Thumbnail",
+      "noRawMeshBefore": "No raw 3D vertex buffers found in this mod. Drag & drop or",
+      "loadGlbLink": "load a .GLB / .OBJ file",
+      "noRawMeshAfter": "to inspect in 3D.",
+      "emptyStageTitle": "No 3D Mesh or Gallery Preview Found",
+      "emptyStageDescBefore": "Drag and drop any Blender",
+      "emptyStageDescMiddle": "or",
+      "emptyStageDescAfter": "file onto this window to inspect outfit geometry in hardware WebGL.",
+      "noTextures": "No texture files found in this mod.",
+      "useAsThumbBtn": "Use as Card Thumbnail",
+      "texUnavailable": "Preview unavailable for this texture compression format ({{format}}).",
+      "selectTextureHint": "Select a texture on the left to inspect channels and dimensions.",
+      "filesSummary": "{{count}} File(s) • {{size}}",
+      "runAutoFixBtn": "Run 1-Click Auto-Fix",
+      "pakAssetPathsTitle": "UE5 Pak Asset Paths ({{count}})",
+      "modDirFilesTitle": "Mod Directory Files",
+      "noFilesListed": "No files listed.",
+      "toasts": {
+        "noMeshesFound": "Could not find triangle meshes in that file. Try a standard .glb or .obj.",
+        "loadedPieces": "Loaded {{count}} outfit piece(s) from {{fileName}}!",
+        "parseFailed": "Failed to parse 3D model.",
+        "saved3dThumb": "Saved 3D snapshot as card thumbnail for \"{{name}}\".",
+        "saveThumbFailed": "Could not save thumbnail.",
+        "updatedThumb": "Updated \"{{name}}\" card thumbnail.",
+        "repairCompleted": "Mod repair completed.",
+        "repairFailed": "Mod repair failed.",
+        "updatedVariant": "Updated {{name}} = {{value}}",
+        "updateVariantFailed": "Failed to update variant."
+      }
+    }
+  }
+}
