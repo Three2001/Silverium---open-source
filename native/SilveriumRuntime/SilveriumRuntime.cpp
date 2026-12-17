@@ -22,7 +22,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "1.3.1";
+constexpr const char* kRuntimeVersion = "1.3.2";
 
 struct SectionRange {
   std::string name;
@@ -36,7 +36,6 @@ struct PatternByte {
   bool wildcard = false;
 };
 
-// UE5.4 FPakPlatformFile::Mount (6 total args including OutPakListEntry = nullptr)
 using FnFPakMount = bool(__fastcall*)(
     void* thisPtr,
     const wchar_t* inPakFilename,
@@ -59,7 +58,7 @@ std::mutex g_mutex;
 fs::path g_win64Dir;
 fs::path g_modStagingDir;
 fs::path g_logPath;
-fs::path g_probePath;
+fs::path g_slicePath;
 fs::path g_telemetryPath;
 
 std::string g_exeSha256;
@@ -108,11 +107,6 @@ std::wstring Utf8ToWide(const std::string& s) {
 
 std::wstring ToLowerWide(std::wstring s) {
   std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-  return s;
-}
-
-std::string ToLowerAscii(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return s;
 }
 
@@ -288,18 +282,6 @@ bool ApplyBytesPatch(uintptr_t addr, const std::vector<uint8_t>& bytes) {
   return true;
 }
 
-std::string FormatHex(uintptr_t addr, size_t count = 24) {
-  std::vector<uint8_t> buf(count, 0);
-  if (!addr || !SafeReadMemory(reinterpret_cast<const void*>(addr), buf.data(), count)) return "";
-  std::ostringstream oss;
-  oss << std::hex << std::uppercase << std::setfill('0');
-  for (size_t i = 0; i < count; ++i) {
-    if (i > 0) oss << ' ';
-    oss << std::setw(2) << static_cast<int>(buf[i]);
-  }
-  return oss.str();
-}
-
 #ifdef _M_X64
 struct UnwindInfoHdr {
   uint8_t Version : 3;
@@ -345,65 +327,6 @@ FuncBounds LookupFunctionBounds(uintptr_t codeAddr, uintptr_t moduleBase, size_t
 }
 #endif
 
-// Reads printable wide or ASCII string at `addr` if present in decrypted memory
-std::string ReadPrintableStringAt(uintptr_t addr, uintptr_t imgStart, uintptr_t imgEnd) {
-  if (addr < imgStart || addr + 8 >= imgEnd) return {};
-  uint8_t raw[160]{};
-  if (!SafeReadMemory(reinterpret_cast<const void*>(addr), raw, sizeof(raw))) return {};
-
-  // Check UTF-16LE
-  if (raw[1] == 0 && raw[0] >= 0x20 && raw[0] <= 0x7E) {
-    std::wstring w;
-    for (size_t i = 0; i + 1 < sizeof(raw); i += 2) {
-      uint16_t ch = static_cast<uint16_t>(raw[i] | (raw[i + 1] << 8));
-      if (ch == 0) {
-        if (w.size() >= 3) return "L\"" + WideToUtf8(w) + "\"";
-        break;
-      }
-      if (ch < 0x20 || ch > 0x7E) break;
-      w.push_back(static_cast<wchar_t>(ch));
-    }
-  }
-
-  // Check ASCII
-  if (raw[0] >= 0x20 && raw[0] <= 0x7E && raw[1] >= 0x20 && raw[1] <= 0x7E) {
-    std::string s;
-    for (size_t i = 0; i < sizeof(raw); ++i) {
-      uint8_t b = raw[i];
-      if (b == 0) {
-        if (s.size() >= 4) return "\"" + s + "\"";
-        break;
-      }
-      if (b < 0x20 || b > 0x7E) break;
-      s.push_back(static_cast<char>(b));
-    }
-  }
-  return {};
-}
-
-std::vector<std::string> CollectFunctionStrings(
-    uintptr_t fnStart,
-    uintptr_t fnEnd,
-    uintptr_t imgStart,
-    uintptr_t imgEnd) {
-  std::vector<std::string> out;
-  if (!fnStart || fnEnd <= fnStart || (fnEnd - fnStart) > 0x10000) return out;
-  const auto* code = reinterpret_cast<const uint8_t*>(fnStart);
-  size_t len = fnEnd - fnStart;
-  for (size_t i = 0; i + 7 <= len; ++i) {
-    if ((code[i] == 0x48 || code[i] == 0x4C) && code[i + 1] == 0x8D && (code[i + 2] & 0xC7) == 0x05) {
-      int32_t disp = 0;
-      std::memcpy(&disp, code + i + 3, 4);
-      uintptr_t target = fnStart + i + 7 + static_cast<intptr_t>(disp);
-      std::string s = ReadPrintableStringAt(target, imgStart, imgEnd);
-      if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-      }
-    }
-  }
-  return out;
-}
-
 std::vector<uintptr_t> FindWideStringXrefs(
     const std::vector<SectionRange>& rdataSecs,
     const std::vector<SectionRange>& textSecs,
@@ -448,31 +371,6 @@ std::vector<uintptr_t> FindWideStringXrefs(
     }
   }
   return xrefs;
-}
-
-bool IsExecAddr(const std::vector<SectionRange>& textSecs, uintptr_t addr) {
-  for (const auto& t : textSecs) {
-    if (addr >= t.base && addr < t.base + t.size) return true;
-  }
-  return false;
-}
-
-// Checks if first 48 bytes of function read r8 or r9 as input parameters
-bool PrologueReadsR8AndR9(uintptr_t fnAddr) {
-  uint8_t b[48]{};
-  if (!SafeReadMemory(reinterpret_cast<const void*>(fnAddr), b, sizeof(b))) return false;
-  bool hasR8 = false, hasR9 = false;
-  for (size_t i = 0; i + 3 < sizeof(b); ++i) {
-    // REX prefix with R bit (0x44, 0x45, 0x4C, 0x4D) moving/comparing r8 or r9 into reg or stack
-    if ((b[i] == 0x4C || b[i] == 0x44 || b[i] == 0x4D || b[i] == 0x45) &&
-        (b[i + 1] == 0x89 || b[i + 1] == 0x8B)) {
-      uint8_t reg = (b[i + 2] >> 3) & 7;
-      if (reg == 0) hasR8 = true;  // r8 / r8d
-      if (reg == 1) hasR9 = true;  // r9 / r9d
-    }
-    if (b[i] == 0xE8) break;  // stop at first call
-  }
-  return hasR8 && hasR9;
 }
 
 bool IsSilveriumProtectedPakPath(const wchar_t* pakPath) {
@@ -591,7 +489,7 @@ void InitializeRuntime(HMODULE hSelf) {
   g_win64Dir = fs::path(selfPathBuf).parent_path();
   g_modStagingDir = g_win64Dir / L"SilveriumMods";
   g_logPath = g_win64Dir / L"SilveriumRuntime.log";
-  g_probePath = g_win64Dir / L"SilveriumProbe.txt";
+  g_slicePath = g_win64Dir / L"SilveriumPakSlice.bin";
   g_telemetryPath = g_win64Dir / L"SilveriumRuntime.json";
 
   {
@@ -610,13 +508,11 @@ void InitializeRuntime(HMODULE hSelf) {
   auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(baseAddr);
   auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(baseAddr + dos->e_lfanew);
   size_t imageSize = nt->OptionalHeader.SizeOfImage;
-  uintptr_t imageEnd = baseAddr + imageSize;
 
   auto allSecs = GetAllSections(hExe);
   std::vector<SectionRange> textSecs;
   std::vector<SectionRange> rdataSecs;
 
-  // Support ACE .std sections where IMAGE_SCN_CNT_INITIALIZED_DATA (0x40) is stripped
   for (const auto& s : allSecs) {
     if ((s.characteristics & IMAGE_SCN_MEM_EXECUTE) != 0) {
       textSecs.push_back(s);
@@ -651,8 +547,9 @@ void InitializeRuntime(HMODULE hSelf) {
     }
   }
 
-  // Pass 1: Explicit AOB patterns from SilveriumPatterns.json
-  if (patternCfg.contains("targets") && patternCfg["targets"].is_array()) {
+  // Pass 1: Explicit AOB patterns from SilveriumPatterns.json (only if schemaVersion >= 2)
+  int cfgSchema = patternCfg.value("schemaVersion", 0);
+  if (cfgSchema >= 2 && patternCfg.contains("targets") && patternCfg["targets"].is_array()) {
     for (const auto& t : patternCfg["targets"]) {
       std::string id = t.value("id", "");
       std::string action = t.value("action", "patch");
@@ -707,241 +604,50 @@ void InitializeRuntime(HMODULE hSelf) {
   }
 
 #ifdef _M_X64
-  std::ostringstream probeOut;
-  probeOut << "=== SilveriumRuntime v" << kRuntimeVersion << " Live Decrypted Memory Probe ===\n";
-  probeOut << "ImageBase: 0x" << std::hex << baseAddr << " SizeOfImage: 0x" << imageSize << "\n";
-  for (const auto& s : allSecs) {
-    probeOut << "  Sec " << std::setw(8) << std::left << s.name
-             << " RVA=+0x" << std::right << std::setw(8) << std::setfill('0') << (s.base - baseAddr)
-             << " VS=0x" << std::setw(8) << s.size
-             << " Chars=0x" << std::setw(8) << s.characteristics
-             << " Bytes=" << FormatHex(s.base, 8) << "\n" << std::setfill(' ');
-  }
-
   if (enableHeuristics) {
-    // Locate FPakPlatformFile::GetName() -> `48 8D 05 disp32 C3` returning L"PakFile\0"
+    // 1. Auto-hook FPakPlatformFile::Mount via unique UE5 trace format string
+    if (!g_mountHooked) {
+      auto mountXrefs = FindWideStringXrefs(rdataSecs, textSecs, L"Mount Begin Pak=", false);
+      for (uintptr_t xr : mountXrefs) {
+        auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
+        if (bounds.start != 0) {
+          std::ostringstream mlog;
+          mlog << "[XREF] Hooked FPakPlatformFile::Mount at RVA +0x" << std::hex << (bounds.start - baseAddr);
+          LogLine(mlog.str());
+          if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
+              MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
+            g_mountHooked = true;
+            g_matchedTargets.push_back("fpak_mount(xref)");
+            break;
+          }
+        }
+      }
+    }
+
+    // 2. Locate PakFile/IoStore center (FPakPlatformFile::GetName) and dump 176 KB decrypted code slice
     uintptr_t fnGetName = 0;
     auto pakFileXrefs = FindWideStringXrefs(rdataSecs, textSecs, L"PakFile", true);
     for (uintptr_t xr : pakFileXrefs) {
       const auto* code = reinterpret_cast<const uint8_t*>(xr);
       if (code[0] == 0x48 && code[1] == 0x8D && code[2] == 0x05 && code[7] == 0xC3) {
         fnGetName = xr;
-        std::ostringstream msg;
-        msg << "[VTable] Found FPakPlatformFile::GetName at RVA +0x" << std::hex << (fnGetName - baseAddr);
-        LogLine(msg.str());
         break;
       }
     }
 
-    // Walk FPakPlatformFile VTable in decrypted .rdata
     if (fnGetName != 0) {
-      for (const auto& r : rdataSecs) {
-        if (r.size < 64 * sizeof(uintptr_t)) continue;
-        for (size_t off = 0; off + 45 * sizeof(uintptr_t) <= r.size; off += sizeof(uintptr_t)) {
-          uintptr_t slotAddr = r.base + off;
-          uintptr_t val = 0;
-          if (!SafeReadMemory(reinterpret_cast<const void*>(slotAddr), &val, sizeof(val))) continue;
-          if (val != fnGetName) continue;
-
-          // Verify surrounding slots [-4 .. +20] are all executable .text pointers
-          bool validVtable = true;
-          for (int k = -4; k <= 20; ++k) {
-            uintptr_t checkVal = 0;
-            if (!SafeReadMemory(reinterpret_cast<const void*>(slotAddr + k * 8), &checkVal, 8) ||
-                !IsExecAddr(textSecs, checkVal)) {
-              validVtable = false;
-              break;
-            }
-          }
-          if (!validVtable) continue;
-
-          probeOut << "\n=== FPakPlatformFile VTable @ RVA +0x" << std::hex << (slotAddr - baseAddr) << " ===\n";
-
-          struct VtEntry {
-            int relSlot;
-            uintptr_t fnAddr;
-            size_t fnSize;
-          };
-          std::vector<VtEntry> tailCandidates;
-
-          for (int k = -8; k <= 56; ++k) {
-            uintptr_t fnPtr = 0;
-            if (!SafeReadMemory(reinterpret_cast<const void*>(slotAddr + k * 8), &fnPtr, 8)) break;
-            if (!IsExecAddr(textSecs, fnPtr)) {
-              if (k < 0) continue;
-              break;
-            }
-            auto bounds = LookupFunctionBounds(fnPtr, baseAddr, imageSize);
-            size_t fSize = (bounds.end > bounds.start) ? (bounds.end - bounds.start) : 0x40;
-            auto strs = CollectFunctionStrings(fnPtr, fnPtr + std::min<size_t>(fSize, 0x2000), baseAddr, imageEnd);
-
-            probeOut << "[" << std::dec << std::setw(3) << k << "] +0x" << std::hex
-                     << std::setw(7) << std::setfill('0') << (fnPtr - baseAddr)
-                     << " (sz 0x" << std::setw(4) << fSize << ") : " << std::setfill(' ')
-                     << FormatHex(fnPtr, 20);
-            if (!strs.empty()) {
-              probeOut << " | ";
-              for (size_t si = 0; si < std::min<size_t>(strs.size(), 5); ++si) {
-                if (si > 0) probeOut << "; ";
-                probeOut << strs[si];
-              }
-            }
-            probeOut << "\n";
-
-            if (k >= 25) {
-              tailCandidates.push_back({k, fnPtr, fSize});
-            }
-          }
-
-          // Auto-hook Mount & Unmount from the tail of FPakPlatformFile's vtable
-          if (!g_mountHooked || !g_unmountHooked) {
-            uintptr_t bestMount = 0;
-            uintptr_t bestUnmount = 0;
-            for (size_t idx = 0; idx + 1 < tailCandidates.size(); ++idx) {
-              const auto& cMount = tailCandidates[idx];
-              const auto& cUnmount = tailCandidates[idx + 1];
-              // Both live inside the PakFile compilation cluster near fnGetName
-              bool nearPakCluster =
-                  (std::llabs(static_cast<long long>(cMount.fnAddr) - static_cast<long long>(fnGetName)) < 0x60000) &&
-                  (std::llabs(static_cast<long long>(cUnmount.fnAddr) - static_cast<long long>(fnGetName)) < 0x60000);
-              if (nearPakCluster && cMount.fnSize >= 0x180 && cUnmount.fnSize >= 0x60 &&
-                  PrologueReadsR8AndR9(cMount.fnAddr) && !PrologueReadsR8AndR9(cUnmount.fnAddr)) {
-                bestMount = cMount.fnAddr;
-                bestUnmount = cUnmount.fnAddr;
-              }
-            }
-
-            if (bestMount && !g_mountHooked) {
-              std::ostringstream mlog;
-              mlog << "[VTable] Auto-resolved FPakPlatformFile::Mount at RVA +0x" << std::hex << (bestMount - baseAddr);
-              LogLine(mlog.str());
-              if (MH_CreateHook(reinterpret_cast<void*>(bestMount), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
-                  MH_EnableHook(reinterpret_cast<void*>(bestMount)) == MH_OK) {
-                g_mountHooked = true;
-                g_matchedTargets.push_back("fpak_mount(vtable)");
-              }
-            }
-            if (bestUnmount && !g_unmountHooked) {
-              std::ostringstream ulog;
-              ulog << "[VTable] Auto-resolved FPakPlatformFile::Unmount at RVA +0x" << std::hex << (bestUnmount - baseAddr);
-              LogLine(ulog.str());
-              if (MH_CreateHook(reinterpret_cast<void*>(bestUnmount), &Detour_FPakUnmount, reinterpret_cast<void**>(&g_origUnmount)) == MH_OK &&
-                  MH_EnableHook(reinterpret_cast<void*>(bestUnmount)) == MH_OK) {
-                g_unmountHooked = true;
-                g_matchedTargets.push_back("fpak_unmount(vtable)");
-              }
-            }
-          }
-          break;
+      uintptr_t sliceStart = (fnGetName > baseAddr + 0x16000) ? (fnGetName - 0x16000) : (baseAddr + 0x1000);
+      uint32_t sliceRva = static_cast<uint32_t>(sliceStart - baseAddr);
+      uint32_t sliceLen = 0x2C000;  // 180 KB covering +0x234f990 .. +0x237b990
+      std::vector<uint8_t> buf(sliceLen, 0);
+      if (SafeReadMemory(reinterpret_cast<const void*>(sliceStart), buf.data(), sliceLen)) {
+        std::ofstream sf(g_slicePath, std::ios::binary | std::ios::trunc);
+        if (sf.is_open()) {
+          sf.write(reinterpret_cast<const char*>(&sliceRva), sizeof(sliceRva));
+          sf.write(reinterpret_cast<const char*>(&sliceLen), sizeof(sliceLen));
+          sf.write(reinterpret_cast<const char*>(buf.data()), buf.size());
         }
       }
-    }
-
-    // 2A. IoStore TOC Signature Check in decrypted .rdata + .text
-    if (!g_iostorePatched) {
-      for (const wchar_t* s : {
-               L"Missing TOC signature",
-               L"TOC signature verification failed",
-               L"Invalid container signature",
-               L"TOC signature"}) {
-        auto xrefs = FindWideStringXrefs(rdataSecs, textSecs, s, false);
-        for (uintptr_t xr : xrefs) {
-          const auto* code = reinterpret_cast<const uint8_t*>(xr);
-          bool patchedBranch = false;
-          for (int back = 2; back <= 56; ++back) {
-            const uint8_t* ins = code - back;
-            if (ins[0] == 0x75 && (ins + 2 + static_cast<int8_t>(ins[1])) > code + 7) {
-              patchedBranch = ApplyBytesPatch(reinterpret_cast<uintptr_t>(ins), {0xEB});
-              break;
-            }
-            if (ins[0] == 0x0F && ins[1] == 0x85) {
-              int32_t rel = 0;
-              std::memcpy(&rel, ins + 2, 4);
-              if ((ins + 6 + rel) > code + 7) {
-                std::vector<uint8_t> jmpPatch(6, 0x90);
-                jmpPatch[0] = 0x90;
-                jmpPatch[1] = 0xE9;
-                std::memcpy(&jmpPatch[2], &rel, 4);
-                patchedBranch = ApplyBytesPatch(reinterpret_cast<uintptr_t>(ins), jmpPatch);
-                break;
-              }
-            }
-            if (ins[0] == 0x74 && (ins + 2 + static_cast<int8_t>(ins[1])) >= code - 20 &&
-                (ins + 2 + static_cast<int8_t>(ins[1])) <= code + 4) {
-              patchedBranch = ApplyBytesPatch(reinterpret_cast<uintptr_t>(ins), {0x90, 0x90});
-              break;
-            }
-          }
-          if (patchedBranch) {
-            std::ostringstream msg;
-            msg << "[XREF] Patched IoStore TOC signature check near RVA +0x" << std::hex << (xr - baseAddr);
-            LogLine(msg.str());
-            g_iostorePatched = true;
-            g_matchedTargets.push_back("iostore_sig(xref)");
-            break;
-          }
-        }
-        if (g_iostorePatched) break;
-      }
-    }
-
-    // 2B. FPak Signature Check in decrypted .rdata + .text
-    if (!g_fpakPatched) {
-      for (const wchar_t* s : {
-               L"Pak chunk signing mismatch",
-               L"Pak chunk hash mismatch",
-               L"Couldn't find pak signature file",
-               L"Signature error detected"}) {
-        auto xrefs = FindWideStringXrefs(rdataSecs, textSecs, s, false);
-        for (uintptr_t xr : xrefs) {
-          auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
-          if (bounds.start != 0 &&
-              (!fnGetName || std::llabs(static_cast<long long>(bounds.start) - static_cast<long long>(fnGetName)) < 0x180000)) {
-            std::ostringstream msg;
-            msg << "[XREF] Hooked FPak signature check at RVA +0x" << std::hex << (bounds.start - baseAddr);
-            LogLine(msg.str());
-            if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_AlwaysTrue, reinterpret_cast<void**>(&g_origFpakCheck)) == MH_OK &&
-                MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
-              g_fpakPatched = true;
-              g_matchedTargets.push_back("fpak_sig(xref)");
-              break;
-            }
-          }
-        }
-        if (g_fpakPatched) break;
-      }
-    }
-
-    // Dump decrypted PakFile / IoStore neighborhood functions [fnGetName - 0x35000 .. fnGetName + 0x45000] to SilveriumProbe.txt
-    if (fnGetName != 0) {
-      probeOut << "\n=== Decrypted PakFile + IoStore Neighborhood ===\n";
-      uintptr_t scanLo = (fnGetName > baseAddr + 0x35000) ? (fnGetName - 0x35000) : baseAddr + 0x1000;
-      uintptr_t scanHi = std::min<uintptr_t>(fnGetName + 0x45000, imageEnd - 0x100);
-      std::set<uintptr_t> seenFns;
-
-      for (uintptr_t cur = scanLo; cur < scanHi; cur += 16) {
-        auto bounds = LookupFunctionBounds(cur, baseAddr, imageSize);
-        if (!bounds.start || seenFns.count(bounds.start)) continue;
-        seenFns.insert(bounds.start);
-        size_t fsz = (bounds.end > bounds.start) ? (bounds.end - bounds.start) : 0x40;
-        auto strs = CollectFunctionStrings(bounds.start, bounds.start + std::min<size_t>(fsz, 0x3000), baseAddr, imageEnd);
-        if (!strs.empty()) {
-          probeOut << "FN +0x" << std::hex << std::setw(7) << std::setfill('0') << (bounds.start - baseAddr)
-                   << " (sz 0x" << std::setw(4) << fsz << ") : " << std::setfill(' ')
-                   << FormatHex(bounds.start, 24) << " | ";
-          for (size_t si = 0; si < std::min<size_t>(strs.size(), 6); ++si) {
-            if (si > 0) probeOut << "; ";
-            probeOut << strs[si];
-          }
-          probeOut << "\n";
-        }
-        if (bounds.end > cur) cur = (bounds.end & ~static_cast<uintptr_t>(15));
-      }
-    }
-
-    std::ofstream pf(g_probePath, std::ios::trunc);
-    if (pf.is_open()) {
-      pf << probeOut.str();
     }
   }
 #endif

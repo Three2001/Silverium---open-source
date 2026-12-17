@@ -16,16 +16,21 @@ export const SILVERIUM_PATTERNS_FILENAME = 'SilveriumPatterns.json';
 export const SILVERIUM_TELEMETRY_FILENAME = 'SilveriumRuntime.json';
 
 export const DEFAULT_RUNTIME_PATTERNS: RuntimePatternConfig = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   gameVersion: '1.0.1.11+',
-  updatedAt: '2026-12-17T06:10:00Z',
+  updatedAt: '2026-12-17T06:30:00Z',
   enableHeuristicFallback: true,
   pakMountOrderBase: 10500,
   targets: [],
 };
 
 export function getEffectiveRuntimePatterns(cfg: SilveriumConfig): RuntimePatternConfig {
-  if (cfg.runtimePatterns && Array.isArray(cfg.runtimePatterns.targets)) {
+  if (
+    cfg.runtimePatterns &&
+    typeof cfg.runtimePatterns.schemaVersion === 'number' &&
+    cfg.runtimePatterns.schemaVersion >= DEFAULT_RUNTIME_PATTERNS.schemaVersion &&
+    Array.isArray(cfg.runtimePatterns.targets)
+  ) {
     return cfg.runtimePatterns;
   }
   return DEFAULT_RUNTIME_PATTERNS;

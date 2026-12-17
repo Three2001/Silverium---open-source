@@ -1,16 +1,16 @@
 {
   "schemaVersion": 2,
-  "version": "1.3.1",
-  "latestVersion": "1.3.1",
+  "version": "1.3.2",
+  "latestVersion": "1.3.2",
   "releaseUrl": "https://github.com/Three2001/Silverium---open-source/releases/latest",
   "xxmiImporterFolder": "SPMI",
   "characters": [],
   "supporters": [],
   "hashMigrations": {},
   "runtimePatterns": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "gameVersion": "1.0.1.11+",
-    "updatedAt": "2026-12-17T06:10:00Z",
+    "updatedAt": "2026-12-17T06:30:00Z",
     "enableHeuristicFallback": true,
     "pakMountOrderBase": 10500,
     "targets": []
