@@ -20,6 +20,7 @@ export function TroubleshooterBar() {
     refreshLibrary,
     handleTriggerReload,
     notify,
+    t,
   } = useApp();
 
   const [phase, setPhase] = useState<BisectPhase>('idle');
@@ -51,7 +52,9 @@ export function TroubleshooterBar() {
       await handleTriggerReload();
     } catch (err) {
       notify(
-        `Bisect step error: ${err instanceof Error ? err.message : String(err)}`,
+        t('modals.troubleshooter.toasts.stepError', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -62,7 +65,7 @@ export function TroubleshooterBar() {
   const startBisect = async () => {
     const ids = enabledMods.map((m) => m.id);
     if (ids.length < 2) {
-      notify('Enable at least 2 mods to run binary-search troubleshooting.', 'warning');
+      notify(t('modals.troubleshooter.toasts.needTwoMods'), 'warning');
       return;
     }
     const mid = Math.ceil(ids.length / 2);
@@ -73,7 +76,13 @@ export function TroubleshooterBar() {
     setStep(1);
     setPhase('testing');
     await applyExactSet(new Set(firstHalf), ids);
-    notify(`Bisect Step 1: Enabled ${firstHalf.length} of ${ids.length} mods. Test in-game now.`, 'info');
+    notify(
+      t('modals.troubleshooter.toasts.step1Started', {
+        active: firstHalf.length,
+        total: ids.length,
+      }),
+      'info'
+    );
   };
 
   const reportOutcome = async (issuePersists: boolean) => {
@@ -110,8 +119,8 @@ export function TroubleshooterBar() {
     setActiveHalfIds([]);
     notify(
       disableCulprit
-        ? 'Culprit mod disabled and all other mods restored.'
-        : 'Restored original mod state.',
+        ? t('modals.troubleshooter.toasts.culpritDisabled')
+        : t('modals.troubleshooter.toasts.restoredOriginal'),
       'success'
     );
   };
@@ -132,17 +141,15 @@ export function TroubleshooterBar() {
           </div>
           <div>
             <h3 className="font-serif text-sm font-semibold tracking-wide text-[#dfe6f6]">
-              Broken Mod Bisect Finder
+              {t('modals.troubleshooter.title')}
             </h3>
-            <p className="text-[11px] text-[#8f9bbd]">
-              Binary-search isolation for crashes, shader glitches, or missing textures
-            </p>
+            <p className="text-[11px] text-[#8f9bbd]">{t('modals.troubleshooter.subtitle')}</p>
           </div>
         </div>
         <button
           onClick={handleClose}
           className="rounded-md p-1 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
-          title="Close Troubleshooter"
+          title={t('modals.troubleshooter.closeTooltip')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -152,10 +159,13 @@ export function TroubleshooterBar() {
         {phase === 'idle' && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-[#b8c4e0]">
-              Silverium will halve your{' '}
-              <span className="font-semibold text-[#e5c17b]">{enabledMods.length} active mods</span>{' '}
-              each step and pulse <span className="font-mono text-[#dfe6f6]">F10</span> so you can
-              pinpoint the exact broken mod in O(log n) steps.
+              {t('modals.troubleshooter.idleDescBefore')}{' '}
+              <span className="font-semibold text-[#e5c17b]">
+                {t('modals.troubleshooter.idleActiveCount', { count: enabledMods.length })}
+              </span>{' '}
+              {t('modals.troubleshooter.idleDescMiddle')}{' '}
+              <span className="font-mono text-[#dfe6f6]">F10</span>{' '}
+              {t('modals.troubleshooter.idleDescAfter')}
             </p>
             <button
               onClick={startBisect}
@@ -163,7 +173,7 @@ export function TroubleshooterBar() {
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ShieldAlert className="h-4 w-4" />
-              Start Binary-Search Isolation ({enabledMods.length} active)
+              {t('modals.troubleshooter.startBtn', { count: enabledMods.length })}
             </button>
           </div>
         )}
@@ -171,14 +181,20 @@ export function TroubleshooterBar() {
         {phase === 'testing' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between rounded-lg border border-[#dfe6f6]/10 bg-[#090b14]/70 px-3 py-2 text-xs">
-              <span className="text-[#8f9bbd]">Step {step}</span>
+              <span className="text-[#8f9bbd]">
+                {t('modals.troubleshooter.stepLabel', { step })}
+              </span>
               <span className="font-mono text-[#e5c17b]">
-                Testing {activeHalfIds.length} / {suspectIds.length} suspects
+                {t('modals.troubleshooter.testingCount', {
+                  active: activeHalfIds.length,
+                  total: suspectIds.length,
+                })}
               </span>
             </div>
             <p className="text-xs text-[#b8c4e0]">
-              Check Silver Palace now (press <span className="font-mono text-[#dfe6f6]">F10</span>{' '}
-              if needed). Is the graphical glitch or issue still happening?
+              {t('modals.troubleshooter.testingPromptBefore')}{' '}
+              <span className="font-mono text-[#dfe6f6]">F10</span>{' '}
+              {t('modals.troubleshooter.testingPromptAfter')}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -187,7 +203,7 @@ export function TroubleshooterBar() {
                 className="flex items-center justify-center gap-1.5 rounded-lg border border-[#e05263]/40 bg-[#e05263]/15 px-3 py-2 text-xs font-medium text-[#ff9aa6] transition hover:bg-[#e05263]/25 disabled:opacity-50"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
-                Yes, Still Broken
+                {t('modals.troubleshooter.yesBrokenBtn')}
               </button>
               <button
                 onClick={() => reportOutcome(false)}
@@ -195,7 +211,7 @@ export function TroubleshooterBar() {
                 className="flex items-center justify-center gap-1.5 rounded-lg border border-[#4ade80]/40 bg-[#4ade80]/15 px-3 py-2 text-xs font-medium text-[#86efac] transition hover:bg-[#4ade80]/25 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                No, Looks Clean
+                {t('modals.troubleshooter.noCleanBtn')}
               </button>
             </div>
             <div className="flex items-center justify-between pt-1">
@@ -205,7 +221,7 @@ export function TroubleshooterBar() {
                 className="inline-flex items-center gap-1.5 text-[11px] text-[#e5c17b] hover:underline"
               >
                 <RefreshCw className="h-3 w-3" />
-                Re-send F10 Pulse
+                {t('modals.troubleshooter.resendF10Btn')}
               </button>
               <button
                 onClick={() => restoreOriginal(false)}
@@ -213,7 +229,7 @@ export function TroubleshooterBar() {
                 className="inline-flex items-center gap-1.5 text-[11px] text-[#8f9bbd] hover:text-[#dfe6f6]"
               >
                 <RotateCcw className="h-3 w-3" />
-                Abort & Restore
+                {t('modals.troubleshooter.abortBtn')}
               </button>
             </div>
           </div>
@@ -223,14 +239,15 @@ export function TroubleshooterBar() {
           <div className="space-y-3">
             <div className="rounded-lg border border-[#e05263]/40 bg-[#e05263]/10 p-3">
               <div className="text-[11px] uppercase tracking-wider text-[#ff9aa6]">
-                Culprit Isolated
+                {t('modals.troubleshooter.culpritLabel')}
               </div>
               <div className="mt-1 font-serif text-sm font-semibold text-[#dfe6f6]">
-                {culpritMod ? culpritMod.name : 'No single culprit identified'}
+                {culpritMod ? culpritMod.name : t('modals.troubleshooter.noCulprit')}
               </div>
               {culpritMod && (
                 <div className="mt-0.5 text-[11px] text-[#8f9bbd]">
-                  Folder: <span className="font-mono">{culpritMod.folderName}</span>
+                  {t('modals.troubleshooter.folderLabel')}{' '}
+                  <span className="font-mono">{culpritMod.folderName}</span>
                 </div>
               )}
             </div>
@@ -240,14 +257,14 @@ export function TroubleshooterBar() {
                 disabled={busy || !culpritMod}
                 className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-3 py-2 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:opacity-40"
               >
-                Disable Culprit & Restore Rest
+                {t('modals.troubleshooter.disableCulpritBtn')}
               </button>
               <button
                 onClick={() => restoreOriginal(false)}
                 disabled={busy}
                 className="rounded-lg border border-[#dfe6f6]/15 bg-white/5 px-3 py-2 text-xs font-medium text-[#dfe6f6] transition hover:bg-white/10"
               >
-                Restore All
+                {t('modals.troubleshooter.restoreAllBtn')}
               </button>
             </div>
           </div>

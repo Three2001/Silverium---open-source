@@ -9,16 +9,16 @@ interface ClashModalProps {
   onClose: () => void;
 }
 
-const REASON_LABELS: Record<ModClash['reason'], string> = {
-  'shader-hash': 'Shader Hash Collision',
-  'same-character': 'Same Character Slot Conflict',
-  'file-collision': 'Overlapping File Path',
-};
-
 export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
-  const { mods, handleToggleMod } = useApp();
+  const { mods, handleToggleMod, t } = useApp();
 
   if (!mod) return null;
+
+  const reasonLabels: Record<ModClash['reason'], string> = {
+    'shader-hash': t('modals.clash.reasons.shader-hash'),
+    'same-character': t('modals.clash.reasons.same-character'),
+    'file-collision': t('modals.clash.reasons.file-collision'),
+  };
 
   const relevantClashes = clashes.filter((c) => c.modIds.includes(mod.id));
 
@@ -38,10 +38,10 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
             </div>
             <div>
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Mod Clash Inspector
+                {t('modals.clash.title')}
               </h2>
               <p className="text-xs text-[#8f9bbd]">
-                Conflicts affecting <span className="text-[#e5c17b]">{mod.name}</span>
+                {t('modals.clash.subtitle')} <span className="text-[#e5c17b]">{mod.name}</span>
               </p>
             </div>
           </div>
@@ -56,7 +56,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
         <div className="max-h-[65vh] space-y-3 overflow-y-auto p-5">
           {relevantClashes.length === 0 ? (
             <div className="rounded-xl border border-[#4ade80]/30 bg-[#4ade80]/10 p-4 text-center text-xs text-[#86efac]">
-              No active clashes remain for this mod.
+              {t('modals.clash.empty')}
             </div>
           ) : (
             relevantClashes.map((clash, idx) => {
@@ -72,7 +72,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                      {REASON_LABELS[clash.reason]}
+                      {reasonLabels[clash.reason]}
                     </span>
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-[#b8c4e0]">{clash.detail}</p>
@@ -100,7 +100,9 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
                           }`}
                         >
                           <Power className="h-3 w-3" />
-                          {peer.enabled ? 'Disable' : 'Disabled'}
+                          {peer.enabled
+                            ? t('modals.clash.disablePeer')
+                            : t('modals.clash.disabledPeer')}
                         </button>
                       </div>
                     ))}
@@ -117,13 +119,13 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
             disabled={!mod.enabled}
             className="rounded-lg border border-[#e05263]/40 bg-[#e05263]/15 px-3 py-1.5 text-xs font-medium text-[#ff9aa6] transition hover:bg-[#e05263]/25 disabled:opacity-40"
           >
-            Disable This Mod
+            {t('modals.clash.disableThisMod')}
           </button>
           <button
             onClick={onClose}
             className="rounded-lg bg-white/10 px-4 py-1.5 text-xs font-medium text-[#dfe6f6] transition hover:bg-white/15"
           >
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>

@@ -18,7 +18,7 @@ import { useApp } from '../../state/AppContext';
 type ModalTab = 'changelog' | 'transparency';
 
 export function TransparencyModal() {
-  const { transparencyOpen, setTransparencyOpen } = useApp();
+  const { transparencyOpen, setTransparencyOpen, t, tOptional } = useApp();
   const [tab, setTab] = useState<ModalTab>('changelog');
 
   if (!transparencyOpen) return null;
@@ -41,15 +41,15 @@ export function TransparencyModal() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-                  Silverium v{SILVERIUM_BRANDING.version} &amp; Code Transparency
+                  {t('modals.transparency.title', { version: SILVERIUM_BRANDING.version })}
                 </h2>
                 <span className="rounded-full border border-[#e5c17b]/35 bg-[#e5c17b]/12 px-2 py-0.5 text-[10px] font-semibold text-[#e5c17b]">
-                  by {SILVERIUM_BRANDING.creatorName}
+                  {t('modals.transparency.creatorBadge', {
+                    creator: SILVERIUM_BRANDING.creatorName,
+                  })}
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-[#8f9bbd]">
-                Release notes, zero-injection architecture, and verifiable safety excerpts
-              </p>
+              <p className="mt-0.5 text-xs text-[#8f9bbd]">{t('modals.transparency.subtitle')}</p>
             </div>
           </div>
 
@@ -72,7 +72,7 @@ export function TransparencyModal() {
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            What&apos;s New in v{SILVERIUM_BRANDING.version}
+            {t('modals.transparency.tabChangelog', { version: SILVERIUM_BRANDING.version })}
           </button>
 
           <button
@@ -84,83 +84,99 @@ export function TransparencyModal() {
             }`}
           >
             <Code2 className="h-3.5 w-3.5" />
-            Code &amp; Safety Transparency
+            {t('modals.transparency.tabTransparency')}
           </button>
         </div>
 
         {/* Scrollable Content */}
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {tab === 'changelog' ? (
-            SILVERIUM_CHANGELOG.map((rel) => (
-              <div
-                key={rel.version}
-                className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/75 p-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="rounded-md border border-[#e5c17b]/40 bg-[#e5c17b]/15 px-2 py-0.5 font-mono text-xs font-semibold text-[#e5c17b]">
-                      v{rel.version}
-                    </span>
-                    <h3 className="font-display text-sm font-semibold tracking-wide text-[#dfe6f6]">
-                      {rel.title}
-                    </h3>
+            SILVERIUM_CHANGELOG.map((rel) => {
+              const vKey = `v${rel.version.replace(/\./g, '_')}`;
+              const relTitle =
+                tOptional(`modals.transparency.changelog.${vKey}.title`) || rel.title;
+              return (
+                <div
+                  key={rel.version}
+                  className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/75 p-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="rounded-md border border-[#e5c17b]/40 bg-[#e5c17b]/15 px-2 py-0.5 font-mono text-xs font-semibold text-[#e5c17b]">
+                        v{rel.version}
+                      </span>
+                      <h3 className="font-display text-sm font-semibold tracking-wide text-[#dfe6f6]">
+                        {relTitle}
+                      </h3>
+                    </div>
+                    <span className="font-mono text-[11px] text-[#8f9bbd]">{rel.date}</span>
                   </div>
-                  <span className="font-mono text-[11px] text-[#8f9bbd]">{rel.date}</span>
-                </div>
 
-                <ul className="mt-3.5 space-y-2">
-                  {rel.highlights.map((item, idx) => (
-                    <li
-                      key={idx}
-                      className="flex items-start gap-2.5 text-xs leading-relaxed text-[#b8c4e0]"
-                    >
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))
+                  <ul className="mt-3.5 space-y-2">
+                    {rel.highlights.map((item, idx) => {
+                      const localizedItem =
+                        tOptional(`modals.transparency.changelog.${vKey}.h${idx}`) || item;
+                      return (
+                        <li
+                          key={idx}
+                          className="flex items-start gap-2.5 text-xs leading-relaxed text-[#b8c4e0]"
+                        >
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
+                          <span>{localizedItem}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })
           ) : (
             <>
               {/* Strict 2-Domain Network Boundary Summary */}
               <div className="rounded-xl border border-[#4ade80]/30 bg-[#4ade80]/8 p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#86efac]">
                   <GlobeLock className="h-4 w-4 shrink-0" />
-                  Strict 2-Domain Network Boundary • Zero Telemetry • Zero Memory Injection
+                  {t('modals.transparency.networkTitle')}
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#b8c4e0]">
-                  Silverium only contacts{' '}
-                  <span className="font-mono text-[#dfe6f6]">gamebanana.com</span> (Silver Palace
-                  Game ID 24145 mod browsing &amp; downloads) and{' '}
-                  <span className="font-mono text-[#dfe6f6]">github.com / raw.githubusercontent.com</span>{' '}
-                  (Cloud DB roster &amp; release version checks). Discord Rich Presence communicates
-                  exclusively over the local Windows named pipe with zero outbound telemetry.
+                  {t('modals.transparency.networkDescBefore')}{' '}
+                  <span className="font-mono text-[#dfe6f6]">gamebanana.com</span>{' '}
+                  {t('modals.transparency.networkDescMiddle')}{' '}
+                  <span className="font-mono text-[#dfe6f6]">
+                    github.com / raw.githubusercontent.com
+                  </span>{' '}
+                  {t('modals.transparency.networkDescAfter')}
                 </p>
               </div>
 
               {/* Verifiable Code Excerpts */}
-              {CODE_TRANSPARENCY_SECTIONS.map((sec) => (
-                <div
-                  key={sec.id}
-                  className="overflow-hidden rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/80"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfe6f6]/10 bg-[#0b0e1a]/70 px-4 py-3">
-                    <h3 className="font-display text-xs font-semibold tracking-wide text-[#e5c17b]">
-                      {sec.title}
-                    </h3>
-                    <span className="rounded border border-[#dfe6f6]/12 bg-[#090b14] px-2 py-0.5 font-mono text-[10px] text-[#8f9bbd]">
-                      {sec.fileRef}
-                    </span>
+              {CODE_TRANSPARENCY_SECTIONS.map((sec) => {
+                const secTitle =
+                  tOptional(`modals.transparency.sections.${sec.id}.title`) || sec.title;
+                const secSummary =
+                  tOptional(`modals.transparency.sections.${sec.id}.summary`) || sec.summary;
+                return (
+                  <div
+                    key={sec.id}
+                    className="overflow-hidden rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/80"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfe6f6]/10 bg-[#0b0e1a]/70 px-4 py-3">
+                      <h3 className="font-display text-xs font-semibold tracking-wide text-[#e5c17b]">
+                        {secTitle}
+                      </h3>
+                      <span className="rounded border border-[#dfe6f6]/12 bg-[#090b14] px-2 py-0.5 font-mono text-[10px] text-[#8f9bbd]">
+                        {sec.fileRef}
+                      </span>
+                    </div>
+                    <div className="p-4">
+                      <p className="text-xs leading-relaxed text-[#b8c4e0]">{secSummary}</p>
+                      <pre className="mt-3 overflow-x-auto rounded-lg border border-[#dfe6f6]/10 bg-[#090b14] p-3 font-mono text-[11px] leading-relaxed text-[#dfe6f6]">
+                        <code>{sec.code}</code>
+                      </pre>
+                    </div>
                   </div>
-                  <div className="p-4">
-                    <p className="text-xs leading-relaxed text-[#b8c4e0]">{sec.summary}</p>
-                    <pre className="mt-3 overflow-x-auto rounded-lg border border-[#dfe6f6]/10 bg-[#090b14] p-3 font-mono text-[11px] leading-relaxed text-[#dfe6f6]">
-                      <code>{sec.code}</code>
-                    </pre>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </>
           )}
         </div>
@@ -171,14 +187,14 @@ export function TransparencyModal() {
             onClick={() => window.silverium?.openExternal?.(SILVERIUM_BRANDING.githubReleasesUrl)}
             className="inline-flex items-center gap-1.5 text-xs text-[#e5c17b] hover:underline"
           >
-            Official Releases on GitHub
+            {t('modals.transparency.releasesLink')}
             <ExternalLink className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => setTransparencyOpen(false)}
             className="btn-gold rounded-lg px-4 py-1.5 text-xs"
           >
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>

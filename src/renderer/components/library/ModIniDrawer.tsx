@@ -9,7 +9,7 @@ interface ModIniDrawerProps {
 }
 
 export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
-  const { refreshLibrary, handleTriggerReload, notify } = useApp();
+  const { refreshLibrary, handleTriggerReload, notify, t } = useApp();
   const [draftKeys, setDraftKeys] = useState<Record<string, { key: string; activeValue?: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
 
@@ -40,10 +40,18 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
       });
       await refreshLibrary();
       await handleTriggerReload();
-      notify(`Updated [${kb.section}] keybind to "${draft.key}" and pulsed F10.`, 'success');
+      notify(
+        t('modals.iniDrawer.toasts.updated', {
+          section: kb.section,
+          key: draft.key,
+        }),
+        'success'
+      );
     } catch (err) {
       notify(
-        `Failed to save .ini keybind: ${err instanceof Error ? err.message : String(err)}`,
+        t('modals.iniDrawer.toasts.saveFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -69,9 +77,7 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
               <h2 className="truncate font-serif text-base font-semibold text-[#dfe6f6]">
                 {mod.name}
               </h2>
-              <p className="text-[11px] text-[#8f9bbd]">
-                XXMI `.ini` Keybinds & Live Variant Toggles
-              </p>
+              <p className="text-[11px] text-[#8f9bbd]">{t('modals.iniDrawer.subtitle')}</p>
             </div>
           </div>
           <button
@@ -86,10 +92,10 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
           {mod.iniKeybinds.length === 0 ? (
             <div className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/60 p-6 text-center">
               <Keyboard className="mx-auto h-7 w-7 text-[#8f9bbd]/50" />
-              <p className="mt-2.5 text-sm font-medium text-[#dfe6f6]">No `.ini` Keybinds Found</p>
-              <p className="mt-1 text-xs text-[#8f9bbd]">
-                This mod does not expose `[Key*]` toggle sections in its `.ini` files.
+              <p className="mt-2.5 text-sm font-medium text-[#dfe6f6]">
+                {t('modals.iniDrawer.emptyTitle')}
               </p>
+              <p className="mt-1 text-xs text-[#8f9bbd]">{t('modals.iniDrawer.emptyDesc')}</p>
             </div>
           ) : (
             mod.iniKeybinds.map((kb) => {
@@ -112,7 +118,7 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
                   <div className="mt-3 grid grid-cols-1 gap-2.5">
                     <label className="block">
                       <span className="text-[11px] font-medium uppercase tracking-wider text-[#8f9bbd]">
-                        Trigger Key
+                        {t('modals.iniDrawer.triggerKey')}
                       </span>
                       <input
                         type="text"
@@ -123,7 +129,7 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
                             [kb.id]: { ...draft, key: e.target.value },
                           }))
                         }
-                        placeholder="e.g. VK_F1, 1, x, no_modifiers 7"
+                        placeholder={t('modals.iniDrawer.keyPlaceholder')}
                         className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-1.5 font-mono text-xs text-[#dfe6f6] outline-none transition focus:border-[#e5c17b]/60"
                       />
                     </label>
@@ -131,7 +137,7 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
                     {varEntries.length > 0 && (
                       <div className="rounded-lg border border-[#dfe6f6]/10 bg-[#090b14]/70 p-2.5">
                         <div className="text-[10px] uppercase tracking-wider text-[#8f9bbd]">
-                          Variables in section
+                          {t('modals.iniDrawer.variablesHeading')}
                         </div>
                         <div className="mt-1 space-y-1">
                           {varEntries.map(([k, v]) => (
@@ -155,7 +161,9 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
                       className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-3 py-1.5 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:opacity-50"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      {savingId === kb.id ? 'Saving...' : 'Save & Pulse F10'}
+                      {savingId === kb.id
+                        ? t('modals.iniDrawer.savingBtn')
+                        : t('modals.iniDrawer.saveAndPulseBtn')}
                     </button>
                   </div>
                 </div>
@@ -167,13 +175,13 @@ export function ModIniDrawer({ mod, onClose }: ModIniDrawerProps) {
         <div className="flex items-center justify-between border-t border-[#dfe6f6]/10 bg-[#090b14]/80 px-5 py-3 text-xs text-[#8f9bbd]">
           <span className="inline-flex items-center gap-1.5">
             <Zap className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Saves write directly to the mod&apos;s `.ini`
+            {t('modals.iniDrawer.footerHint')}
           </span>
           <button
             onClick={onClose}
             className="rounded-md px-2.5 py-1 text-[#dfe6f6] hover:bg-white/5"
           >
-            Done
+            {t('common.done')}
           </button>
         </div>
       </div>

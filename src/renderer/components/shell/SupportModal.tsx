@@ -30,7 +30,7 @@ function getLinkIcon(id: SupportLink['id']) {
 }
 
 export function SupportModal() {
-  const { supportOpen, setSupportOpen, config, notify } = useApp();
+  const { supportOpen, setSupportOpen, config, notify, t, tOptional } = useApp();
 
   if (!supportOpen) return null;
 
@@ -50,12 +50,13 @@ export function SupportModal() {
     try {
       await window.silverium.openExternal(url);
     } catch {
-      notify(`Could not open ${label}.`, 'error');
+      notify(t('modals.support.openError', { label }), 'error');
     }
   };
 
   const openLink = async (link: SupportLink) => {
-    await openUrl(link.url, link.label);
+    const localizedLabel = tOptional(`modals.support.links.${link.id}.label`) || link.label;
+    await openUrl(link.url, localizedLabel);
   };
 
   return (
@@ -79,14 +80,19 @@ export function SupportModal() {
               <div>
                 <div className="flex items-center gap-2.5">
                   <h2 className="font-display text-xl font-semibold tracking-wider text-[#e5c17b]">
-                    Support {SILVERIUM_BRANDING.appName}
+                    {t('modals.support.title', { appName: SILVERIUM_BRANDING.appName })}
                   </h2>
                   <span className="rounded-full border border-[#e5c17b]/40 bg-[#e5c17b]/15 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#e5c17b]">
-                    Created &amp; maintained by 3
+                    {t('modals.support.creatorBadge', {
+                      creator: SILVERIUM_BRANDING.creatorName,
+                    })}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-[#b8c4e0]">
-                  Help 3 keep Silverium free, ad-free, and ready for every {SILVERIUM_BRANDING.gameTitle} update.
+                  {t('modals.support.subtitle', {
+                    creator: SILVERIUM_BRANDING.creatorName,
+                    game: SILVERIUM_BRANDING.gameTitle,
+                  })}
                 </p>
               </div>
             </div>
@@ -103,6 +109,12 @@ export function SupportModal() {
         <div className="grid grid-cols-1 gap-3 p-6 sm:grid-cols-2">
           {SILVERIUM_BRANDING.supportLinks.map((link) => {
             const Icon = getLinkIcon(link.id);
+            const localizedLabel = tOptional(`modals.support.links.${link.id}.label`) || link.label;
+            const localizedSubtitle =
+              tOptional(`modals.support.links.${link.id}.subtitle`) || link.subtitle;
+            const localizedBadge = link.badge
+              ? tOptional(`modals.support.links.${link.id}.badge`) || link.badge
+              : undefined;
             return (
               <button
                 key={link.id}
@@ -123,16 +135,16 @@ export function SupportModal() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-[#dfe6f6] group-hover:text-[#e5c17b]">
-                        {link.label}
+                        {localizedLabel}
                       </span>
-                      {link.badge && (
+                      {localizedBadge && (
                         <span className="rounded-full border border-[#e5c17b]/35 bg-[#e5c17b]/15 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#e5c17b]">
-                          {link.badge}
+                          {localizedBadge}
                         </span>
                       )}
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-[#8f9bbd]">
-                      {link.subtitle}
+                      {localizedSubtitle}
                     </p>
                   </div>
                 </div>
@@ -146,12 +158,12 @@ export function SupportModal() {
         <div className="border-t border-[#dfe6f6]/10 bg-[#0b0e1a]/80 px-6 py-4">
           <div className="flex items-center justify-between">
             <span className="font-display text-xs font-semibold uppercase tracking-[0.14em] text-[#e5c17b]">
-              Supporter Honor Roll
+              {t('modals.support.honorRollTitle')}
             </span>
             <span className="text-[11px] text-[#8f9bbd]">
               {mergedSupporters.length > 0
-                ? 'Thank you to our Silvernia Patrons'
-                : 'Founding Patron Registry'}
+                ? t('modals.support.honorRollWithPatrons')
+                : t('modals.support.honorRollEmptyBadge')}
             </span>
           </div>
 
@@ -162,16 +174,22 @@ export function SupportModal() {
                   <Crown className="h-4 w-4" />
                 </div>
                 <p className="text-xs italic leading-relaxed text-[#b8c4e0]">
-                  No patrons inscribed yet — support 3 on Patreon to become a founding member of the
-                  Silverium Honor Roll.
+                  {t('modals.support.noPatronsText', {
+                    creator: SILVERIUM_BRANDING.creatorName,
+                  })}
                 </p>
               </div>
               <button
-                onClick={() => openUrl(SILVERIUM_BRANDING.patreonPostUrl, 'Patreon')}
+                onClick={() =>
+                  openUrl(
+                    SILVERIUM_BRANDING.patreonPostUrl,
+                    tOptional('modals.support.links.patreon.label') || 'Patreon'
+                  )
+                }
                 className="btn-gold inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs"
               >
                 <Crown className="h-3.5 w-3.5" />
-                Become a Founding Patron
+                {t('modals.support.becomePatronBtn')}
                 <ExternalLink className="h-3 w-3" />
               </button>
             </div>

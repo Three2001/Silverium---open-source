@@ -8,7 +8,7 @@ interface PresetsModalProps {
 }
 
 export function PresetsModal({ open, onClose }: PresetsModalProps) {
-  const { presets, mods, refreshLibrary, notify } = useApp();
+  const { presets, mods, refreshLibrary, notify, t } = useApp();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      notify('Enter a preset name first.', 'warning');
+      notify(t('modals.presets.toasts.enterName'), 'warning');
       return;
     }
     setBusyId('__create__');
@@ -30,10 +30,15 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
       await refreshLibrary();
       setName('');
       setDescription('');
-      notify(`Saved loadout preset "${trimmed}" (${activeCount} active mods).`, 'success');
+      notify(
+        t('modals.presets.toasts.saved', { name: trimmed, count: activeCount }),
+        'success'
+      );
     } catch (err) {
       notify(
-        `Failed to save preset: ${err instanceof Error ? err.message : String(err)}`,
+        t('modals.presets.toasts.saveFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -46,11 +51,13 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
     try {
       await window.silverium.applyPreset(presetId);
       await refreshLibrary();
-      notify(`Applied preset "${presetName}".`, 'success');
+      notify(t('modals.presets.toasts.applied', { name: presetName }), 'success');
       onClose();
     } catch (err) {
       notify(
-        `Failed to apply preset: ${err instanceof Error ? err.message : String(err)}`,
+        t('modals.presets.toasts.applyFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -63,10 +70,12 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
     try {
       await window.silverium.deletePreset(presetId);
       await refreshLibrary();
-      notify(`Deleted preset "${presetName}".`, 'info');
+      notify(t('modals.presets.toasts.deleted', { name: presetName }), 'info');
     } catch (err) {
       notify(
-        `Failed to delete preset: ${err instanceof Error ? err.message : String(err)}`,
+        t('modals.presets.toasts.deleteFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
         'error'
       );
     } finally {
@@ -90,11 +99,9 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
             </div>
             <div>
               <h2 className="font-serif text-lg font-semibold text-[#dfe6f6]">
-                Mod Loadout Presets
+                {t('modals.presets.title')}
               </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Save and switch full Silver Palace mod profiles with one click
-              </p>
+              <p className="text-xs text-[#8f9bbd]">{t('modals.presets.subtitle')}</p>
             </div>
           </div>
           <button
@@ -107,21 +114,21 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
 
         <form onSubmit={handleSavePreset} className="border-b border-[#dfe6f6]/10 p-5">
           <div className="text-xs font-medium text-[#dfe6f6]">
-            Snapshot Current Loadout ({activeCount} active mods)
+            {t('modals.presets.snapshotHeading', { count: activeCount })}
           </div>
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Preset name (e.g. Nocturnal Gala)"
+              placeholder={t('modals.presets.namePlaceholder')}
               className="rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
             />
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional note"
+              placeholder={t('modals.presets.notePlaceholder')}
               className="rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
             />
           </div>
@@ -131,7 +138,7 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
             className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            Save Current Loadout
+            {t('modals.presets.saveBtn')}
           </button>
         </form>
 
@@ -139,9 +146,7 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
           {presets.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#dfe6f6]/15 py-8 text-center">
               <Bookmark className="mx-auto h-6 w-6 text-[#8f9bbd]/50" />
-              <p className="mt-2 text-xs text-[#8f9bbd]">
-                No saved presets yet. Save your active mods above to create one.
-              </p>
+              <p className="mt-2 text-xs text-[#8f9bbd]">{t('modals.presets.empty')}</p>
             </div>
           ) : (
             presets.map((preset) => (
@@ -155,7 +160,7 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
                       {preset.name}
                     </span>
                     <span className="rounded-full border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-2 py-0.5 text-[10px] font-medium text-[#e5c17b]">
-                      {preset.enabledModIds.length} mods
+                      {t('modals.presets.modsCount', { count: preset.enabledModIds.length })}
                     </span>
                   </div>
                   {preset.description && (
@@ -169,13 +174,13 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
                     className="inline-flex items-center gap-1 rounded-lg border border-[#e5c17b]/35 bg-[#e5c17b]/15 px-3 py-1.5 text-xs font-medium text-[#e5c17b] transition hover:bg-[#e5c17b]/25 disabled:opacity-50"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    Apply
+                    {t('modals.presets.applyBtn')}
                   </button>
                   <button
                     onClick={() => handleDelete(preset.id, preset.name)}
                     disabled={busyId === preset.id}
                     className="rounded-lg border border-[#dfe6f6]/10 p-1.5 text-[#8f9bbd] transition hover:border-[#e05263]/40 hover:bg-[#e05263]/15 hover:text-[#ff9aa6]"
-                    title="Delete Preset"
+                    title={t('modals.presets.deleteTooltip')}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

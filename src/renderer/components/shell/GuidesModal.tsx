@@ -3,35 +3,35 @@ import { BookOpen, FolderGit2, Keyboard, ShieldAlert, Sparkles, X, Zap } from 'l
 import { useApp } from '../../state/AppContext';
 
 export function GuidesModal() {
-  const { guidesOpen, setGuidesOpen } = useApp();
+  const { guidesOpen, setGuidesOpen, t } = useApp();
 
   if (!guidesOpen) return null;
 
   const sections = [
     {
       icon: FolderGit2,
-      title: '1. Installing & Deploying Mods (Zero Disk Overhead)',
-      body: 'Drag and drop any .zip, .7z, or .rar archive anywhere onto the Library window, or install directly from GameBanana in the Discover tab. Silverium detects XXMI (3DMigoto .ini), UE5 .pak/.ucas/.utoc, and Win64 .asi mods automatically and deploys them via instant Windows Directory Junctions.',
+      title: t('modals.guides.sections.s1.title'),
+      body: t('modals.guides.sections.s1.body'),
     },
     {
       icon: Zap,
-      title: '2. Live F10 Hot-Reload While Playing',
-      body: 'Keep Silver Palace running and toggle XXMI skin mods in Silverium. With Auto-Reload enabled, Silverium sends a background F10 pulse directly to SilverPalaceClient-Win64-Shipping.exe without forcing Alt-Tab. UE5 .pak mods require a game restart.',
+      title: t('modals.guides.sections.s2.title'),
+      body: t('modals.guides.sections.s2.body'),
     },
     {
       icon: Keyboard,
-      title: '3. Editing Mod Hotkeys & Variants (.ini Drawer)',
-      body: 'Click the Keybinds icon on any XXMI mod card to inspect and rebind [Key*] toggles (such as clothing variants or accessories). Saving updates the mod .ini file cleanly and triggers an immediate F10 reload.',
+      title: t('modals.guides.sections.s3.title'),
+      body: t('modals.guides.sections.s3.body'),
     },
     {
       icon: ShieldAlert,
-      title: '4. Anti-Cheat & Clash Safety',
-      body: 'XXMI shader overrides and cosmetic UE5 .pak mods run cleanly in their respective folders. Win64 .asi / .dll plugins carry an ACE anti-cheat caution badge. If two enabled mods target the same character or shader hash, click "See what it clashes with" to resolve conflicts.',
+      title: t('modals.guides.sections.s4.title'),
+      body: t('modals.guides.sections.s4.body'),
     },
     {
       icon: Sparkles,
-      title: '5. Broken Mod Bisect Troubleshooter',
-      body: 'If a game patch breaks a skin or causes invisible textures, click "I\'m having issues" in the top bar. Silverium performs an automated binary search across your enabled mods to isolate the culprit in seconds.',
+      title: t('modals.guides.sections.s5.title'),
+      body: t('modals.guides.sections.s5.body'),
     },
   ];
 
@@ -51,11 +51,9 @@ export function GuidesModal() {
             </div>
             <div>
               <h2 className="font-serif text-lg font-semibold tracking-wide text-[#dfe6f6]">
-                Silverium Field Manual
+                {t('modals.guides.title')}
               </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Quick reference for Silver Palace modding, F10 hot-reload, and conflict safety
-              </p>
+              <p className="text-xs text-[#8f9bbd]">{t('modals.guides.subtitle')}</p>
             </div>
           </div>
           <button
@@ -89,7 +87,7 @@ export function GuidesModal() {
             onClick={() => setGuidesOpen(false)}
             className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] transition hover:brightness-110"
           >
-            Close Manual
+            {t('modals.guides.closeBtn')}
           </button>
         </div>
       </div>

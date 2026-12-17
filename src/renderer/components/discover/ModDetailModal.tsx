@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GbFileEntry, GbModDetail, GbModSummary } from '../../../shared/types';
+import { getLocalizedAttributeLabel, getLocalizedCharacterName } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
 interface ModDetailModalProps {
@@ -56,7 +57,7 @@ function sanitizeDescriptionToLines(html?: string): string[] {
 }
 
 export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModalProps) {
-  const { characters, downloads, mods, refreshLibrary, notify } = useApp();
+  const { characters, downloads, mods, refreshLibrary, notify, t, tOptional } = useApp();
 
   const [detail, setDetail] = useState<GbModDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,7 +82,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load mod details from GameBanana.');
+          setError(err instanceof Error ? err.message : t('modals.detail.fetchError'));
           setLoading(false);
         }
       });
@@ -89,7 +90,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
     return () => {
       cancelled = true;
     };
-  }, [modId]);
+  }, [modId, t]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -133,9 +134,9 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
         characterId: selectedCharacterId || undefined,
       });
       await refreshLibrary();
-      notify(`Installed "${activeData.name}" to your Silverium library.`, 'success');
+      notify(t('modals.detail.toasts.installed', { name: activeData.name }), 'success');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to download and install archive.';
+      const msg = err instanceof Error ? err.message : t('modals.detail.toasts.installFailed');
       notify(msg, 'error');
     } finally {
       setInstallingFileId(null);
@@ -155,7 +156,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
         <div className="flex items-start justify-between gap-4 border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-6 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-[#e5c17b]">
-              <span>{activeData?.categoryName || 'GameBanana Mod'}</span>
+              <span>{activeData?.categoryName || t('modals.detail.defaultCategory')}</span>
               {activeData?.version && (
                 <span className="rounded bg-[#dfe6f6]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#dfe6f6]">
                   v{activeData.version.replace(/^v/i, '')}
@@ -164,12 +165,12 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
               {isInstalled && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
-                  Installed
+                  {t('modals.detail.installedBadge')}
                 </span>
               )}
             </div>
             <h2 className="mt-1 truncate font-serif text-xl font-semibold text-[#dfe6f6]">
-              {activeData?.name || `Mod #${modId}`}
+              {activeData?.name || t('modals.detail.modFallbackTitle', { id: modId })}
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-4 text-xs text-[#8f9bbd]">
               <span className="inline-flex items-center gap-1.5">
@@ -182,21 +183,27 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                 ) : (
                   <User className="h-3.5 w-3.5" />
                 )}
-                {activeData?.authorName || 'Unknown Submitter'}
+                {activeData?.authorName || t('modals.detail.unknownSubmitter')}
               </span>
               {activeData && (
                 <>
                   <span className="inline-flex items-center gap-1">
                     <Eye className="h-3.5 w-3.5" />
-                    {activeData.viewCount.toLocaleString()} views
+                    {t('modals.detail.viewsCount', {
+                      count: activeData.viewCount.toLocaleString(),
+                    })}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <Heart className="h-3.5 w-3.5 text-[#e5c17b]" />
-                    {activeData.likeCount.toLocaleString()} likes
+                    {t('modals.detail.likesCount', {
+                      count: activeData.likeCount.toLocaleString(),
+                    })}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <MessageSquare className="h-3.5 w-3.5" />
-                    {activeData.postCount.toLocaleString()} posts
+                    {t('modals.detail.postsCount', {
+                      count: activeData.postCount.toLocaleString(),
+                    })}
                   </span>
                 </>
               )}
@@ -211,13 +218,13 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a223d] border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                GameBanana
+                {t('modals.detail.gbButton')}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close modal"
+              aria-label={t('modals.detail.closeAria')}
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1a223d]/80 border border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6] hover:border-[#dfe6f6]/25 transition-colors"
             >
               <X className="h-4 w-4" />
@@ -233,7 +240,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
               <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-[#090b14] border border-[#dfe6f6]/10">
                 <img
                   src={images[Math.min(activeImageIdx, images.length - 1)]}
-                  alt={activeData?.name || 'Mod preview'}
+                  alt={activeData?.name || t('modals.detail.modPreviewAlt')}
                   className="h-full w-full object-contain bg-[#090b14]"
                 />
               </div>
@@ -263,11 +270,9 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-serif text-sm font-semibold tracking-wide text-[#e5c17b] uppercase">
-                  1-Click Download & Auto-Install
+                  {t('modals.detail.downloadTitle')}
                 </h3>
-                <p className="text-xs text-[#8f9bbd] mt-0.5">
-                  Automatically extracts, detects XXMI / UE5 PAK format, and registers into Silverium.
-                </p>
+                <p className="text-xs text-[#8f9bbd] mt-0.5">{t('modals.detail.downloadDesc')}</p>
               </div>
 
               <div className="flex items-center gap-2">
@@ -275,7 +280,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                   htmlFor="gb-target-char"
                   className="text-xs text-[#8f9bbd] whitespace-nowrap"
                 >
-                  Assign to:
+                  {t('modals.detail.assignTo')}
                 </label>
                 <select
                   id="gb-target-char"
@@ -283,10 +288,11 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                   onChange={(e) => setSelectedCharacterId(e.target.value)}
                   className="rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 px-3 py-1.5 text-xs text-[#dfe6f6] focus:border-[#e5c17b]/60 focus:outline-none"
                 >
-                  <option value="">Auto-Detect Character</option>
+                  <option value="">{t('modals.detail.autoDetectChar')}</option>
                   {characters.map((ch) => (
                     <option key={ch.id} value={ch.id}>
-                      {ch.name} ({ch.attribute})
+                      {getLocalizedCharacterName(ch, tOptional).combined} (
+                      {getLocalizedAttributeLabel(ch.attribute, tOptional)})
                     </option>
                   ))}
                 </select>
@@ -296,7 +302,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
             {loading ? (
               <div className="flex items-center gap-2.5 py-6 justify-center text-xs text-[#8f9bbd]">
                 <Loader2 className="h-4 w-4 animate-spin text-[#e5c17b]" />
-                Fetching archive manifest from GameBanana…
+                {t('modals.detail.fetchingManifest')}
               </div>
             ) : error ? (
               <div className="flex items-center gap-2.5 rounded-lg bg-[#e05263]/10 border border-[#e05263]/30 px-4 py-3 text-xs text-[#f48b97]">
@@ -331,14 +337,18 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8f9bbd]">
                               <span className="font-mono">{formatBytes(file.filesize)}</span>
-                              <span>{file.downloadCount.toLocaleString()} downloads</span>
+                              <span>
+                                {t('modals.detail.downloadsCount', {
+                                  count: file.downloadCount.toLocaleString(),
+                                })}
+                              </span>
                               <span
                                 className={`inline-flex items-center gap-1 ${
                                   avClean ? 'text-emerald-400' : 'text-amber-300'
                                 }`}
                               >
                                 <ShieldCheck className="h-3 w-3" />
-                                {file.avResult || 'AV Clean'}
+                                {file.avResult || t('modals.detail.avClean')}
                               </span>
                             </div>
                           </div>
@@ -353,12 +363,12 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                           {isThisFileActive ? (
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              Installing…
+                              {t('modals.detail.installingBtn')}
                             </>
                           ) : (
                             <>
                               <Download className="h-3.5 w-3.5" />
-                              Download & Install
+                              {t('modals.detail.downloadInstallBtn')}
                             </>
                           )}
                         </button>
@@ -368,11 +378,14 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                         <div className="pt-1">
                           <div className="flex items-center justify-between text-[11px] mb-1">
                             <span className="text-[#e5c17b]">
-                              {activeDownload.status === 'downloading' && 'Downloading archive…'}
-                              {activeDownload.status === 'extracting' && 'Extracting & deploying…'}
-                              {activeDownload.status === 'installed' && 'Installed successfully!'}
+                              {activeDownload.status === 'downloading' &&
+                                t('modals.detail.statusDownloading')}
+                              {activeDownload.status === 'extracting' &&
+                                t('modals.detail.statusExtracting')}
+                              {activeDownload.status === 'installed' &&
+                                t('modals.detail.statusInstalled')}
                               {activeDownload.status === 'error' &&
-                                (activeDownload.error || 'Error during install')}
+                                (activeDownload.error || t('modals.detail.statusError'))}
                             </span>
                             <span className="font-mono text-[#dfe6f6]">
                               {Math.round(activeDownload.percent || 0)}%
@@ -398,7 +411,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
               </div>
             ) : (
               <div className="py-4 text-center text-xs text-[#8f9bbd]">
-                No downloadable archive files listed for this submission.
+                {t('modals.detail.noFiles')}
               </div>
             )}
           </section>
@@ -407,7 +420,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
           <section className="space-y-2.5">
             <h3 className="flex items-center gap-2 font-serif text-sm font-semibold uppercase tracking-wide text-[#dfe6f6]">
               <Sparkles className="h-3.5 w-3.5 text-[#e5c17b]" />
-              Description & Notes
+              {t('modals.detail.descriptionTitle')}
             </h3>
             <div className="rounded-xl bg-[#12172a]/55 border border-[#dfe6f6]/10 p-4 text-sm leading-relaxed text-[#dfe6f6]/85 space-y-2.5">
               {loading && !detail ? (
@@ -419,7 +432,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                   </p>
                 ))
               ) : (
-                <p className="text-[#8f9bbd] italic">No description provided by the author.</p>
+                <p className="text-[#8f9bbd] italic">{t('modals.detail.noDescription')}</p>
               )}
             </div>
           </section>
