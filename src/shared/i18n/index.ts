@@ -45,19 +45,41 @@ export const BUILTIN_LOCALES: LocaleMeta[] = BUILTIN_LOCALE_ENTRIES.map((e) => e
 
 export const DEFAULT_LOCALE_CODE = 'en';
 
-export function buildAvailableLocales(externalPacks: ExternalLocalePack[] = []): LocaleMeta[] {
-  const byCode = new Map<string, LocaleMeta>();
-  for (const entry of BUILTIN_LOCALE_ENTRIES) {
-    byCode.set(entry.meta.code, entry.meta);
-  }
+const BUILTIN_CODE_SET = new Set(BUILTIN_LOCALE_ENTRIES.map((e) => e.meta.code.toLowerCase()));
+
+export function normalizeExternalLocalePacks(
+  externalPacks: ExternalLocalePack[] = []
+): ExternalLocalePack[] {
+  const normalized: ExternalLocalePack[] = [];
+  const seen = new Set<string>();
+
   for (const pack of externalPacks) {
-    if (!pack?.meta?.code) continue;
-    byCode.set(pack.meta.code, {
-      ...pack.meta,
-      isExternal: true,
+    const rawCode = pack?.meta?.code;
+    if (typeof rawCode !== 'string') continue;
+    const code = rawCode.trim();
+    const lower = code.toLowerCase();
+    if (!code || lower === 'auto') continue;
+    if (BUILTIN_CODE_SET.has(lower)) continue;
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    normalized.push({
+      ...pack,
+      meta: {
+        ...pack.meta,
+        code,
+        isExternal: true,
+      },
     });
   }
-  return Array.from(byCode.values());
+
+  return normalized;
+}
+
+export function buildAvailableLocales(externalPacks: ExternalLocalePack[] = []): LocaleMeta[] {
+  return [
+    ...BUILTIN_LOCALES,
+    ...normalizeExternalLocalePacks(externalPacks).map((pack) => pack.meta),
+  ];
 }
 
 export function resolveSystemLocale(
@@ -100,8 +122,19 @@ export function resolveEffectiveLocale(
   if (!clean || clean.toLowerCase() === 'auto') {
     return resolveSystemLocale(systemLocale, availableCodes);
   }
-  const exact = availableCodes.find((c) => c.toLowerCase() === clean.toLowerCase());
+  const cleanNorm = clean.replace(/_/g, '-').toLowerCase();
+  const exact = availableCodes.find((c) => c.toLowerCase() === cleanNorm || c.toLowerCase() === clean.toLowerCase());
   if (exact) return exact;
+
+  // Fallback within same language family (e.g., deleted external zh-TW pack falls back to zh-CN)
+  if (cleanNorm.startsWith('zh')) {
+    const zhCn = availableCodes.find((c) => c.toLowerCase() === 'zh-cn');
+    if (zhCn) return zhCn;
+  }
+  const base = cleanNorm.split('-')[0];
+  const baseMatch = availableCodes.find((c) => c.toLowerCase().split('-')[0] === base);
+  if (baseMatch) return baseMatch;
+
   return resolveSystemLocale(systemLocale, availableCodes);
 }
 
@@ -140,15 +173,17 @@ export function createTranslator(
   externalPacks: ExternalLocalePack[] = []
 ): Translator {
   const fallbackDict = BUILTIN_LOCALE_ENTRIES[0].messages;
+  const normalizedExternal = normalizeExternalLocalePacks(externalPacks);
+  const lower = localeCode.toLowerCase();
 
-  const externalMatch = externalPacks.find(
-    (p) => p?.meta?.code?.toLowerCase() === localeCode.toLowerCase()
-  );
   const builtinMatch = BUILTIN_LOCALE_ENTRIES.find(
-    (e) => e.meta.code.toLowerCase() === localeCode.toLowerCase()
+    (e) => e.meta.code.toLowerCase() === lower
   );
+  const externalMatch = builtinMatch
+    ? undefined
+    : normalizedExternal.find((p) => p.meta.code.toLowerCase() === lower);
 
-  const activeDict = externalMatch?.messages ?? builtinMatch?.messages ?? fallbackDict;
+  const activeDict = builtinMatch?.messages ?? externalMatch?.messages ?? fallbackDict;
 
   const tOptional: TranslateOptionalFn = (key, params) => {
     const raw = lookupMessage(activeDict, key) ?? lookupMessage(fallbackDict, key);
@@ -186,7 +221,12 @@ export function getLocalizedCharacterTitle(
   char: CharacterDef,
   tOptional: TranslateOptionalFn
 ): string {
-  return tOptional(`roster.characters.${char.id}.title`) || char.title;
+  const charTitle = tOptional(`roster.characters.${char.id}.title`);
+  if (charTitle) return charTitle;
+  if (char.title === 'Custom Roster Entry') {
+    return tOptional('roster.customEntryTitle') || char.title;
+  }
+  return char.title;
 }
 
 export function getLocalizedAttributeLabel(

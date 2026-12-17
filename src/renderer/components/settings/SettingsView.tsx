@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { LaunchTarget, ModdingMode, SilveriumConfig } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
+import { createTranslator, resolveEffectiveLocale } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
 type PathFieldKey =
@@ -63,6 +64,7 @@ export function SettingsView() {
     language,
     systemLocale,
     availableLocales,
+    externalLocales,
     localesDir,
     setLanguage,
     refreshLocales,
@@ -336,17 +338,28 @@ export function SettingsView() {
     (l) => l.code.toLowerCase() === systemLocale.toLowerCase()
   );
   const detectedNativeName = detectedLocaleMeta?.nativeName || systemLocale;
+  const matchedConfiguredLocale =
+    language && language.toLowerCase() !== 'auto'
+      ? availableLocales.find((l) => l.code.toLowerCase() === language.toLowerCase())
+      : undefined;
+  const selectLanguageValue = matchedConfiguredLocale ? matchedConfiguredLocale.code : 'auto';
 
   const handleLanguageChange = async (nextCode: string) => {
-    await setLanguage(nextCode);
+    const ok = await setLanguage(nextCode);
+    if (!ok) return;
+
+    const availableCodes = availableLocales.map((l) => l.code);
+    const nextResolved = resolveEffectiveLocale(nextCode, availableCodes, systemLocale);
+    const { t: nextT } = createTranslator(nextResolved, externalLocales);
+
     const chosenMeta = availableLocales.find(
       (l) => l.code.toLowerCase() === nextCode.toLowerCase()
     );
     const label =
       nextCode === 'auto'
-        ? t('settings.languageSection.autoOption', { detected: detectedNativeName })
+        ? nextT('settings.languageSection.autoOption', { detected: detectedNativeName })
         : chosenMeta?.nativeName || nextCode;
-    notify(t('settings.languageSection.changedToast', { label }), 'success');
+    notify(nextT('settings.languageSection.changedToast', { label }), 'success');
   };
 
   const handleOpenLocalesDir = async () => {
@@ -361,7 +374,11 @@ export function SettingsView() {
     setRescanningLocales(true);
     try {
       const count = await refreshLocales();
-      notify(t('settings.languageSection.rescannedToast', { count }), 'success');
+      if (count === null) {
+        notify(t('settings.languageSection.rescanError'), 'error');
+      } else {
+        notify(t('settings.languageSection.rescannedToast', { count }), 'success');
+      }
     } finally {
       setRescanningLocales(false);
     }
@@ -479,7 +496,7 @@ export function SettingsView() {
 
             <select
               id="silverium-language-select"
-              value={language}
+              value={selectLanguageValue}
               onChange={(e) => void handleLanguageChange(e.target.value)}
               className="w-full sm:w-80 rounded-lg bg-[#12172a] border border-[#e5c17b]/30 px-3 py-2 text-xs font-medium text-[#dfe6f6] focus:border-[#e5c17b]/65 focus:outline-none"
             >

@@ -77,15 +77,18 @@ export function getLocalesDir(): string {
 }
 
 const MAX_EXTERNAL_LOCALE_BYTES = 2 * 1024 * 1024;
+const RESERVED_LOCALE_CODES = new Set(['auto', 'en', 'zh-cn']);
 
 export function loadExternalLocales(): { localesDir: string; packs: ExternalLocalePack[] } {
   const localesDir = getLocalesDir();
   ensureDirSync(localesDir);
 
   const packs: ExternalLocalePack[] = [];
+  const seenCodes = new Set<string>();
   let entries: fs.Dirent[] = [];
   try {
     entries = fs.readdirSync(localesDir, { withFileTypes: true });
+    entries.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   } catch {
     return { localesDir, packs };
   }
@@ -109,8 +112,10 @@ export function loadExternalLocales(): { localesDir: string; packs: ExternalLoca
       const stem = entry.name.replace(/\.json$/i, '').trim();
       const code =
         typeof rawMeta.code === 'string' && rawMeta.code.trim() ? rawMeta.code.trim() : stem;
-      if (!code || code.toLowerCase() === 'auto') continue;
+      const lowerCode = code.toLowerCase();
+      if (!code || RESERVED_LOCALE_CODES.has(lowerCode) || seenCodes.has(lowerCode)) continue;
 
+      seenCodes.add(lowerCode);
       const nativeName =
         typeof rawMeta.nativeName === 'string' && rawMeta.nativeName.trim()
           ? rawMeta.nativeName.trim()

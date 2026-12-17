@@ -25,6 +25,7 @@ import { SILVER_PALACE_ROSTER } from '../../shared/roster';
 import {
   buildAvailableLocales,
   createTranslator,
+  normalizeExternalLocalePacks,
   resolveEffectiveLocale,
   resolveSystemLocale,
   type TranslateFn,
@@ -43,7 +44,7 @@ export interface AppContextValue {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
   config: SilveriumConfig | null;
-  updateConfig: (partial: Partial<SilveriumConfig>) => Promise<void>;
+  updateConfig: (partial: Partial<SilveriumConfig>) => Promise<boolean>;
   characters: CharacterDef[];
   mods: ModItem[];
   presets: ModPreset[];
@@ -79,9 +80,10 @@ export interface AppContextValue {
   resolvedLocale: string;
   systemLocale: string;
   availableLocales: LocaleMeta[];
+  externalLocales: ExternalLocalePack[];
   localesDir: string;
-  setLanguage: (code: string) => Promise<void>;
-  refreshLocales: () => Promise<number>;
+  setLanguage: (code: string) => Promise<boolean>;
+  refreshLocales: () => Promise<number | null>;
   t: TranslateFn;
   tOptional: TranslateOptionalFn;
 }
@@ -123,9 +125,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const modsRef = useRef<ModItem[]>([]);
   modsRef.current = mods;
 
-  const availableLocales = useMemo(
-    () => buildAvailableLocales(externalLocales),
+  const normalizedExternalLocales = useMemo(
+    () => normalizeExternalLocalePacks(externalLocales),
     [externalLocales]
+  );
+  const availableLocales = useMemo(
+    () => buildAvailableLocales(normalizedExternalLocales),
+    [normalizedExternalLocales]
   );
   const availableCodes = useMemo(
     () => availableLocales.map((l) => l.code),
@@ -141,8 +147,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [language, availableCodes, systemLocale]
   );
   const translator = useMemo(
-    () => createTranslator(resolvedLocale, externalLocales),
-    [resolvedLocale, externalLocales]
+    () => createTranslator(resolvedLocale, normalizedExternalLocales),
+    [resolvedLocale, normalizedExternalLocales]
   );
   const tRef = useRef<TranslateFn>(translator.t);
   tRef.current = translator.t;
@@ -173,20 +179,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const refreshLocales = useCallback(async (): Promise<number> => {
+  const refreshLocales = useCallback(async (): Promise<number | null> => {
     try {
-      if (!window.silverium?.getExternalLocales) return 0;
+      if (!window.silverium?.getExternalLocales) return null;
       const res = await window.silverium.getExternalLocales();
-      if (res) {
-        setLocalesDir(res.localesDir || '');
-        const packs = Array.isArray(res.packs) ? res.packs : [];
-        setExternalLocales(packs);
-        return packs.length;
-      }
+      if (!res) return null;
+      setLocalesDir(res.localesDir || '');
+      const rawPacks = Array.isArray(res.packs) ? res.packs : [];
+      const validPacks = normalizeExternalLocalePacks(rawPacks);
+      setExternalLocales(validPacks);
+      return validPacks.length;
     } catch {
-      // Ignore locale scan errors
+      return null;
     }
-    return 0;
   }, []);
 
   const refreshLibrary = useCallback(async () => {
@@ -205,11 +210,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [applySnapshot, notify]);
 
   const updateConfig = useCallback(
-    async (partial: Partial<SilveriumConfig>) => {
+    async (partial: Partial<SilveriumConfig>): Promise<boolean> => {
       try {
-        if (!window.silverium?.saveConfig) return;
+        if (!window.silverium?.saveConfig) return false;
         const updated = await window.silverium.saveConfig(partial);
         setConfig(updated);
+        return true;
       } catch (err) {
         notify(
           tRef.current('toast.saveSettingsFailed', {
@@ -217,14 +223,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }),
           'error'
         );
+        return false;
       }
     },
     [notify]
   );
 
   const setLanguage = useCallback(
-    async (code: string) => {
-      await updateConfig({ language: code || 'auto' });
+    async (code: string): Promise<boolean> => {
+      return updateConfig({ language: code || 'auto' });
     },
     [updateConfig]
   );
@@ -591,6 +598,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       resolvedLocale,
       systemLocale,
       availableLocales,
+      externalLocales: normalizedExternalLocales,
       localesDir,
       setLanguage,
       refreshLocales,
@@ -628,6 +636,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       resolvedLocale,
       systemLocale,
       availableLocales,
+      normalizedExternalLocales,
       localesDir,
       setLanguage,
       refreshLocales,
@@ -644,30 +653,4 @@ export function useApp(): AppContextValue {
     throw new Error('useApp must be used inside <AppProvider>');
   }
   return ctx;
-}
-
-export function useI18n() {
-  const {
-    language,
-    resolvedLocale,
-    systemLocale,
-    availableLocales,
-    localesDir,
-    setLanguage,
-    refreshLocales,
-    t,
-    tOptional,
-  } = useApp();
-  return {
-    language,
-    locale: resolvedLocale,
-    resolvedLocale,
-    systemLocale,
-    availableLocales,
-    localesDir,
-    setLanguage,
-    refreshLocales,
-    t,
-    tOptional,
-  };
 }

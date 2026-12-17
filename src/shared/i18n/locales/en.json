@@ -146,7 +146,8 @@
       "hint": "Community extension: copy en.json, translate strings, and place it in {{dir}} to load without recompiling.",
       "rescannedToast": "Scanned locales folder: {{count}} custom language pack(s) loaded.",
       "changedToast": "Interface language set to {{label}}.",
-      "openDirError": "Could not open locales folder."
+      "openDirError": "Could not open locales folder.",
+      "rescanError": "Could not scan locales folder."
     },
     "pathsSection": {
       "title": "Game & Mod Loader Paths",
@@ -697,6 +698,7 @@
     "variantFailed": "Variant toggle failed: {{error}}"
   },
   "roster": {
+    "customEntryTitle": "Custom Roster Entry",
     "attributes": {
       "Ignis": {
         "label": "Ignis",
@@ -1200,6 +1202,10 @@
       "filesSummary": "{{count}} File(s) • {{size}}",
       "runAutoFixBtn": "Run 1-Click Auto-Fix",
       "pakAssetPathsTitle": "UE5 Pak Asset Paths ({{count}})",
+      "pakOverridesTitle": "UE5 Pak Asset Overrides ({{count}})",
+      "pakMountPoint": "Mount: {{mount}}",
+      "shaderHashesTitle": "Shader / Buffer Hashes ({{count}})",
+      "noShaderHashes": "No 3DMigoto shader hashes detected.",
       "modDirFilesTitle": "Mod Directory Files",
       "noFilesListed": "No files listed.",
       "toasts": {

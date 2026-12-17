@@ -146,7 +146,8 @@
       "hint": "多语言扩展指南：复制 en.json 并翻译后放入 {{dir}}，点击「重新扫描」即可生效，缺失词条将自动回退英文。",
       "rescannedToast": "已重新扫描语言包目录：共加载 {{count}} 个自定义语言包。",
       "changedToast": "界面语言已切换为：{{label}}。",
-      "openDirError": "无法打开语言包目录。"
+      "openDirError": "无法打开语言包目录。",
+      "rescanError": "无法扫描语言包目录。"
     },
     "pathsSection": {
       "title": "游戏与加载器路径配置",
@@ -697,6 +698,7 @@
     "variantFailed": "切换变体失败：{{error}}"
   },
   "roster": {
+    "customEntryTitle": "自定义名录条目",
     "attributes": {
       "Ignis": {
         "label": "燃烧 · Ignis",
@@ -822,7 +824,7 @@
       },
       "npcs-mounts": {
         "name": "液态银马 / 夜影飞马",
-        "title": "Starlight Steed 与夜影飞马"
+        "title": "液态银马与夜影飞马"
       },
       "npcs-royalty": {
         "name": "菲莉亚娜女王与剧情 NPC",
@@ -1200,6 +1202,10 @@
       "filesSummary": "共 {{count}} 个文件 • {{size}}",
       "runAutoFixBtn": "一键自动修复",
       "pakAssetPathsTitle": "UE5 Pak 内部资源路径 ({{count}})",
+      "pakOverridesTitle": "UE5 Pak 资源覆盖 ({{count}})",
+      "pakMountPoint": "挂载点：{{mount}}",
+      "shaderHashesTitle": "着色器 / 缓冲区哈希 ({{count}})",
+      "noShaderHashes": "未检测到 3DMigoto 着色器哈希。",
       "modDirFilesTitle": "Mod 目录文件清单",
       "noFilesListed": "未列出文件。",
       "toasts": {

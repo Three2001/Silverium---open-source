@@ -182,7 +182,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('i18n:openLocalesDir', async () => {
     const dir = getLocalesDir();
     ensureDirSync(dir);
-    await shell.openPath(dir);
+    const errMsg = await shell.openPath(dir);
+    if (errMsg) {
+      throw new Error(errMsg);
+    }
     return dir;
   });
   ipcMain.handle('config:detectPaths', () => {
