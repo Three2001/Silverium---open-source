@@ -39,4 +39,5 @@ target_link_libraries(SilveriumRuntime PRIVATE
   minhook
   nlohmann_json::nlohmann_json
   bcrypt
+  user32
 )
