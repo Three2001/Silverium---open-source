@@ -1151,6 +1151,10 @@ export async function installModArchive(
     modName?: string;
     authorName?: string;
     gbModId?: number;
+    gbFileId?: number;
+    gbFileMd5?: string;
+    gbFileDateAdded?: number;
+    version?: string;
     thumbnailUrl?: string;
   }
 ): Promise<ModItem> {
@@ -1202,7 +1206,11 @@ export async function installModArchive(
           sizeBytes: fs.statSync(reshadePresetIni).size,
           tags: ['ReShade Preset'],
           author: meta?.authorName,
+          version: meta?.version,
           gbModId: meta?.gbModId,
+          gbFileId: meta?.gbFileId,
+          gbFileMd5: meta?.gbFileMd5,
+          gbFileDateAdded: meta?.gbFileDateAdded,
           shaderHashes: [],
           iniKeybinds: [],
           hasBackup: false,
@@ -1269,7 +1277,11 @@ export async function installModArchive(
         ...(meta?.gbModId ? ['GameBanana'] : []),
       ],
       author: meta?.authorName,
+      version: meta?.version,
       gbModId: meta?.gbModId,
+      gbFileId: meta?.gbFileId,
+      gbFileMd5: meta?.gbFileMd5,
+      gbFileDateAdded: meta?.gbFileDateAdded,
       thumbnailUrl: meta?.thumbnailUrl || findLocalPreviewImage(destDir),
       shaderHashes,
       iniKeybinds,
