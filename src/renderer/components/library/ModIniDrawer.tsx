@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Box,
+  Download,
   FolderOpen,
   History,
   ImagePlus,
@@ -24,6 +25,7 @@ interface ModIniDrawerProps {
   allCharacters?: CharacterDef[];
   modClashes?: ModClash[];
   onOpenViewer?: (mod: ModItem) => void;
+  onOpenDownload?: (mod: ModItem) => void;
   onOpenClash?: (mod: ModItem) => void;
   onAutoFix?: (mod: ModItem) => void;
   onClose: () => void;
@@ -42,6 +44,7 @@ export function ModIniDrawer({
   allCharacters = [],
   modClashes = [],
   onOpenViewer,
+  onOpenDownload,
   onOpenClash,
   onAutoFix,
   onClose,
@@ -331,6 +334,17 @@ export function ModIniDrawer({
 
           {/* Quick File & Safety Actions */}
           <div className="grid grid-cols-2 gap-2">
+            {mod.gbModId && onOpenDownload && (
+              <button
+                type="button"
+                onClick={() => onOpenDownload(mod)}
+                className="btn-gold col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{t('openDownloadPopup')}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => window.silverium.openPath(mod.sourcePath)}
