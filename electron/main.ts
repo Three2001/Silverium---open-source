@@ -47,6 +47,7 @@ import {
   syncCloudDb,
   toggleMod,
   updateModMeta,
+  sweepOrphanedPakFolders,
 } from './services/modManager';
 import {
   deployBundledPakRuntime,
@@ -638,10 +639,15 @@ app.whenReady().then(() => {
 
   if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
     startLibraryWatcher();
-    startGameStatusPolling((status: GameLiveStatus) => {
-      sendToRenderer('game:status', status);
-      refreshDiscordRpc();
-    }, 4000);
+    let wasGameRunning = false;
+startGameStatusPolling((status: GameLiveStatus) => {
+  if (wasGameRunning && !status.running) {
+    void sweepOrphanedPakFolders();
+  }
+  wasGameRunning = status.running;
+  sendToRenderer('game:status', status);
+  refreshDiscordRpc();
+}, 4000);
     registerOverlayShortcuts(() => {
       sendToRenderer('game:status', getCachedGameStatus());
     });

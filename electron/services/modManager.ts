@@ -36,6 +36,7 @@ import {
 } from './storage';
 import {
   deployBundledPakRuntime,
+  getCachedGameStatus,
   triggerF10Reload,
   withdrawBundledPakRuntime,
 } from './liveReload';
@@ -45,6 +46,7 @@ import {
   isLikelyReshadePresetIni,
   syncGraphicsStackForMode,
 } from './graphicsEnhancer';
+import { getStudioPipeStatus, hotMountPakFiles } from './studioPipe';
 
 const execFileAsync = promisify(execFile);
 
@@ -58,7 +60,6 @@ const PROTECTED_WIN64_FILES = new Set([
   'tbb.dll',
   'tbb12.dll',
   'tbbmalloc.dll',
-  // Silverium Runtime, Managed Graphics Enhancers & ACE-blocked proxy guardrails
   'winmm.dll',
   'silveriumruntime.asi',
   'silveriumpatterns.json',
@@ -261,7 +262,6 @@ export function parseModIniFiles(
     const lines = raw.split(/\r?\n/);
     const constantsMap: Record<string, string> = {};
 
-    // First pass: collect [Constants] defaults
     let inConstants = false;
     for (const line of lines) {
       const trimmed = line.trim();
@@ -278,7 +278,6 @@ export function parseModIniFiles(
       }
     }
 
-    // Second pass: collect sections
     let currentSection = '';
     let keyEntry: {
       section: string;
@@ -381,7 +380,6 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
   const enabledMods = mods.filter((m) => m.enabled && !m.suspendedByMode);
   const clashes: ModClash[] = [];
 
-  // 1. Shader hash collisions
   const hashMap = new Map<string, ModItem[]>();
   for (const mod of enabledMods) {
     for (const hash of mod.shaderHashes || []) {
@@ -401,7 +399,6 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
     }
   }
 
-  // 2. Same playable character collisions (only if not already captured by identical modIds hash clash)
   const charMap = new Map<string, ModItem[]>();
   for (const mod of enabledMods) {
     if (mod.category === 'characters' && mod.characterId && mod.characterId !== 'unassigned') {
@@ -429,7 +426,6 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
     }
   }
 
-  // 3. File collisions for UE5 PAK / Win64 ASI
   const fileMap = new Map<string, ModItem[]>();
   for (const mod of enabledMods) {
     if (mod.format === 'ue5-pak' || mod.format === 'win64-asi') {
@@ -597,7 +593,6 @@ export function scanDisk(): LibrarySnapshot {
     }
   }
 
-  // Also discover user-placed mods directly inside xxmiModsPath
   if (cfg.xxmiModsPath && fs.existsSync(cfg.xxmiModsPath)) {
     const walkXxmi = (
       currentDir: string,
@@ -622,7 +617,6 @@ export function scanDisk(): LibrarySnapshot {
         }
         if (!stat.isDirectory() && !stat.isSymbolicLink()) continue;
 
-        // Skip junctions/symlinks that point into managedLibraryPath (already tracked above)
         if (stat.isSymbolicLink()) {
           try {
             const realTarget = fs.realpathSync(fullPath);
@@ -634,7 +628,6 @@ export function scanDisk(): LibrarySnapshot {
           }
         }
 
-        // Category container folders -> recurse
         if (depth === 0 && CATEGORY_FOLDER_NAMES.has(entry.name)) {
           const catMeta: { characterId?: string; category?: ModCategoryTab } =
             entry.name === 'Playable Characters'
@@ -650,7 +643,6 @@ export function scanDisk(): LibrarySnapshot {
           continue;
         }
 
-        // Character folder with category.json -> recurse using its character_id
         const catJsonPath = path.join(fullPath, 'category.json');
         if (fs.existsSync(catJsonPath)) {
           let nextMeta = inheritedMeta;
@@ -664,13 +656,12 @@ export function scanDisk(): LibrarySnapshot {
               category: parsed.category || inheritedMeta?.category,
             };
           } catch {
-            // ignore malformed category.json
+            // ignore
           }
           walkXxmi(fullPath, depth + 1, nextMeta);
           continue;
         }
 
-        // Otherwise treat as a user-placed mod folder if it contains mod assets
         const format = detectModFormat(fullPath);
         if (format === 'unknown') continue;
 
@@ -742,7 +733,6 @@ export function scanDisk(): LibrarySnapshot {
     walkXxmi(cfg.xxmiModsPath, 0);
   }
 
-  // Keep any mods whose folder still exists outside managedLibraryPath & xxmiModsPath
   for (const mod of db.mods) {
     const resolved = path.resolve(mod.sourcePath).toLowerCase();
     if (
@@ -777,7 +767,7 @@ export function generateCharacterFolders(): { created: number; basePath: string 
         fs.mkdirSync(p, { recursive: true });
         created += 1;
       } catch {
-        // ignore if unwritable
+        // ignore
       }
     }
   }
@@ -822,7 +812,7 @@ export function generateCharacterFolders(): { created: number; basePath: string 
           }
         }
       } catch {
-        // ignore malformed category.json
+        // ignore
       }
     }
   }
@@ -867,7 +857,7 @@ export function generateCharacterFolders(): { created: number; basePath: string 
         );
       }
     } catch {
-      // ignore if unwritable
+      // ignore
     }
   }
   return { created, basePath };
@@ -944,6 +934,37 @@ function copyDirectorySync(src: string, dest: string): void {
   }
 }
 
+// Sweeps any disabled .pak folders out of SilveriumMods once Silver Palace closes (when file locks release)
+export async function sweepOrphanedPakFolders(cfgInput?: SilveriumConfig): Promise<void> {
+  const cfg = cfgInput || loadConfig();
+  if (!cfg.ue5PakModsPath || !fs.existsSync(cfg.ue5PakModsPath)) return;
+  if (getCachedGameStatus().running) return;
+
+  const db = loadLibraryDb(cfg);
+  const activeMode = cfg.moddingMode || 'hybrid';
+  const expectedActiveFolders = new Set(
+    db.mods
+      .filter(
+        (m) => m.format === 'ue5-pak' && m.enabled && isModAllowedInMode(m.format, activeMode)
+      )
+      .map((m) => m.folderName.toLowerCase())
+  );
+
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(cfg.ue5PakModsPath, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!expectedActiveFolders.has(entry.name.toLowerCase())) {
+      await removePathWithElevation(path.join(cfg.ue5PakModsPath, entry.name));
+    }
+  }
+}
+
 async function deployModFiles(
   mod: ModItem,
   enabled: boolean,
@@ -959,7 +980,6 @@ async function deployModFiles(
     const disabledDest = path.join(targetParent, `DISABLED ${mod.folderName}`);
     const legacyDisabledDest = path.join(targetParent, `DISABLED_${mod.folderName}`);
 
-    // If this mod lives directly inside xxmiModsPath (user-placed), rename in place
     if (isPathInsideDir(mod.sourcePath, cfg.xxmiModsPath)) {
       const targetPath = enabled ? activeDest : disabledDest;
       if (path.resolve(mod.sourcePath).toLowerCase() !== path.resolve(targetPath).toLowerCase()) {
@@ -969,13 +989,12 @@ async function deployModFiles(
             mod.sourcePath = targetPath;
           }
         } catch {
-          // ignore if locked by game
+          // ignore if locked
         }
       }
       return mod.sourcePath;
     }
 
-    // Use lstatSync(throwIfNoEntry: false) so broken/dangling Windows junctions are removed cleanly
     const safeRemoveLinkOrDir = (target: string | undefined) => {
       if (!target) return;
       const stat = fs.lstatSync(target, { throwIfNoEntry: false });
@@ -994,7 +1013,6 @@ async function deployModFiles(
       }
     };
 
-    // Clean up any previous deployedPath (e.g. if character changed or old flat layout)
     if (
       mod.deployedPath &&
       path.resolve(mod.deployedPath).toLowerCase() !== path.resolve(activeDest).toLowerCase() &&
@@ -1033,10 +1051,15 @@ async function deployModFiles(
 
   if (mod.format === 'ue5-pak') {
     const modPakDir = path.join(cfg.ue5PakModsPath, mod.folderName);
+    const gameRunning = getCachedGameStatus().running || Boolean((await getStudioPipeStatus())?.ok);
+
     if (enabled) {
-      if (fs.existsSync(modPakDir)) {
+      // If game is running and this mod's .utoc is already staged & open on disk, reuse it
+      // and simply bump its priority via Studio Pipe hot-mount!
+      if (!gameRunning && fs.existsSync(modPakDir)) {
         await removePathWithElevation(modPakDir);
       }
+
       const pakFiles = getAllFilesRecursive(mod.sourcePath, 3).filter((f) =>
         /\.(pak|utoc|ucas|sig)$/i.test(f)
       );
@@ -1052,20 +1075,43 @@ async function deployModFiles(
       const deployed: string[] = [];
       for (const [stem, groupFiles] of byStem.entries()) {
         const hasIoStoreCompanion = groupFiles.some((f) => /\.(utoc|ucas)$/i.test(f));
-        // Never rename cooked UE5.4 IoStore (.utoc/.ucas) stems or pakchunk* containers
         const keepOriginal =
           hasIoStoreCompanion || /_p$/i.test(stem) || /^pakchunk\d+/i.test(stem);
         const targetStem = keepOriginal ? stem : `${stem}_P`;
         for (const file of groupFiles) {
           const ext = path.extname(file).toLowerCase();
           const dest = path.join(modPakDir, `${targetStem}${ext}`);
+          if (gameRunning && fs.existsSync(dest)) {
+            deployed.push(dest);
+            continue;
+          }
           const res = await copyFileWithElevation(file, dest);
           if (res.ok) deployed.push(dest);
         }
       }
       mod.deployedFiles = deployed;
+
+      // Live Hot-Mount via \\.\pipe\silverium-studio at priority 20000+ if game is open!
+      if (gameRunning && deployed.length > 0) {
+        await hotMountPakFiles(deployed);
+      }
+
       return modPakDir;
     } else {
+      if (gameRunning) {
+        // When Silver Palace is running, open .utoc/.ucas handles cannot be unlinked on Windows.
+        // Try a silent non-elevated delete first; if locked, leave for sweepOrphanedPakFolders() on game exit.
+        try {
+          if (fs.existsSync(modPakDir)) {
+            fs.rmSync(modPakDir, { recursive: true, force: true });
+          }
+        } catch {
+          // Locked by active FIoDispatcher — swept automatically when game closes
+        }
+        mod.deployedFiles = [];
+        return undefined;
+      }
+
       if (mod.deployedFiles && mod.deployedFiles.length > 0) {
         for (const dest of mod.deployedFiles) {
           await removePathWithElevation(dest);
@@ -1109,7 +1155,7 @@ async function deployModFiles(
               ensureDirSync(path.dirname(origBackup));
               fs.copyFileSync(dest, origBackup);
             } catch {
-              // ignore backup copy errors
+              // ignore
             }
           }
         }
@@ -1177,8 +1223,6 @@ export async function installModArchive(
       contentRoot = unwrapSingleNestedFolder(tempRoot);
     }
 
-    // Auto-route standalone or archived ReShade .ini presets straight into ReShade Studio
-    // so they never pollute 3DMigoto/XXMI folders
     const extractedFiles = getAllFilesRecursive(contentRoot, 3);
     const hasModBinariesOrBuffers = extractedFiles.some((f) =>
       /\.(pak|utoc|ucas|asi|dll|ib|vb|buf|dds)$/i.test(f)
@@ -1280,7 +1324,7 @@ export async function installModArchive(
 
     if (allowedNow) {
       newMod.deployedPath = await deployModFiles(newMod, true, cfg);
-      if (format === 'ue5-pak' && activeMode === 'hybrid') {
+      if (format === 'ue5-pak' && activeMode === 'hybrid' && !getCachedGameStatus().running) {
         await deployBundledPakRuntime(cfg);
       }
     }
@@ -1324,7 +1368,7 @@ export async function toggleMod(modId: string, enabled: boolean): Promise<Librar
   } else if (isModAllowedInMode(mod.format, activeMode)) {
     mod.suspendedByMode = false;
     mod.deployedPath = await deployModFiles(mod, true, cfg);
-    if (mod.format === 'ue5-pak' && activeMode === 'hybrid') {
+    if (mod.format === 'ue5-pak' && activeMode === 'hybrid' && !getCachedGameStatus().running) {
       await deployBundledPakRuntime(cfg);
     }
   } else {
@@ -1893,10 +1937,9 @@ export async function setModdingMode(mode: ModdingMode): Promise<{
     }
   }
 
-  // Sync Silverium's bundled Win64 Pak Runtime with the selected mode
   if (mode === 'safe' || mode === 'xxmi-only') {
     await withdrawBundledPakRuntime(cfg);
-  } else if (mode === 'hybrid') {
+  } else if (mode === 'hybrid' && !getCachedGameStatus().running) {
     const hasActivePak = db.mods.some(
       (m) => m.enabled && !m.suspendedByMode && m.format === 'ue5-pak'
     );
@@ -1905,7 +1948,6 @@ export async function setModdingMode(mode: ModdingMode): Promise<{
     }
   }
 
-  // Sync Client-Side Graphics Enhancers (OptiScaler + Official Signed ReShade)
   const gfxRes = await syncGraphicsStackForMode(mode, cfg);
   if (!gfxRes.ok && gfxRes.error) {
     warnings.push(gfxRes.error);
@@ -2022,7 +2064,7 @@ export async function syncCloudDb(): Promise<{
           if (rel.html_url) latestReleaseUrl = rel.html_url;
         }
       } catch {
-        // ignore optional GitHub release check errors
+        // ignore
       }
     }
 
@@ -2064,7 +2106,6 @@ export async function migrateLegacyPakDeployments(): Promise<void> {
   const db = loadLibraryDb(cfg);
   if (!cfg.win64PluginsPath) return;
 
-  // Derive SilverPalace\Content\Paks\~mods from SilverPalace\Binaries\Win64
   const silverPalaceDir = path.resolve(cfg.win64PluginsPath, '..', '..');
   const legacyTildeMods = path.join(silverPalaceDir, 'Content', 'Paks', '~mods');
 
@@ -2092,7 +2133,6 @@ export async function migrateLegacyPakDeployments(): Promise<void> {
     }
   }
 
-  // Remove ~mods folder itself if empty so Content\Paks is completely clean for 1.0.1.11+
   if (fs.existsSync(legacyTildeMods)) {
     try {
       if (fs.readdirSync(legacyTildeMods).length === 0) {
@@ -2102,6 +2142,8 @@ export async function migrateLegacyPakDeployments(): Promise<void> {
       // ignore
     }
   }
+
+  await sweepOrphanedPakFolders(cfg);
 
   if ((cfg.moddingMode || 'hybrid') === 'hybrid') {
     await syncPatternsToDisk(cfg);
