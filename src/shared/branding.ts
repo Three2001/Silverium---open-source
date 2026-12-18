@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.4.1',
+  version: '1.5.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -81,13 +81,23 @@ export const SILVERIUM_BRANDING = {
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-18',
+    title: 'Live In-Game .PAK Skin Hot-Swapping, Multi-Language (EN/中/日/한) & 80+ .FX Shaders',
+    highlights: [
+      'Live In-Game .PAK / .UTOC Skin Hot-Swapping (No Restart Needed!): Upgraded `SilveriumRuntime.asi` with a live Named Pipe bridge (`\\\\.\\pipe\\silverium-studio`) and priority stacking. Toggle a new `.pak` outfit ON in Mod Vault or the `+` In-Game HUD, then click **Unstuck** in the game menu to swap skins in seconds!',
+      'Full 4-Language Support (`English`, `简体中文`, `日本語`, `한국어`): Added a 1-click `[EN / 中 / 日 / 한]` language switcher in the top bar with localized menus, Filter Gallery descriptions, and official regional *Silver Palace* (*白银之城 / 白銀の城 / 실버 팰리스*) character names.',
+      'Expanded 80+ `.FX` ReShade Auto-Installer & Deferred Lock Cleanup: Automatically merges Core, SweetFX, and Marty McFly qUINT `.fx` shader suites on install, and cleanly sweeps disabled `.pak` folders automatically when the game exits.',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-18',
-    title: 'Client-Side Upscaler (OptiScaler) & Official Signed ReShade Studio',
+    title: 'Argent Vault UI Overhaul, ReShade Preset Gallery & OptiScaler (DLSS / FSR 4.1 / XeSS)',
     highlights: [
-      '1-Click OptiScaler Integration (`OptiScaler.asi`): Download & manage real FSR 4.1 / 3.1, Intel XeSS 3.0, and NVIDIA DLSS/DLAA upscaling + sharpness overrides directly inside Silverium with in-game `Insert` menu support and zero `dxgi.dll` conflicts.',
-      'Official Signed Standard ReShade Studio + Interactive Split Preview: Auto-downloads official depth-locked ReShade + `crosire/reshade-shaders`, includes 5 curated Silver Palace visual presets with a live Before/After preview slider, and chains cleanly through `winmm.dll`.',
-      'Drag-and-Drop ReShade `.ini` Preset Import & Safe Mode Sync: Dropping any ReShade `.ini` preset into Silverium automatically imports and activates it, while switching to Vanilla / Safe Mode withdraws all upscaler & ReShade hooks off disk in one click.',
+      'Preset Gallery & Interactive Split-Preview: Drag the live Before/After divider, paste your own screenshots with `Ctrl+V`, and apply 8 built-in Silver Palace visual presets (`Home` / `F6` in-game) or drag-and-drop any `.ini` preset.',
+      '1-Click OptiScaler Upscaling (`Insert` in-game): Native DLSS / Neural passthrough, AMD FSR 4.1 / 3.1, Intel XeSS 3.0, and sharpness overrides chained cleanly through `winmm.dll` with zero `dxgi.dll` conflicts.',
+      'Complete "Argent Vault" Launcher Redesign: Streamlined 2-bar header, collapsible sidebar rail, gallery-clean 16:9 mod cards, slide-out right-hand Mod Inspector Drawer, and refreshed GameBanana Discover feed.',
     ],
   },
   {
@@ -95,10 +105,8 @@ export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
     date: '2026-12-17',
     title: 'Silver Palace 1.0.1.11+ Pak Loader, WebGL Outfit Viewer & Simplified UI',
     highlights: [
-      'Full Silver Palace 1.0.1.11+ Compatibility (`SilveriumRuntime.asi`): Built an open-source C++ runtime with dual `FPak` + `FIoStore` (`.utoc`/`.ucas`) signature bypass, out-of-`Content\\Paks` mounting (`Binaries\\Win64\\SilveriumMods`), and Over-the-Air `cloud-db.json` pattern updates.',
-      'IoStore Container Preservation & Legacy `~mods` Auto-Migration: Automatically migrates mods out of `Content\\Paks\\~mods` so 1.0.1.11 sweeps never drop skins, while preserving cooked `.utoc`/`.ucas` and `pakchunk*` container names.',
-      'GPU WebGL 3D Outfit Viewer (`.glb` / `.obj` / XXMI) + Piece Toggles: Upgraded the Mod Viewer with hardware WebGL rendering, unified full-body outfit scaling, submesh piece hide/show checkboxes, drag-and-drop `.glb`/`.obj` loading, and clean image showcase fallback for Oodle `.pak` mods.',
-      'Streamlined Plain-English UI, Stuck Process Cleaner & Discord RPC Fix: Simplified button labels across all tabs, added 1-click cleanup for stuck background `SilverPalaceClient-Win64-Shipping.exe` processes, and fixed local Discord IPC framing.',
+      'Full Silver Palace 1.0.1.11+ Compatibility (`SilveriumRuntime.asi`): Open-source C++ runtime with dual `FPak` + `FIoStore` (`.utoc`/`.ucas`) signature bypass and out-of-`Content\\Paks` mounting (`Binaries\\Win64\\SilveriumMods`).',
+      'GPU WebGL 3D Outfit Viewer (`.glb` / `.obj` / XXMI) + Stuck Process Cleaner.',
     ],
   },
   {
@@ -106,16 +114,7 @@ export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
     date: '2026-12-15',
     title: 'Modding Modes, Smart Launch & Pak Diagnostics',
     highlights: [
-      'Smart Launch auto-discovers versioned `SilverPalaceLauncherGlobal\\<version>\\Launcher.exe` installs across all drives and wakes minimized/tray launcher instances.',
-      '3 Dedicated Modding Modes (`Vanilla / Safe`, `Modded / Hybrid`, `XXMI Only`): Switch modes in 1 click without losing your saved mod selections.',
-    ],
-  },
-  {
-    version: '1.1.0',
-    date: '2026-12-14',
-    title: 'Character Portraits, Auto-Fixer & In-Game Menu',
-    highlights: [
-      'Bundled official Silver Palace character portraits, 1-Click Mod Repair, and the floating `+` In-Game Menu.',
+      '3 Dedicated Modding Modes (`Vanilla`, `Modded`, `XXMI`) & Smart Launch auto-discovery.',
     ],
   },
   {
@@ -149,19 +148,18 @@ export const CODE_TRANSPARENCY_SECTIONS: CodeTransparencySection[] = [
   },
   {
     id: 'open-source-runtime',
-    title: '2. Open-Source Client-Only Pak & Graphics Stack (native/SilveriumRuntime)',
+    title: '2. Open-Source Pak Runtime & Live Hot-Mount Pipe (native/SilveriumRuntime)',
     summary:
-      'SilveriumRuntime.asi mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, while ReShade uses strictly the official signed Standard build with multiplayer depth-buffer protection locked.',
-    fileRef: 'native/SilveriumRuntime/SilveriumRuntime.cpp & graphicsEnhancer.ts',
-    code: `// Mounts staged cosmetic .pak/.utoc containers outside Content\\Paks
-bool ok = g_origMount(pakPlatformFile, full.c_str(), order++, nullptr, true, nullptr);
-// Strictly matches signed standard ReShade_Setup_X.Y.Z.exe (never _Addon.exe)`,
+      'SilveriumRuntime.asi mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, and accepts local Game-Thread hot-mount commands so players can switch .pak skins without restarting.',
+    fileRef: 'native/SilveriumRuntime/SilveriumRuntime.cpp & studioPipe.ts',
+    code: `// Game-thread hot-mount with incrementing priority (20000+) via \\\\.\\pipe\\silverium-studio
+bool ok = g_origMount(pakPlatform, normalized.c_str(), req->priority, nullptr, true, nullptr);`,
   },
   {
     id: 'junction-backup',
     title: '3. Zero-Copy Junctions & .silverium.bak Config Backups',
     summary:
-      'Mods and graphics binaries stay safely inside %APPDATA%\\Silverium. Switching to Vanilla (Safe) Mode removes all staged mods, OptiScaler, and ReShade files from the game folder in one click while keeping your presets saved.',
+      'Mods and graphics binaries stay safely inside %APPDATA%\\Silverium. Switching to Vanilla Mode removes all staged mods, OptiScaler, and ReShade files from the game folder in one click while keeping your presets saved.',
     fileRef: 'electron/services/modManager.ts & graphicsEnhancer.ts',
     code: `// Zero-copy Windows directory junction
 fs.symlinkSync(mod.sourcePath, targetPath, 'junction');
@@ -171,13 +169,13 @@ const backupPath = path.join(configDir, 'Engine.ini.silverium.bak');`,
   },
   {
     id: 'network-boundary',
-    title: '4. Strict 3-Domain Network Boundary & Local Discord Pipe',
+    title: '4. Strict 3-Domain Network Boundary & Local Named Pipes',
     summary:
       'Silverium makes HTTPS requests ONLY to gamebanana.com (Silver Palace mods), github.com / raw.githubusercontent.com (Cloud DB, OptiScaler & shaders), and reshade.me (official signed ReShade on user install). Zero analytics or telemetry.',
-    fileRef: 'electron/services/gamebanana.ts, graphicsEnhancer.ts & discordRpc.ts',
+    fileRef: 'electron/services/gamebanana.ts, graphicsEnhancer.ts & studioPipe.ts',
     code: `// 1. https://gamebanana.com/apiv11/Game/24145/...
-// 2. https://github.com (Cloud DB, OptiScaler releases & crosire/reshade-shaders)
-// 3. https://reshade.me (User-initiated Official Signed ReShade download)
-// Local Discord IPC pipe: \\\\.\\pipe\\discord-ipc-0`,
+// 2. https://github.com (Cloud DB, OptiScaler & ReShade .fx packs)
+// 3. https://reshade.me (Official Signed ReShade download)
+// Local-only pipes: \\\\.\\pipe\\silverium-studio & \\\\.\\pipe\\discord-ipc-0`,
   },
 ];
