@@ -48,7 +48,7 @@ export function TransparencyModal() {
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-[#8f9bbd]">
-                Release notes, zero-injection architecture, and verifiable safety excerpts
+                Release notes, client-side architecture, and verifiable safety excerpts
               </p>
             </div>
           </div>
@@ -123,19 +123,23 @@ export function TransparencyModal() {
             ))
           ) : (
             <>
-              {/* Strict 2-Domain Network Boundary Summary */}
+              {/* Strict 3-Domain Network Boundary Summary */}
               <div className="rounded-xl border border-[#4ade80]/30 bg-[#4ade80]/8 p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#86efac]">
                   <GlobeLock className="h-4 w-4 shrink-0" />
-                  Strict 2-Domain Network Boundary • Zero Telemetry • Zero Memory Injection
+                  Strict 3-Domain Network Boundary • Zero Telemetry • 100% Client-Side
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#b8c4e0]">
                   Silverium only contacts{' '}
                   <span className="font-mono text-[#dfe6f6]">gamebanana.com</span> (Silver Palace
-                  Game ID 24145 mod browsing &amp; downloads) and{' '}
-                  <span className="font-mono text-[#dfe6f6]">github.com / raw.githubusercontent.com</span>{' '}
-                  (Cloud DB roster &amp; release version checks). Discord Rich Presence communicates
-                  exclusively over the local Windows named pipe with zero outbound telemetry.
+                  Game ID 24145 mods),{' '}
+                  <span className="font-mono text-[#dfe6f6]">
+                    github.com / raw.githubusercontent.com
+                  </span>{' '}
+                  (Cloud DB, OptiScaler releases &amp; official ReShade shaders), and{' '}
+                  <span className="font-mono text-[#dfe6f6]">reshade.me</span> (user-initiated
+                  Official Signed Standard ReShade download). Discord Rich Presence uses only the
+                  local Windows named pipe with zero outbound telemetry.
                 </p>
               </div>
 

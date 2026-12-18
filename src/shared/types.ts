@@ -1,5 +1,7 @@
 export type NavTab = 'library' | 'discover' | 'live' | 'settings';
 
+export type AppLanguage = 'en' | 'zh' | 'ja' | 'ko';
+
 export type ModdingMode = 'safe' | 'hybrid' | 'xxmi-only';
 
 export type LaunchTarget = 'auto' | 'launcher' | 'xxmi' | 'client';
@@ -120,7 +122,57 @@ export interface RuntimeTelemetryReport {
   unmatchedTargets: string[];
 }
 
+export type OptiScalerChannel = 'nightly' | 'stable';
+export type UpscalerBackend = 'auto' | 'fsr31' | 'xess' | 'dlss';
+
+export interface GraphicsPresetItem {
+  id: string;
+  name: string;
+  description: string;
+  fileName: string;
+  builtIn: boolean;
+  previewFilterCss?: string;
+  accentHex?: string;
+  tags?: string[];
+  effects?: string[];
+  perfCost?: 1 | 2 | 3;
+  bestFor?: string;
+}
+
+export interface GraphicsEnhancerConfig {
+  optiscalerEnabled: boolean;
+  optiscalerChannel: OptiScalerChannel;
+  upscalerBackend: UpscalerBackend;
+  sharpnessOverride: boolean;
+  sharpnessValue: number;
+  dxgiSpoofing: 'auto' | 'false';
+  fpsOverlayEnabled: boolean;
+  reshadeEnabled: boolean;
+  activePresetFile: string;
+  effectToggleKey: 'F6' | 'ScrollLock' | 'End';
+}
+
+export interface GraphicsEnhancerStatus {
+  optiscalerDownloaded: boolean;
+  optiscalerVersion?: string;
+  optiscalerDeployed: boolean;
+  reshadeDownloaded: boolean;
+  reshadeVersion?: string;
+  reshadeDeployed: boolean;
+  shaderCount?: number;
+  chainingMode: 'optiscaler-chain' | 'asi-direct' | 'none';
+  presets: GraphicsPresetItem[];
+  settings: GraphicsEnhancerConfig;
+}
+
+export interface GraphicsInstallProgress {
+  component: 'optiscaler' | 'reshade' | 'deploy';
+  stage: string;
+  percent: number;
+}
+
 export interface SilveriumConfig {
+  language?: AppLanguage;
   launcherPath: string;
   xxmiLauncherExePath?: string;
   gameClientExePath: string;
@@ -151,6 +203,7 @@ export interface SilveriumConfig {
   moddingMode?: ModdingMode;
   pakDeployFolder?: '~mods' | 'SilveriumMods';
   runtimePatterns?: RuntimePatternConfig;
+  graphics?: GraphicsEnhancerConfig;
 }
 
 export interface PakLoaderStatus {
@@ -343,10 +396,12 @@ export interface ModInspectionData {
 }
 
 export interface SilveriumAPI {
+  // Window chrome controls
   minimizeWindow(): Promise<void>;
   maximizeWindow(): Promise<void>;
   closeWindow(): Promise<void>;
 
+  // Config & path management
   getConfig(): Promise<SilveriumConfig>;
   saveConfig(partial: Partial<SilveriumConfig>): Promise<SilveriumConfig>;
   detectPaths(): Promise<SilveriumConfig>;
@@ -357,6 +412,7 @@ export interface SilveriumAPI {
   openPath(targetPath: string): Promise<void>;
   openExternal(url: string): Promise<void>;
 
+  // Mod library management
   getLibrary(): Promise<LibrarySnapshot>;
   scanDisk(): Promise<LibrarySnapshot>;
   generateCharacterFolders(): Promise<{ created: number; basePath: string }>;
@@ -388,6 +444,7 @@ export interface SilveriumAPI {
   restoreRollbackBackup(modId: string): Promise<LibrarySnapshot>;
   autoSortUnassigned(): Promise<{ moved: number; snapshot: LibrarySnapshot }>;
 
+  // INI keybind editor & Mod Inspector / Auto-Fix / Overlay
   saveModIniBinding(params: {
     modId: string;
     fileRelPath: string;
@@ -405,10 +462,12 @@ export interface SilveriumAPI {
   inspectModAssets(modId: string): Promise<ModInspectionData>;
   toggleOverlayWindow(forceOpen?: boolean): Promise<{ open: boolean }>;
 
+  // Loadout presets
   savePreset(name: string, description?: string): Promise<LibrarySnapshot>;
   applyPreset(presetId: string): Promise<LibrarySnapshot>;
   deletePreset(presetId: string): Promise<LibrarySnapshot>;
 
+  // Modding modes & Native Pak Runtime
   setModdingMode(mode: ModdingMode): Promise<{
     ok: boolean;
     mode: ModdingMode;
@@ -426,6 +485,7 @@ export interface SilveriumAPI {
     error?: string;
   }>;
 
+  // Live game bridge
   getGameStatus(): Promise<GameLiveStatus>;
   killZombieProcesses(): Promise<{ ok: boolean; killed: number; error?: string }>;
   triggerF10Reload(
@@ -439,6 +499,7 @@ export interface SilveriumAPI {
     error?: string;
   }>;
 
+  // GameBanana integration
   gbGetCategories(): Promise<GbCategory[]>;
   gbGetFeed(params: {
     page?: number;
@@ -464,6 +525,7 @@ export interface SilveriumAPI {
     characterId?: string;
   }): Promise<ModItem>;
 
+  // Cloud DB & UE5 Engine tweaks
   syncCloudDb(): Promise<{
     ok: boolean;
     added: number;
@@ -480,9 +542,30 @@ export interface SilveriumAPI {
   }>;
   restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: string }>;
 
+  // Graphics Enhancer (OptiScaler + ReShade Filters)
+  getGraphicsStatus(): Promise<GraphicsEnhancerStatus>;
+  installOrUpdateGraphics(target: 'optiscaler' | 'reshade' | 'both'): Promise<{
+    ok: boolean;
+    status: GraphicsEnhancerStatus;
+    error?: string;
+  }>;
+  applyGraphicsSettings(patch: Partial<GraphicsEnhancerConfig>): Promise<{
+    ok: boolean;
+    status: GraphicsEnhancerStatus;
+    error?: string;
+  }>;
+  importReshadePreset(): Promise<{
+    ok: boolean;
+    importedFile?: string;
+    status: GraphicsEnhancerStatus;
+    error?: string;
+  }>;
+
+  // Main -> Renderer push events
   onModsUpdated(cb: (snapshot: LibrarySnapshot) => void): () => void;
   onGameStatus(cb: (status: GameLiveStatus) => void): () => void;
   onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;
+  onGraphicsProgress(cb: (event: GraphicsInstallProgress) => void): () => void;
 }
 
 declare global {

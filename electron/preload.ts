@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   DownloadProgressEvent,
   GameLiveStatus,
+  GraphicsInstallProgress,
   LibrarySnapshot,
   SilveriumAPI,
 } from '../src/shared/types';
@@ -80,6 +81,12 @@ const api: SilveriumAPI = {
   applyUe5Tweaks: (tweakIds) => ipcRenderer.invoke('ue5:applyTweaks', tweakIds),
   restoreUe5ConfigBackup: () => ipcRenderer.invoke('ue5:restoreBackup'),
 
+  // Client-Side Graphics Enhancer (OptiScaler + Official Signed ReShade)
+  getGraphicsStatus: () => ipcRenderer.invoke('graphics:getStatus'),
+  installOrUpdateGraphics: (target) => ipcRenderer.invoke('graphics:install', target),
+  applyGraphicsSettings: (patch) => ipcRenderer.invoke('graphics:apply', patch),
+  importReshadePreset: () => ipcRenderer.invoke('graphics:importPreset'),
+
   // Main -> Renderer push events
   onModsUpdated: (cb) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: LibrarySnapshot) => {
@@ -100,12 +107,21 @@ const api: SilveriumAPI = {
     };
   },
   onDownloadProgress: (cb) => {
-    const handler = (_event: Electron.IpcRendererEvent, event: DownloadProgressEvent) => {
-      cb(event);
+    const handler = (_event: Electron.IpcRendererEvent, evt: DownloadProgressEvent) => {
+      cb(evt);
     };
-    ipcRenderer.on('download:progress', handler);
+    ipcRenderer.on('gb:downloadProgress', handler);
     return () => {
-      ipcRenderer.removeListener('download:progress', handler);
+      ipcRenderer.removeListener('gb:downloadProgress', handler);
+    };
+  },
+  onGraphicsProgress: (cb) => {
+    const handler = (_event: Electron.IpcRendererEvent, evt: GraphicsInstallProgress) => {
+      cb(evt);
+    };
+    ipcRenderer.on('graphics:progress', handler);
+    return () => {
+      ipcRenderer.removeListener('graphics:progress', handler);
     };
   },
 };

@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.3.3',
+  version: '1.4.1',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -81,6 +81,16 @@ export const SILVERIUM_BRANDING = {
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.0',
+    date: '2026-12-18',
+    title: 'Client-Side Upscaler (OptiScaler) & Official Signed ReShade Studio',
+    highlights: [
+      '1-Click OptiScaler Integration (`OptiScaler.asi`): Download & manage real FSR 4.1 / 3.1, Intel XeSS 3.0, and NVIDIA DLSS/DLAA upscaling + sharpness overrides directly inside Silverium with in-game `Insert` menu support and zero `dxgi.dll` conflicts.',
+      'Official Signed Standard ReShade Studio + Interactive Split Preview: Auto-downloads official depth-locked ReShade + `crosire/reshade-shaders`, includes 5 curated Silver Palace visual presets with a live Before/After preview slider, and chains cleanly through `winmm.dll`.',
+      'Drag-and-Drop ReShade `.ini` Preset Import & Safe Mode Sync: Dropping any ReShade `.ini` preset into Silverium automatically imports and activates it, while switching to Vanilla / Safe Mode withdraws all upscaler & ReShade hooks off disk in one click.',
+    ],
+  },
+  {
     version: '1.3.3',
     date: '2026-12-17',
     title: 'Silver Palace 1.0.1.11+ Pak Loader, WebGL Outfit Viewer & Simplified UI',
@@ -121,34 +131,38 @@ export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
 export const CODE_TRANSPARENCY_SECTIONS: CodeTransparencySection[] = [
   {
     id: 'win64-guard',
-    title: '1. Official Win64 Binary & Proxy Protection Whitelist',
+    title: '1. Official Win64 Binary & Managed Graphics Whitelist',
     summary:
-      'Silverium enforces a strict whitelist of official Silver Palace binaries, Silverium runtime files, and ACE-blocked proxy names so third-party archives can never corrupt game files.',
+      'Silverium enforces a strict whitelist of official Silver Palace binaries, Silverium runtime files, managed OptiScaler/ReShade hooks, and ACE-blocked proxy names so third-party archives can never corrupt game files.',
     fileRef: 'electron/services/modManager.ts',
     code: `const PROTECTED_WIN64_FILES = new Set([
   'silverpalaceclient-win64-shipping.exe',
   'silverpalaceclient-win64-shippingbase.dll',
   'winmm.dll',
   'silveriumruntime.asi',
+  'optiscaler.asi',
+  'reshade64.asi',
+  'reshade64.dll',
   'version.dll',
   'dxgi.dll',
 ]);`,
   },
   {
     id: 'open-source-runtime',
-    title: '2. Open-Source Client-Only Pak Loader (native/SilveriumRuntime)',
+    title: '2. Open-Source Client-Only Pak & Graphics Stack (native/SilveriumRuntime)',
     summary:
-      'SilveriumRuntime.asi is compiled transparently from native/SilveriumRuntime/SilveriumRuntime.cpp via GitHub Actions and mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks.',
-    fileRef: 'native/SilveriumRuntime/SilveriumRuntime.cpp',
+      'SilveriumRuntime.asi mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, while ReShade uses strictly the official signed Standard build with multiplayer depth-buffer protection locked.',
+    fileRef: 'native/SilveriumRuntime/SilveriumRuntime.cpp & graphicsEnhancer.ts',
     code: `// Mounts staged cosmetic .pak/.utoc containers outside Content\\Paks
-bool ok = g_origMount(pakPlatformFile, full.c_str(), order++, nullptr, true, nullptr);`,
+bool ok = g_origMount(pakPlatformFile, full.c_str(), order++, nullptr, true, nullptr);
+// Strictly matches signed standard ReShade_Setup_X.Y.Z.exe (never _Addon.exe)`,
   },
   {
     id: 'junction-backup',
     title: '3. Zero-Copy Junctions & .silverium.bak Config Backups',
     summary:
-      'Mods stay safely inside %APPDATA%\\Silverium. Switching to Vanilla (Safe) Mode removes all staged files from the game folder in one click while keeping your loadout saved.',
-    fileRef: 'electron/services/modManager.ts & ue5Optimizer.ts',
+      'Mods and graphics binaries stay safely inside %APPDATA%\\Silverium. Switching to Vanilla (Safe) Mode removes all staged mods, OptiScaler, and ReShade files from the game folder in one click while keeping your presets saved.',
+    fileRef: 'electron/services/modManager.ts & graphicsEnhancer.ts',
     code: `// Zero-copy Windows directory junction
 fs.symlinkSync(mod.sourcePath, targetPath, 'junction');
 
@@ -157,12 +171,13 @@ const backupPath = path.join(configDir, 'Engine.ini.silverium.bak');`,
   },
   {
     id: 'network-boundary',
-    title: '4. Strict 2-Domain Network Boundary & Local Discord Pipe',
+    title: '4. Strict 3-Domain Network Boundary & Local Discord Pipe',
     summary:
-      'Silverium makes HTTPS requests ONLY to gamebanana.com (Silver Palace mods) and github.com / raw.githubusercontent.com (Cloud DB & updates). Zero analytics or external telemetry.',
-    fileRef: 'electron/services/gamebanana.ts & discordRpc.ts',
+      'Silverium makes HTTPS requests ONLY to gamebanana.com (Silver Palace mods), github.com / raw.githubusercontent.com (Cloud DB, OptiScaler & shaders), and reshade.me (official signed ReShade on user install). Zero analytics or telemetry.',
+    fileRef: 'electron/services/gamebanana.ts, graphicsEnhancer.ts & discordRpc.ts',
     code: `// 1. https://gamebanana.com/apiv11/Game/24145/...
-// 2. https://raw.githubusercontent.com/Three2001/Silverium---open-source/main/cloud-db.json
+// 2. https://github.com (Cloud DB, OptiScaler releases & crosire/reshade-shaders)
+// 3. https://reshade.me (User-initiated Official Signed ReShade download)
 // Local Discord IPC pipe: \\\\.\\pipe\\discord-ipc-0`,
   },
 ];

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   Check,
   CheckCircle2,
@@ -8,9 +7,8 @@ import {
   FolderOpen,
   Gauge,
   Keyboard,
-  Layers,
   Loader2,
-  Radio,
+  Palette,
   RefreshCw,
   RotateCcw,
   Save,
@@ -21,6 +19,9 @@ import {
 } from 'lucide-react';
 import type { ModIniKeybind, ModItem, Ue5TweakPreset } from '../../../shared/types';
 import { useApp } from '../../state/AppContext';
+import { GraphicsEnhancerSection } from './GraphicsEnhancerSection';
+
+type StudioSubTab = 'filters' | 'upscaler' | 'runtime';
 
 interface KeybindRowDraft {
   key: string;
@@ -28,7 +29,7 @@ interface KeybindRowDraft {
 }
 
 function formatReloadTime(ts?: number): string {
-  if (!ts) return 'Never pulsed this session';
+  if (!ts) return '—';
   return new Date(ts).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
@@ -38,6 +39,7 @@ function formatReloadTime(ts?: number): string {
 
 export function LiveEngineView() {
   const {
+    t,
     config,
     updateConfig,
     mods,
@@ -49,6 +51,7 @@ export function LiveEngineView() {
     notify,
   } = useApp();
 
+  const [subTab, setSubTab] = useState<StudioSubTab>('filters');
   const [pulsing, setPulsing] = useState(false);
   const [deployingRuntime, setDeployingRuntime] = useState(false);
   const [syncingPatterns, setSyncingPatterns] = useState(false);
@@ -62,7 +65,6 @@ export function LiveEngineView() {
   const [applyingTweaks, setApplyingTweaks] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
 
-  // Enabled mods that expose .ini keybinds
   const activeKeybindMods = useMemo(
     () =>
       mods.filter(
@@ -76,7 +78,6 @@ export function LiveEngineView() {
     [mods]
   );
 
-  // Sync keybind drafts when mods update
   useEffect(() => {
     setDrafts((prev) => {
       const next = { ...prev };
@@ -95,7 +96,6 @@ export function LiveEngineView() {
     });
   }, [activeKeybindMods]);
 
-  // Load UE5 Engine.ini optimization presets
   useEffect(() => {
     let active = true;
     setLoadingTweaks(true);
@@ -105,7 +105,7 @@ export function LiveEngineView() {
         if (!active) return;
         const safeList = Array.isArray(list) ? list : [];
         setTweaks(safeList);
-        const appliedIds = new Set(safeList.filter((t) => t.applied).map((t) => t.id));
+        const appliedIds = new Set(safeList.filter((tw) => tw.applied).map((tw) => tw.id));
         if (appliedIds.size === 0 && config?.appliedUe5Tweaks?.length) {
           config.appliedUe5Tweaks.forEach((id) => appliedIds.add(id));
         }
@@ -154,12 +154,12 @@ export function LiveEngineView() {
     try {
       const res = await window.silverium.killZombieProcesses();
       if (res.ok) {
-        notify(`Terminated ${res.killed} stuck background Silver Palace process(es).`, 'success');
+        notify(`${t('closeStuckExe')}: ${res.killed}`, 'success');
       } else {
-        notify(res.error || 'Could not terminate background process.', 'error');
+        notify(res.error || 'Error', 'error');
       }
     } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Failed to terminate stuck process.', 'error');
+      notify(err instanceof Error ? err.message : 'Error', 'error');
     } finally {
       setKillingZombies(false);
     }
@@ -180,14 +180,13 @@ export function LiveEngineView() {
         activeValue: draft.activeValue.trim() !== '' ? draft.activeValue.trim() : undefined,
       });
       await refreshLibrary();
-      notify(`Saved keybind [${kb.section}] for ${mod.name}`, 'success');
+      notify(`${t('save')}: [${kb.section}]`, 'success');
 
       if (config?.autoReloadOnToggle && gameStatus.running) {
         await handleTriggerReload(config.reloadKeyMode);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to save .ini keybind';
-      notify(msg, 'error');
+      notify(err instanceof Error ? err.message : 'Failed to save hotkey', 'error');
     } finally {
       setSavingBindingId(null);
     }
@@ -210,13 +209,12 @@ export function LiveEngineView() {
       if (res.ok) {
         setTweaks(res.tweaks);
         await updateConfig({ appliedUe5Tweaks: ids });
-        notify(`Applied ${ids.length} UE5 Engine.ini preset(s).`, 'success');
+        notify(`${t('applyBoosts')} (${ids.length})`, 'success');
       } else {
         notify(res.error || 'Could not write Engine.ini.', 'error');
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Engine.ini update failed';
-      notify(msg, 'error');
+      notify(err instanceof Error ? err.message : 'Engine.ini update failed', 'error');
     } finally {
       setApplyingTweaks(false);
     }
@@ -231,13 +229,12 @@ export function LiveEngineView() {
         const refreshed = await window.silverium.getUe5Tweaks();
         setTweaks(Array.isArray(refreshed) ? refreshed : []);
         setSelectedTweakIds(new Set());
-        notify(res.message || 'Restored original Engine.ini backup.', 'success');
+        notify(res.message || t('restoreDefault'), 'success');
       } else {
         notify(res.message || 'No Engine.ini backup found.', 'warning');
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Restore backup failed';
-      notify(msg, 'error');
+      notify(err instanceof Error ? err.message : 'Restore failed', 'error');
     } finally {
       setRestoringBackup(false);
     }
@@ -251,628 +248,560 @@ export function LiveEngineView() {
   const autoReload = config?.autoReloadOnToggle ?? true;
   const pakStatus = gameStatus.pakLoader;
   const activeMode = gameStatus.moddingMode || config?.moddingMode || 'hybrid';
+  const activeKeybindCount = activeKeybindMods.reduce((acc, m) => acc + m.iniKeybinds.length, 0);
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-6 space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#d4af37]">
-            <Radio className="h-3.5 w-3.5" />
-            <span>Real-Time Runtime & Engine Control</span>
-          </div>
-          <h1 className="font-cinzel text-2xl font-bold text-[#f4f0ea] mt-1">
-            Live Engine &amp; UE5 Optimizer
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2.5">
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Bar 2: Unified Studio Sub-Navigation Header */}
+      <div className="flex h-[48px] shrink-0 items-center justify-between border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/90 px-5">
+        <div className="flex items-center gap-1.5 overflow-x-auto">
           <button
             type="button"
-            onClick={() => window.silverium?.toggleOverlayWindow()}
-            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-all ${
-              gameStatus.overlayOpen
-                ? 'bg-[#d4af37]/20 border-[#d4af37]/50 text-[#f3d999]'
-                : 'bg-[#121624] border-[#dfe6f6]/15 text-[#c8d0e7] hover:border-[#d4af37]/40 hover:text-[#f4f0ea]'
+            onClick={() => setSubTab('filters')}
+            className={`shrink-0 inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
+              subTab === 'filters'
+                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
             }`}
           >
-            <Layers className="h-3.5 w-3.5 text-[#d4af37]" />
-            <span>{gameStatus.overlayOpen ? 'Hide In-Game HUD' : 'Open In-Game HUD'}</span>
-            <kbd className="rounded bg-[#090b14] px-1.5 py-0.5 font-mono text-[10px] text-[#d4af37]">
-              {config?.overlayHotkey || '+'}
-            </kbd>
+            <Palette className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <span>{t('tabVisualFilters')}</span>
           </button>
 
-          <div
-            className={`inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-semibold border ${
-              gameStatus.running
-                ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-300'
-                : 'bg-[#121624] border-[#dfe6f6]/12 text-[#8f9bbd]'
+          <button
+            type="button"
+            onClick={() => setSubTab('upscaler')}
+            className={`shrink-0 inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
+              subTab === 'upscaler'
+                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
             }`}
           >
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                gameStatus.running ? 'bg-emerald-400 animate-pulse' : 'bg-[#6b7694]'
-              }`}
-            />
-            <span>
-              {gameStatus.running
-                ? `${gameStatus.processName} Active${gameStatus.pid ? ` (PID ${gameStatus.pid})` : ''}`
-                : 'Game Process Offline'}
-            </span>
-          </div>
+            <Sparkles className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <span>{t('tabUpscalerFps')}</span>
+            {selectedTweakIds.size > 0 && (
+              <span className="rounded-full bg-[#D4AF6A]/20 px-1.5 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+                {selectedTweakIds.size}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('runtime')}
+            className={`shrink-0 inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
+              subTab === 'runtime'
+                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <span>{t('tabPakHotkeys')}</span>
+            {activeKeybindCount > 0 && (
+              <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#ECEFF6]">
+                {activeKeybindCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="hidden md:flex items-center gap-2 text-[11px] text-[#9BA3B5] shrink-0">
+          <span>{t('inGameMenus')}</span>
+          <kbd className="rounded bg-[#0D0E12] px-1.5 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+            Home
+          </kbd>
+          <span>{t('filterLayer')}</span>
+          <span className="text-[#5E6576]">•</span>
+          <kbd className="rounded bg-[#0D0E12] px-1.5 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+            Insert
+          </kbd>
+          <span>DLSS / FSR</span>
         </div>
       </div>
 
-      {/* Stuck Headless Zombie Process Warning */}
-      {gameStatus.zombiePids && gameStatus.zombiePids.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-500/12 border border-amber-400/35 px-5 py-3.5 text-xs text-amber-200">
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
-            <span>
-              Stuck headless{' '}
-              <code className="font-mono text-amber-100">
-                SilverPalaceClient-Win64-Shipping.exe
-              </code>{' '}
-              background process detected (PID {gameStatus.zombiePids.join(', ')}). Clear it before
-              redeploying runtime files or relaunching.
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={killingZombies}
-            onClick={onKillZombies}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-300/40 px-3.5 py-1.5 font-semibold text-amber-100 hover:bg-amber-400/30 disabled:opacity-50"
-          >
-            {killingZombies ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>{killingZombies ? 'Terminating…' : 'Kill Stuck Background Process'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* SECTION 0: Silverium Native UE5 Pak Runtime (1.0.1.11+ Ready) */}
-      <section className="rounded-2xl bg-[#111522]/90 border border-[#d4af37]/25 p-5 shadow-xl space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 text-[#d4af37]">
-              <ShieldCheck className="h-5 w-5" />
+      {/* Scrollable Studio Stage */}
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        {gameStatus.zombiePids && gameStatus.zombiePids.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>PID {gameStatus.zombiePids.join(', ')}</span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                  Silverium Native UE5 Pak Runtime
-                </h2>
+            <button
+              type="button"
+              disabled={killingZombies}
+              onClick={onKillZombies}
+              className="rounded-lg border border-amber-300/40 bg-amber-400/20 px-3 py-1.5 font-semibold text-amber-100 hover:bg-amber-400/30 disabled:opacity-50"
+            >
+              {t('closeStuckExe')}
+            </button>
+          </div>
+        )}
+
+        {/* TAB 1: VISUAL FILTERS */}
+        {subTab === 'filters' && <GraphicsEnhancerSection mode="filters" />}
+
+        {/* TAB 2: UPSCALER & ENGINE.INI FPS TWEAKS */}
+        {subTab === 'upscaler' && (
+          <div className="space-y-6">
+            <GraphicsEnhancerSection mode="upscaler" />
+
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                    <Gauge className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
+                      {t('ue5Title')}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#9BA3B5]">{t('ue5Desc')}</p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {config?.ue5ConfigDir && (
+                    <button
+                      type="button"
+                      onClick={() => window.silverium.openPath(config.ue5ConfigDir)}
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      <span>{t('configFolder')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={restoringBackup}
+                    onClick={handleRestoreBackup}
+                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium"
+                  >
+                    {restoringBackup ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
+                    <span>{t('restoreDefault')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={applyingTweaks || loadingTweaks}
+                    onClick={handleApplyTweaks}
+                    className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
+                  >
+                    {applyingTweaks ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {t('applyBoosts')} ({selectedTweakIds.size})
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] px-3.5 py-2 text-xs">
+                <code className="font-mono text-[11px] text-[#9BA3B5] truncate">
+                  {engineIniPath}
+                </code>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
-                    pakStatus?.canLoadUnsignedPaks
-                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                      : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                  className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                    gameStatus.pathsDetected.ue5Config ? 'text-[#5CC48A]' : 'text-[#D4AF6A]'
                   }`}
                 >
-                  {pakStatus?.canLoadUnsignedPaks ? 'Runtime Active' : 'Not Deployed'}
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{t('ready')}</span>
                 </span>
               </div>
-              <p className="text-xs text-[#8f9bbd] mt-0.5">
-                {pakStatus?.advice ||
-                  'Deploys winmm.dll + SilveriumRuntime.asi into Binaries\\Win64 so UE5 .pak & IoStore (.utoc/.ucas) skins mount from SilveriumMods safe from 1.0.1.11+ sweeps.'}
-              </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {pakStatus?.patternMismatch && (
-              <button
-                type="button"
-                disabled={syncingPatterns}
-                onClick={onSyncPatterns}
-                className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 transition-all disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncingPatterns ? 'animate-spin' : ''}`} />
-                <span>Sync Cloud Patterns</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={deployingRuntime || activeMode !== 'hybrid'}
-              onClick={onDeployRuntime}
-              title={
-                activeMode !== 'hybrid'
-                  ? 'Switch to Hybrid Mode in the top bar to deploy the Win64 Pak Runtime'
-                  : 'Install winmm.dll + SilveriumRuntime.asi into Binaries\\Win64'
-              }
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#d4af37] to-[#b5892e] text-[#090b14] shadow-lg shadow-[#d4af37]/20 hover:brightness-110 transition-all disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              {deployingRuntime ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ShieldCheck className="h-4 w-4" />
-              )}
-              <span>
-                {pakStatus?.canLoadUnsignedPaks ? 'Verify / Refresh Runtime' : 'Deploy Pak Runtime'}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
-            <div className="text-[11px] text-[#8f9bbd]">Win64 ASI Proxy Loader</div>
-            <div className="mt-1 font-mono font-semibold text-[#f4f0ea]">
-              {pakStatus?.asiLoaderPresent
-                ? pakStatus.asiLoaderFile || 'winmm.dll (Active)'
-                : 'Not Installed'}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
-            <div className="text-[11px] text-[#8f9bbd]">
-              FPak + IoStore + Unmount Shield
-            </div>
-            <div className="mt-1 font-mono font-semibold text-[#f4f0ea]">
-              {pakStatus?.sigBypassPluginPresent
-                ? pakStatus.sigBypassPluginFile || 'SilveriumRuntime.asi'
-                : 'Not Installed'}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3.5">
-            <div className="text-[11px] text-[#8f9bbd]">Active UE5 .PAK / IoStore Containers</div>
-            <div className="mt-1 font-mono font-semibold text-[#e5c17b]">
-              {pakStatus?.pakModsEnabled ?? 0} Staged in Binaries\Win64\SilveriumMods
-              {typeof pakStatus?.mountedPakCount === 'number'
-                ? ` (${pakStatus.mountedPakCount} Mounted)`
-                : ''}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 1: Live Game Bridge & Hot-Reload */}
-      <section className="rounded-2xl bg-[#111522]/90 border border-[#dfe6f6]/10 p-5 shadow-xl space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4af37]/12 border border-[#d4af37]/30 text-[#d4af37]">
-              <Zap className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                Live Game Bridge &amp; F10 Hot-Reload
-              </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Zero-hook Win32 <code className="text-[#e5c17b]">VK_F10</code> dispatch into{' '}
-                <code className="text-[#dfe6f6]">SilverPalaceClient-Win64-Shipping.exe</code> for
-                instant XXMI shader refreshes.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={pulsing}
-            onClick={onPulseNow}
-            className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#d4af37] to-[#b5892e] text-[#090b14] shadow-lg shadow-[#d4af37]/20 hover:brightness-110 transition-all disabled:opacity-50"
-          >
-            {pulsing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-            <span>Pulse F10 Reload Now</span>
-          </button>
-        </div>
-
-        {/* Status telemetry & Mode Switcher */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Process & Last Reload Card */}
-          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#8f9bbd] flex items-center gap-1.5">
-                <Activity className="h-3.5 w-3.5 text-[#d4af37]" />
-                Target Shipping Binary
-              </span>
-              <span
-                className={`font-semibold ${
-                  gameStatus.pathsDetected.shippingExe ? 'text-emerald-300' : 'text-amber-300'
-                }`}
-              >
-                {gameStatus.pathsDetected.shippingExe ? 'Verified' : 'Unverified'}
-              </span>
-            </div>
-            <div className="font-mono text-xs text-[#dfe6f6] truncate">
-              {gameStatus.processName}
-            </div>
-            <div className="pt-2 border-t border-[#dfe6f6]/8 flex items-center justify-between text-[11px]">
-              <span className="text-[#8f9bbd]">Last F10 Pulse</span>
-              <span className="font-mono text-[#e5c17b]">
-                {formatReloadTime(gameStatus.lastReloadAt)}
-              </span>
-            </div>
-          </div>
-
-          {/* Dispatch Mode Selector */}
-          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4 space-y-2.5">
-            <div className="text-xs font-semibold text-[#dfe6f6] flex items-center gap-1.5">
-              <Cpu className="h-3.5 w-3.5 text-[#d4af37]" />
-              Win32 Key Dispatch Method
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => updateConfig({ reloadKeyMode: 'postmessage' })}
-                className={`rounded-lg p-2.5 text-left border transition-all ${
-                  reloadMode === 'postmessage'
-                    ? 'bg-[#d4af37]/15 border-[#d4af37]/50 text-[#f4f0ea]'
-                    : 'bg-[#121624]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
-                }`}
-              >
-                <div className="text-xs font-semibold">PostMessage</div>
-                <div className="text-[10px] opacity-80 mt-0.5">Background window (no alt-tab)</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => updateConfig({ reloadKeyMode: 'sendinput' })}
-                className={`rounded-lg p-2.5 text-left border transition-all ${
-                  reloadMode === 'sendinput'
-                    ? 'bg-[#d4af37]/15 border-[#d4af37]/50 text-[#f4f0ea]'
-                    : 'bg-[#121624]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6]'
-                }`}
-              >
-                <div className="text-xs font-semibold">SendInput</div>
-                <div className="text-[10px] opacity-80 mt-0.5">Foreground focus + keybd_event</div>
-              </button>
-            </div>
-          </div>
-
-          {/* Auto-Reload Toggle */}
-          <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4 flex flex-col justify-between">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-[#f4f0ea]">
-                  Auto-Reload on Mod Toggle
+              {loadingTweaks ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                  {Array.from({ length: 3 }).map((_, idx) => (
+                    <div key={idx} className="h-36 rounded-[12px] bg-[#111318] animate-pulse" />
+                  ))}
                 </div>
-                <p className="text-[11px] text-[#8f9bbd] mt-1 leading-relaxed">
-                  Automatically send <code className="text-[#e5c17b]">F10</code> whenever you
-                  enable, disable, or edit a mod keybind while Silver Palace is running.
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoReload}
-                onClick={() => updateConfig({ autoReloadOnToggle: !autoReload })}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  autoReload ? 'bg-[#d4af37]' : 'bg-[#252c42]'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-[#090b14] transition-transform ${
-                    autoReload ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="mt-3 text-[11px] text-[#8f9bbd] flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Zero game memory hooks for F10 keybind dispatch</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 2: Active Mod Keybinds Matrix */}
-      <section className="rounded-2xl bg-[#111522]/90 border border-[#dfe6f6]/10 p-5 shadow-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4af37]/12 border border-[#d4af37]/30 text-[#d4af37]">
-              <Keyboard className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                Active Mod Keybinds Matrix
-              </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Inspect and rebind <code className="text-[#e5c17b]">[Key*]</code> toggles across all
-                currently enabled XXMI mods in one unified table.
-              </p>
-            </div>
-          </div>
-
-          <span className="rounded-full bg-[#090b14] border border-[#dfe6f6]/12 px-3 py-1 text-xs text-[#c8d0e7]">
-            {activeKeybindMods.reduce((acc, m) => acc + m.iniKeybinds.length, 0)} Active Binding(s)
-          </span>
-        </div>
-
-        {activeKeybindMods.length === 0 ? (
-          <div className="rounded-xl bg-[#090b14]/60 border border-dashed border-[#dfe6f6]/15 p-8 text-center">
-            <Sliders className="h-7 w-7 text-[#8f9bbd] mx-auto mb-2 opacity-70" />
-            <p className="text-sm font-medium text-[#dfe6f6]">
-              No enabled mods currently expose <code className="text-[#e5c17b]">[Key*]</code>{' '}
-              sections.
-            </p>
-            <p className="text-xs text-[#8f9bbd] mt-1">
-              {disabledKeybindModCount > 0
-                ? `${disabledKeybindModCount} disabled mod(s) in your Vault have configurable .ini keybinds — enable them in Mod Vault to edit live.`
-                : 'Install an XXMI character mod with toggleable outfit parts (corset, cape, hair, weapons) to edit keys here.'}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-[#dfe6f6]/10 bg-[#090b14]/60">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[#dfe6f6]/10 bg-[#121728]/80 text-[11px] uppercase tracking-wider text-[#8f9bbd]">
-                  <th className="py-3 px-4">Mod</th>
-                  <th className="py-3 px-4">INI Section &amp; File</th>
-                  <th className="py-3 px-4">Cycle Variables</th>
-                  <th className="py-3 px-4 w-40">Key Trigger</th>
-                  <th className="py-3 px-4 w-28">Default Val</th>
-                  <th className="py-3 px-4 w-28 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#dfe6f6]/8">
-                {activeKeybindMods.flatMap((mod) =>
-                  mod.iniKeybinds.map((kb) => {
-                    const rowId = `${mod.id}:${kb.id}`;
-                    const draft = drafts[rowId] ?? {
-                      key: kb.key || '',
-                      activeValue: kb.activeValue ?? '',
-                    };
-                    const isDirty =
-                      draft.key !== (kb.key || '') ||
-                      draft.activeValue !== (kb.activeValue ?? '');
-                    const isSaving = savingBindingId === rowId;
-                    const varEntries = Object.entries(kb.vars || {});
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                  {tweaks.map((preset) => {
+                    const selected = selectedTweakIds.has(preset.id);
+                    const cvarEntries = Object.entries(preset.cvars || {});
 
                     return (
-                      <tr
-                        key={rowId}
-                        className="hover:bg-[#dfe6f6]/[0.03] transition-colors align-middle"
-                      >
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-[#f4f0ea]">{mod.name}</div>
-                          <div className="text-[11px] text-[#8f9bbd]">{mod.characterId}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-mono text-[#e5c17b]">[{kb.section}]</div>
-                          <div className="font-mono text-[10px] text-[#8f9bbd] truncate max-w-[200px]">
-                            {kb.fileRelPath}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          {varEntries.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {varEntries.map(([vName, vCycle]) => (
-                                <span
-                                  key={vName}
-                                  className="inline-flex items-center rounded bg-[#151a2c] border border-[#dfe6f6]/10 px-2 py-0.5 font-mono text-[10px] text-[#c8d0e7]"
-                                >
-                                  {vName} = {vCycle}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-[#6b7694]">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <input
-                            type="text"
-                            value={draft.key}
-                            onChange={(e) =>
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [rowId]: { ...draft, key: e.target.value },
-                              }))
-                            }
-                            placeholder="e.g. VK_UP or 8"
-                            className="w-full rounded-lg bg-[#111522] border border-[#dfe6f6]/15 px-2.5 py-1.5 font-mono text-xs text-[#f4f0ea] focus:border-[#d4af37] focus:outline-none"
-                          />
-                        </td>
-                        <td className="py-3 px-4">
-                          <input
-                            type="text"
-                            value={draft.activeValue}
-                            onChange={(e) =>
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [rowId]: { ...draft, activeValue: e.target.value },
-                              }))
-                            }
-                            placeholder="0"
-                            disabled={varEntries.length === 0}
-                            className="w-full rounded-lg bg-[#111522] border border-[#dfe6f6]/15 px-2.5 py-1.5 font-mono text-xs text-[#f4f0ea] focus:border-[#d4af37] focus:outline-none disabled:opacity-40"
-                          />
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            disabled={!isDirty || isSaving}
-                            onClick={() => handleSaveKeybind(mod, kb)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                              isDirty
-                                ? 'bg-[#d4af37] text-[#090b14] hover:brightness-110'
-                                : 'bg-[#171c2e] text-[#6b7694] cursor-not-allowed'
-                            }`}
-                          >
-                            {isSaving ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Save className="h-3.5 w-3.5" />
-                            )}
-                            <span>Save</span>
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* SECTION 3: Unreal Engine 5 Optimizer (Engine.ini) */}
-      <section className="rounded-2xl bg-[#111522]/90 border border-[#dfe6f6]/10 p-5 shadow-xl space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4af37]/12 border border-[#d4af37]/30 text-[#d4af37]">
-              <Gauge className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-cinzel text-lg font-semibold text-[#f4f0ea]">
-                Unreal Engine 5 Optimizer (<code className="text-sm text-[#e5c17b]">Engine.ini</code>)
-              </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Curated UE5 <code className="text-[#dfe6f6]">[SystemSettings]</code> CVars for
-                Silver Palace clarity, stutter reduction, and frame pacing. Automatic{' '}
-                <code className="text-[#e5c17b]">Engine.ini.silverium.bak</code> backup before first
-                write.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {config?.ue5ConfigDir && (
-              <button
-                type="button"
-                onClick={() => window.silverium.openPath(config.ue5ConfigDir)}
-                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium bg-[#161b2c] border border-[#dfe6f6]/12 text-[#c8d0e7] hover:text-[#f4f0ea] hover:border-[#dfe6f6]/25 transition-colors"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-[#d4af37]" />
-                <span>Open Config Folder</span>
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={restoringBackup}
-              onClick={handleRestoreBackup}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium bg-[#161b2c] border border-[#dfe6f6]/12 text-[#c8d0e7] hover:text-amber-200 hover:border-amber-400/35 transition-colors disabled:opacity-50"
-            >
-              {restoringBackup ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RotateCcw className="h-3.5 w-3.5" />
-              )}
-              <span>Restore Original Backup</span>
-            </button>
-            <button
-              type="button"
-              disabled={applyingTweaks || loadingTweaks}
-              onClick={handleApplyTweaks}
-              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#d4af37] to-[#b5892e] text-[#090b14] shadow-lg shadow-[#d4af37]/20 hover:brightness-110 transition-all disabled:opacity-50"
-            >
-              {applyingTweaks ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              <span>Apply Selected Tweaks ({selectedTweakIds.size})</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Target config path banner */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#090b14]/75 border border-[#dfe6f6]/10 px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[#8f9bbd] shrink-0">Target File:</span>
-            <code className="font-mono text-[#dfe6f6] truncate">{engineIniPath}</code>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1 text-[11px] font-medium ${
-              gameStatus.pathsDetected.ue5Config ? 'text-emerald-300' : 'text-amber-300'
-            }`}
-          >
-            {gameStatus.pathsDetected.ue5Config ? (
-              <>
-                <CheckCircle2 className="h-3.5 w-3.5" /> Directory Found
-              </>
-            ) : (
-              <>
-                <AlertTriangle className="h-3.5 w-3.5" /> Created on Apply / Check Settings
-              </>
-            )}
-          </span>
-        </div>
-
-        {/* Presets Grid */}
-        {loadingTweaks ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {Array.from({ length: 5 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="h-44 rounded-xl bg-[#090b14]/60 border border-[#dfe6f6]/8 animate-pulse"
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {tweaks.map((preset) => {
-              const selected = selectedTweakIds.has(preset.id);
-              const cvarEntries = Object.entries(preset.cvars || {});
-
-              return (
-                <div
-                  key={preset.id}
-                  onClick={() => toggleTweakSelection(preset.id)}
-                  className={`cursor-pointer rounded-xl p-4 border transition-all flex flex-col justify-between ${
-                    selected
-                      ? 'bg-[#d4af37]/[0.09] border-[#d4af37]/55 shadow-md shadow-[#d4af37]/10'
-                      : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="rounded-md bg-[#161b2d] border border-[#dfe6f6]/12 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#c8d0e7]">
-                          {preset.category}
-                        </span>
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                            preset.risk === 'safe'
-                              ? 'bg-emerald-500/12 text-emerald-300 border border-emerald-400/25'
-                              : 'bg-amber-500/12 text-amber-300 border border-amber-400/25'
-                          }`}
-                        >
-                          {preset.risk}
-                        </span>
-                        {preset.applied && (
-                          <span className="rounded-md bg-[#d4af37]/20 border border-[#d4af37]/40 px-2 py-0.5 text-[10px] font-semibold text-[#e5c17b]">
-                            Active in INI
-                          </span>
-                        )}
-                      </div>
-
                       <div
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        key={preset.id}
+                        onClick={() => toggleTweakSelection(preset.id)}
+                        className={`cursor-pointer rounded-[12px] border p-4 transition flex flex-col justify-between ${
                           selected
-                            ? 'bg-[#d4af37] border-[#d4af37] text-[#090b14]'
-                            : 'border-[#dfe6f6]/25 bg-[#111522]'
+                            ? 'border-[#D4AF6A]/55 bg-[#D4AF6A]/[0.08]'
+                            : 'border-[rgba(215,224,242,0.07)] bg-[#111318] hover:border-[rgba(215,224,242,0.18)]'
                         }`}
                       >
-                        {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
-                      </div>
-                    </div>
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="rounded bg-[#1D202A] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
+                                {preset.category}
+                              </span>
+                              {preset.applied && (
+                                <span className="rounded bg-[#5CC48A]/15 px-2 py-0.5 text-[10px] font-semibold text-[#5CC48A]">
+                                  {t('statusActive')}
+                                </span>
+                              )}
+                            </div>
 
-                    <h3 className="mt-3 text-sm font-semibold text-[#f4f0ea]">{preset.title}</h3>
-                    <p className="mt-1 text-xs text-[#8f9bbd] leading-relaxed">{preset.subtitle}</p>
-                  </div>
+                            <div
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                                selected
+                                  ? 'border-[#D4AF6A] bg-[#D4AF6A] text-[#0D0E12]'
+                                  : 'border-[rgba(215,224,242,0.2)] bg-[#161820]'
+                              }`}
+                            >
+                              {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                            </div>
+                          </div>
 
-                  <div className="mt-4 rounded-lg bg-[#070910] border border-[#dfe6f6]/8 p-2.5 space-y-1">
-                    {cvarEntries.map(([k, v]) => (
-                      <div
-                        key={k}
-                        className="flex items-center justify-between font-mono text-[10px]"
-                      >
-                        <span className="text-[#9aa6c7] truncate pr-2">{k}</span>
-                        <span className="text-[#e5c17b] shrink-0">= {v}</span>
+                          <h3 className="mt-2.5 text-sm font-semibold text-[#ECEFF6]">
+                            {preset.title}
+                          </h3>
+                          <p className="mt-1 text-xs leading-relaxed text-[#9BA3B5]">
+                            {preset.subtitle}
+                          </p>
+                        </div>
+
+                        <div className="mt-3.5 rounded-lg border border-[rgba(215,224,242,0.06)] bg-[#0D0E12] p-2 space-y-0.5">
+                          {cvarEntries.slice(0, 3).map(([k, v]) => (
+                            <div
+                              key={k}
+                              className="flex items-center justify-between font-mono text-[10px]"
+                            >
+                              <span className="truncate pr-2 text-[#9BA3B5]">{k}</span>
+                              <span className="shrink-0 text-[#D4AF6A]">= {v}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              )}
+            </section>
           </div>
         )}
-      </section>
+
+        {/* TAB 3: PAK RUNTIME, F10 RELOAD & MOD HOTKEYS */}
+        {subTab === 'runtime' && (
+          <div className="space-y-5">
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
+                        {t('pakLoaderTitle')}
+                      </h2>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
+                          pakStatus?.canLoadUnsignedPaks
+                            ? 'border-[#5CC48A]/40 bg-[#5CC48A]/12 text-[#5CC48A]'
+                            : 'border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#f3d999]'
+                        }`}
+                      >
+                        {pakStatus?.canLoadUnsignedPaks ? t('ready') : 'Standby'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#9BA3B5]">{pakStatus?.advice}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {pakStatus?.patternMismatch && (
+                    <button
+                      type="button"
+                      disabled={syncingPatterns}
+                      onClick={onSyncPatterns}
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#f3d999]"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncingPatterns ? 'animate-spin' : ''}`} />
+                      <span>{t('updates')}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={deployingRuntime || activeMode !== 'hybrid'}
+                    onClick={onDeployRuntime}
+                    className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
+                  >
+                    {deployingRuntime ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {pakStatus?.canLoadUnsignedPaks
+                        ? t('verifyPakLoader')
+                        : t('installPakLoader')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3">
+                  <div className="text-[11px] text-[#5E6576]">Win64 ASI Loader</div>
+                  <div className="mt-1 font-mono font-semibold text-[#ECEFF6]">
+                    {pakStatus?.asiLoaderPresent
+                      ? pakStatus.asiLoaderFile || 'winmm.dll'
+                      : t('statusDisabled')}
+                  </div>
+                </div>
+                <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3">
+                  <div className="text-[11px] text-[#5E6576]">SilveriumRuntime</div>
+                  <div className="mt-1 font-mono font-semibold text-[#ECEFF6]">
+                    {pakStatus?.sigBypassPluginPresent
+                      ? pakStatus.sigBypassPluginFile || 'SilveriumRuntime.asi'
+                      : t('statusDisabled')}
+                  </div>
+                </div>
+                <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3">
+                  <div className="text-[11px] text-[#5E6576]">UE5 .PAK / IoStore</div>
+                  <div className="mt-1 font-mono font-semibold text-[#D4AF6A]">
+                    {pakStatus?.pakModsEnabled ?? 0} {t('activeWord')}
+                    {typeof pakStatus?.mountedPakCount === 'number'
+                      ? ` (${pakStatus.mountedPakCount})`
+                      : ''}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Live F10 Hot-Reload Card */}
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                    <Zap className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
+                      {t('instantReloadTitle')}
+                    </h2>
+                    <p className="mt-0.5 font-mono text-xs text-[#D4AF6A]">
+                      {formatReloadTime(gameStatus.lastReloadAt)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={pulsing}
+                  onClick={onPulseNow}
+                  className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs"
+                >
+                  {pulsing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>{t('sendF10')}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3.5 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#ECEFF6]">
+                    <Cpu className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                    <span>Win32 Mode</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => updateConfig({ reloadKeyMode: 'postmessage' })}
+                      className={`rounded-lg border p-2 text-left text-xs transition ${
+                        reloadMode === 'postmessage'
+                          ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/14 text-[#ECEFF6]'
+                          : 'border-[rgba(215,224,242,0.07)] bg-[#161820] text-[#9BA3B5]'
+                      }`}
+                    >
+                      <div className="font-semibold">PostMessage</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateConfig({ reloadKeyMode: 'sendinput' })}
+                      className={`rounded-lg border p-2 text-left text-xs transition ${
+                        reloadMode === 'sendinput'
+                          ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/14 text-[#ECEFF6]'
+                          : 'border-[rgba(215,224,242,0.07)] bg-[#161820] text-[#9BA3B5]'
+                      }`}
+                    >
+                      <div className="font-semibold">SendInput</div>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3.5 flex items-center justify-between gap-4">
+                  <div className="text-xs font-semibold text-[#ECEFF6]">
+                    {t('autoReloadToggle')}
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoReload}
+                    onClick={() => updateConfig({ autoReloadOnToggle: !autoReload })}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                      autoReload ? 'bg-[#D4AF6A]' : 'bg-[#262A36]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-[#0D0E12] transition-transform ${
+                        autoReload ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Active Mod Hotkeys Matrix */}
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                    <Keyboard className="h-5 w-5" />
+                  </div>
+                  <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
+                    {t('hotkeysTableTitle')}
+                  </h2>
+                </div>
+                <span className="rounded-full border border-[rgba(215,224,242,0.1)] bg-[#111318] px-3 py-1 font-mono text-xs text-[#9BA3B5]">
+                  {activeKeybindCount}
+                </span>
+              </div>
+
+              {activeKeybindMods.length === 0 ? (
+                <div className="rounded-[12px] border border-dashed border-[rgba(215,224,242,0.12)] bg-[#111318] p-7 text-center">
+                  <Sliders className="mx-auto mb-2 h-6 w-6 text-[#5E6576]" />
+                  <p className="text-xs font-medium text-[#ECEFF6]">{t('noHotkeys')}</p>
+                  {disabledKeybindModCount > 0 && (
+                    <p className="mt-1 font-mono text-[11px] text-[#9BA3B5]">
+                      ({disabledKeybindModCount})
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318]">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[rgba(215,224,242,0.07)] bg-[#14161E] text-[10px] uppercase tracking-wider text-[#5E6576]">
+                        <th className="py-2.5 px-4">Mod</th>
+                        <th className="py-2.5 px-4">Section</th>
+                        <th className="py-2.5 px-4">Vars</th>
+                        <th className="py-2.5 px-4 w-36">Key</th>
+                        <th className="py-2.5 px-4 w-24">Val</th>
+                        <th className="py-2.5 px-4 w-24 text-right">{t('save')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[rgba(215,224,242,0.06)]">
+                      {activeKeybindMods.flatMap((mod) =>
+                        mod.iniKeybinds.map((kb) => {
+                          const rowId = `${mod.id}:${kb.id}`;
+                          const draft = drafts[rowId] ?? {
+                            key: kb.key || '',
+                            activeValue: kb.activeValue ?? '',
+                          };
+                          const isDirty =
+                            draft.key !== (kb.key || '') ||
+                            draft.activeValue !== (kb.activeValue ?? '');
+                          const isSaving = savingBindingId === rowId;
+                          const varEntries = Object.entries(kb.vars || {});
+
+                          return (
+                            <tr key={rowId} className="hover:bg-white/[0.02]">
+                              <td className="py-2.5 px-4 font-semibold text-[#ECEFF6]">
+                                {mod.name}
+                              </td>
+                              <td className="py-2.5 px-4 font-mono text-[#D4AF6A]">
+                                {kb.section.replace(/^Key_?/i, '') || kb.section}
+                              </td>
+                              <td className="py-2.5 px-4">
+                                {varEntries.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1">
+                                    {varEntries.map(([vName, vCycle]) => (
+                                      <span
+                                        key={vName}
+                                        className="rounded bg-[#1D202A] px-2 py-0.5 font-mono text-[10px] text-[#9BA3B5]"
+                                      >
+                                        {vName}: {vCycle}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-[#5E6576]">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <input
+                                  type="text"
+                                  value={draft.key}
+                                  onChange={(e) =>
+                                    setDrafts((prev) => ({
+                                      ...prev,
+                                      [rowId]: { ...draft, key: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2.5 py-1 font-mono text-xs text-[#ECEFF6] focus:border-[#D4AF6A] focus:outline-none"
+                                />
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <input
+                                  type="text"
+                                  value={draft.activeValue}
+                                  disabled={varEntries.length === 0}
+                                  onChange={(e) =>
+                                    setDrafts((prev) => ({
+                                      ...prev,
+                                      [rowId]: { ...draft, activeValue: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 font-mono text-xs text-[#ECEFF6] focus:border-[#D4AF6A] focus:outline-none disabled:opacity-40"
+                                />
+                              </td>
+                              <td className="py-2.5 px-4 text-right">
+                                <button
+                                  type="button"
+                                  disabled={!isDirty || isSaving}
+                                  onClick={() => handleSaveKeybind(mod, kb)}
+                                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                                    isDirty
+                                      ? 'bg-[#D4AF6A] text-[#0D0E12]'
+                                      : 'bg-[#1D202A] text-[#5E6576] cursor-not-allowed'
+                                  }`}
+                                >
+                                  {isSaving ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Save className="h-3 w-3" />
+                                  )}
+                                  <span>{t('save')}</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

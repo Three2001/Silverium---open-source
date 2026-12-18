@@ -31,18 +31,16 @@ export function App() {
   }
 
   return (
-    <div className="silverium-backdrop flex h-screen w-screen flex-col overflow-hidden text-[#dfe6f6]">
-      {/* Custom Frameless Victorian TitleBar */}
+    <div className="silverium-backdrop flex h-screen w-screen flex-col overflow-hidden text-[#ECEFF6]">
+      {/* Bar 1: Unified 42px Electron Title, Mode Switcher & Play Bar */}
       <TitleBar />
 
-      {/* Main Body: Left Sidebar + Right Content Column */}
+      {/* Main Workspace: Collapsible Left Rail + Framed Content Stage */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar />
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <TopBar />
-
-          <main className="relative min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#0D0E12] p-2 pt-1.5">
+          <main className="relative min-h-0 flex-1 overflow-hidden rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#12141B]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
             {activeTab === 'library' && <LibraryView />}
             {activeTab === 'discover' && <DiscoverView />}
             {activeTab === 'live' && <LiveEngineView />}
@@ -51,7 +49,10 @@ export function App() {
         </div>
       </div>
 
-      {/* Global Shell Overlays */}
+      {/* Crisp 26px Bottom Status Bar (Active Count, RPC, Zombie Cleaner, F10) */}
+      <TopBar />
+
+      {/* Global Shell Modals & Floating Helpers */}
       <SupportModal />
       <GuidesModal />
       <TransparencyModal />
@@ -65,16 +66,16 @@ export function App() {
 
       {/* Toast Notification Stack */}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed bottom-5 left-60 z-50 flex flex-col gap-2">
+        <div className="pointer-events-none fixed bottom-9 right-5 z-50 flex flex-col gap-2">
           {toasts.map((toast) => {
             const toneStyles =
               toast.tone === 'success'
-                ? 'border-[#4ade80]/40 bg-[#0f1324]/95 text-[#86efac]'
+                ? 'border-[#5CC48A]/40 bg-[#161820]/95 text-[#86efac]'
                 : toast.tone === 'error'
-                  ? 'border-[#e05263]/45 bg-[#0f1324]/95 text-[#ff9aa6]'
+                  ? 'border-[#E26D6D]/45 bg-[#161820]/95 text-[#fda4af]'
                   : toast.tone === 'warning'
-                    ? 'border-amber-400/45 bg-[#0f1324]/95 text-amber-200'
-                    : 'border-[#e5c17b]/35 bg-[#0f1324]/95 text-[#dfe6f6]';
+                    ? 'border-[#D4AF6A]/50 bg-[#161820]/95 text-[#f3d999]'
+                    : 'border-[rgba(215,224,242,0.14)] bg-[#161820]/95 text-[#ECEFF6]';
 
             const Icon =
               toast.tone === 'success'
@@ -86,7 +87,7 @@ export function App() {
             return (
               <div
                 key={toast.id}
-                className={`pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-xl ${toneStyles}`}
+                className={`pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-[10px] border px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-xl ${toneStyles}`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="flex-1 leading-snug">{toast.message}</span>

@@ -3,13 +3,16 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  ChevronDown,
   Compass,
   FolderOpen,
   FolderPlus,
   Layers,
+  Plus,
   RefreshCw,
   Search,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Upload,
   Wand2,
@@ -19,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { ModCategoryTab, ModFixReport, ModItem, ReactorAttribute } from '../../../shared/types';
 import { ATTRIBUTE_META } from '../../../shared/roster';
+import type { TranslationKeys } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 import { CharacterSidebar } from './CharacterSidebar';
 import { ModCard } from './ModCard';
@@ -27,15 +31,17 @@ import { PresetsModal } from './PresetsModal';
 import { ClashModal } from './ClashModal';
 import { ModViewerModal } from '../viewer/ModViewerModal';
 
-const SUB_TABS: { id: ModCategoryTab; label: string }[] = [
-  { id: 'characters', label: 'Playable Characters' },
-  { id: 'npcs', label: 'NPCs' },
-  { id: 'weapons', label: 'Weapons & Relics' },
-  { id: 'system', label: 'Engine & Plugins' },
+const SUB_TABS: Array<{ id: ModCategoryTab; labelKey: TranslationKeys }> = [
+  { id: 'characters', labelKey: 'catCharacters' },
+  { id: 'npcs', labelKey: 'catNpcs' },
+  { id: 'weapons', labelKey: 'catWeapons' },
+  { id: 'system', labelKey: 'catSystem' },
 ];
 
 export function LibraryView() {
   const {
+    t,
+    localizeChar,
     characters,
     mods,
     clashes,
@@ -60,14 +66,32 @@ export function LibraryView() {
   const [clashesOnly, setClashesOnly] = useState(false);
   const [pakCalloutDismissed, setPakCalloutDismissed] = useState(false);
 
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
-  const [iniMod, setIniMod] = useState<ModItem | null>(null);
+  const [inspectedModId, setInspectedModId] = useState<string | null>(null);
   const [clashMod, setClashMod] = useState<ModItem | null>(null);
   const [fixReport, setFixReport] = useState<ModFixReport | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState<Record<string, boolean>>({});
   const [dragActive, setDragActive] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
+  const toolsPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (filterPopoverRef.current && !filterPopoverRef.current.contains(e.target as Node)) {
+        setFilterMenuOpen(false);
+      }
+      if (toolsPopoverRef.current && !toolsPopoverRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   const characterMap = useMemo(() => {
     const map: Record<string, (typeof characters)[number]> = {};
@@ -96,6 +120,18 @@ export function LibraryView() {
     return map;
   }, [clashes]);
 
+  const inspectedMod = useMemo(
+    () => (inspectedModId ? mods.find((m) => m.id === inspectedModId) ?? null : null),
+    [mods, inspectedModId]
+  );
+
+  const activeFilterCount =
+    (attributeFilter !== 'All' ? 1 : 0) +
+    (factionFilter !== 'All' ? 1 : 0) +
+    (rarityFilter !== 'All' ? 1 : 0) +
+    (activeOnly ? 1 : 0) +
+    (clashesOnly ? 1 : 0);
+
   const filteredMods = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return mods
@@ -116,12 +152,14 @@ export function LibraryView() {
         if (factionFilter !== 'All' && (!char || char.faction !== factionFilter)) return false;
         if (rarityFilter !== 'All' && (!char || char.rarity !== rarityFilter)) return false;
         if (!q) return true;
+        const locChar = localizeChar(char);
         return (
           m.name.toLowerCase().includes(q) ||
           m.folderName.toLowerCase().includes(q) ||
           (m.author ?? '').toLowerCase().includes(q) ||
           (char?.name ?? '').toLowerCase().includes(q) ||
-          m.tags.some((t) => t.toLowerCase().includes(q))
+          locChar.name.toLowerCase().includes(q) ||
+          m.tags.some((tag) => tag.toLowerCase().includes(q))
         );
       })
       .sort((a, b) => {
@@ -141,6 +179,7 @@ export function LibraryView() {
     factionFilter,
     rarityFilter,
     searchQuery,
+    localizeChar,
   ]);
 
   const handleCategoryChange = (next: ModCategoryTab) => {
@@ -149,17 +188,18 @@ export function LibraryView() {
   };
 
   const handleScanDisk = useCallback(async () => {
+    setToolsMenuOpen(false);
     setBusyAction('scan');
     try {
       await window.silverium.scanDisk();
       await refreshLibrary();
-      notify('Refreshed XXMI, SilveriumMods, and Vault folders.', 'success');
+      notify(t('scanFolders'), 'success');
     } catch (err) {
-      notify(`Refresh failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusyAction(null);
     }
-  }, [notify, refreshLibrary]);
+  }, [notify, refreshLibrary, t]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -177,28 +217,25 @@ export function LibraryView() {
   }, [handleScanDisk]);
 
   const handleGenerateFolders = async () => {
+    setToolsMenuOpen(false);
     setBusyAction('folders');
     try {
       const res = await window.silverium.generateCharacterFolders();
-      notify(`Generated ${res.created} Silver Palace character folders.`, 'success');
+      notify(`${t('createCharFolders')} (${res.created})`, 'success');
     } catch (err) {
-      notify(`Folder generation failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(`Folder creation failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusyAction(null);
     }
   };
 
   const handleAutoSort = async () => {
+    setToolsMenuOpen(false);
     setBusyAction('autosort');
     try {
       const res = await window.silverium.autoSortUnassigned();
       await refreshLibrary();
-      notify(
-        res.moved > 0
-          ? `Auto-sorted ${res.moved} unassigned mod(s) to matching Silver Palace characters.`
-          : 'No unassigned mods matched roster aliases.',
-        res.moved > 0 ? 'success' : 'info'
-      );
+      notify(`${t('autoSort')} (${res.moved})`, res.moved > 0 ? 'success' : 'info');
     } catch (err) {
       notify(`Auto-sort failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -207,18 +244,18 @@ export function LibraryView() {
   };
 
   const handleAutoFix = async (modId?: string) => {
+    setToolsMenuOpen(false);
     setBusyAction('autofix');
     try {
       const report = await window.silverium.autoFixMod(modId);
       await refreshLibrary();
       setFixReport(report);
       notify(
-        report.summary ||
-          `Checked ${report.checkedCount} mod(s), fixed ${report.fixedCount}.`,
+        report.summary || `${report.checkedCount} / ${report.fixedCount}`,
         report.ok ? 'success' : 'warning'
       );
     } catch (err) {
-      notify(`Auto-Fix failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      notify(`Repair failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       setBusyAction(null);
     }
@@ -232,13 +269,21 @@ export function LibraryView() {
         ? selectedCharacterId
         : undefined;
     let count = 0;
+    let importedPresetName: string | null = null;
     try {
       for (const filePath of paths) {
-        await window.silverium.installModArchive(filePath, targetChar);
+        const installed = await window.silverium.installModArchive(filePath, targetChar);
+        if (installed?.tags?.includes('ReShade Preset')) {
+          importedPresetName = installed.name;
+        }
         count += 1;
       }
       await refreshLibrary();
-      notify(`Installed ${count} mod${count > 1 ? 's' : ''}.`, 'success');
+      if (importedPresetName) {
+        notify(`${importedPresetName}`, 'success');
+      } else {
+        notify(`+${count}`, 'success');
+      }
     } catch (err) {
       notify(`Install failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -254,7 +299,7 @@ export function LibraryView() {
       }
     } catch (err) {
       notify(
-        `Could not open archive picker: ${err instanceof Error ? err.message : String(err)}`,
+        `Could not open file picker: ${err instanceof Error ? err.message : String(err)}`,
         'error'
       );
     }
@@ -271,6 +316,14 @@ export function LibraryView() {
     if (paths.length > 0) {
       await installPaths(paths);
     }
+  };
+
+  const clearFilters = () => {
+    setAttributeFilter('All');
+    setFactionFilter('All');
+    setRarityFilter('All');
+    setActiveOnly(false);
+    setClashesOnly(false);
   };
 
   const activeChar =
@@ -294,163 +347,271 @@ export function LibraryView() {
       }}
       onDrop={handleDrop}
     >
-      {/* Sub-tabs & Primary Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfe6f6]/10 bg-[#0f1324]/65 px-5 py-3">
-        <div className="flex items-center gap-1 rounded-xl border border-[#dfe6f6]/10 bg-[#090b14]/80 p-1">
-          {SUB_TABS.map((tab) => (
+      {/* Bar 2: Single Unified Category + Search + Filter + Tools Header */}
+      <div className="flex h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/90 px-4">
+        {/* Category Tabs */}
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {SUB_TABS.map((tab) => {
+            const isAct = category === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleCategoryChange(tab.id)}
+                className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                  isAct
+                    ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                    : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
+                }`}
+              >
+                {t(tab.labelKey)}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right Controls: Search + Filter Popover + Tools Menu + Add Mod */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative w-44 lg:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5E6576]" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('searchModsPlaceholder')}
+              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.09)] bg-[#0D0E12] pl-8 pr-7 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]/55"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#5E6576] hover:text-[#ECEFF6]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Filter Popover */}
+          <div className="relative" ref={filterPopoverRef}>
             <button
-              key={tab.id}
-              onClick={() => handleCategoryChange(tab.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                category === tab.id
-                  ? 'bg-[#e5c17b]/20 text-[#e5c17b] shadow-inner'
-                  : 'text-[#8f9bbd] hover:text-[#dfe6f6]'
+              type="button"
+              onClick={() => setFilterMenuOpen((v) => !v)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                activeFilterCount > 0
+                  ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
+                  : 'border-[rgba(215,224,242,0.09)] bg-[#161820] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
               }`}
             >
-              {tab.label}
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <span>{t('filter')}</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-[#D4AF6A] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
+                  {activeFilterCount}
+                </span>
+              )}
             </button>
-          ))}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+            {filterMenuOpen && (
+              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3 rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#161820] p-3.5 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
+                    {t('vaultFilters')}
+                  </span>
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="text-[11px] text-[#D4AF6A] hover:underline"
+                    >
+                      {t('resetAll')}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveOnly((v) => !v)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-xs font-medium transition ${
+                      activeOnly
+                        ? 'border-[#5CC48A]/45 bg-[#5CC48A]/15 text-[#5CC48A]'
+                        : 'border-[rgba(215,224,242,0.09)] bg-[#111318] text-[#9BA3B5]'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{t('enabledOnly')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setClashesOnly((v) => !v)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-xs font-medium transition ${
+                      clashesOnly
+                        ? 'border-[#E26D6D]/50 bg-[#E26D6D]/15 text-[#E26D6D]'
+                        : 'border-[rgba(215,224,242,0.09)] bg-[#111318] text-[#9BA3B5]'
+                    }`}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    <span>{t('conflictsOnly')}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2 pt-1 border-t border-[rgba(215,224,242,0.07)]">
+                  <label className="block">
+                    <span className="text-[10px] text-[#5E6576]">{t('attribute')}</span>
+                    <select
+                      value={attributeFilter}
+                      onChange={(e) => setAttributeFilter(e.target.value as ReactorAttribute | 'All')}
+                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                    >
+                      <option value="All">{t('allAttributes')}</option>
+                      {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
+                        <option key={attr} value={attr}>
+                          {attr}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-[10px] text-[#5E6576]">{t('faction')}</span>
+                    <select
+                      value={factionFilter}
+                      onChange={(e) => setFactionFilter(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                    >
+                      <option value="All">{t('allFactions')}</option>
+                      {factionOptions.map((faction) => (
+                        <option key={faction} value={faction}>
+                          {faction}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-[10px] text-[#5E6576]">{t('rarity')}</span>
+                    <select
+                      value={rarityFilter}
+                      onChange={(e) =>
+                        setRarityFilter(
+                          e.target.value === 'All' ? 'All' : (Number(e.target.value) as 5 | 4)
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                    >
+                      <option value="All">{t('allRarities')}</option>
+                      <option value={5}>5★ Sovereign</option>
+                      <option value={4}>4★ Specialist</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Loadout Presets Quick Trigger */}
           <button
+            type="button"
             onClick={() => setPresetsOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] transition hover:border-[#e5c17b]/35 hover:text-[#e5c17b]"
+            className="btn-obsidian hidden sm:inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
-            <Layers className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Presets
+            <Layers className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <span>{t('loadouts')}</span>
           </button>
 
-          <button
-            onClick={handleScanDisk}
-            disabled={busyAction !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
-            title="Rescan Vault & Mod Folders (F5)"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'scan' ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          {/* Maintenance Tools Dropdown */}
+          <div className="relative" ref={toolsPopoverRef}>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => setToolsMenuOpen((v) => !v)}
+              className="btn-obsidian inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+            >
+              <Wrench className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <span>{t('tools')}</span>
+              <ChevronDown className="h-3 w-3 text-[#5E6576]" />
+            </button>
 
-          <button
-            onClick={handleGenerateFolders}
-            disabled={busyAction !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            Create Folders
-          </button>
+            {toolsMenuOpen && (
+              <div className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#161820] py-1.5 shadow-2xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    setPresetsOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04]"
+                >
+                  <Layers className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <span>{t('savedLoadouts')}</span>
+                </button>
 
-          <button
-            onClick={handleAutoSort}
-            disabled={busyAction !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6] disabled:opacity-50"
-          >
-            <Wand2 className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Auto-Sort
-          </button>
+                <button
+                  type="button"
+                  onClick={handleScanDisk}
+                  className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 text-[#9BA3B5] ${
+                        busyAction === 'scan' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>{t('scanFolders')}</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[#5E6576]">F5</kbd>
+                </button>
 
-          <button
-            onClick={() => handleAutoFix()}
-            disabled={busyAction !== null || mods.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1.5 text-xs font-medium text-[#b8c4e0] transition hover:border-[#e5c17b]/35 hover:text-[#e5c17b] disabled:opacity-45"
-            title="Repair mod structures & paths safely (creates automatic rollback backups)"
-          >
-            <Wrench className="h-3.5 w-3.5 text-[#e5c17b]" />
-            Fix All Mods
-          </button>
+                <button
+                  type="button"
+                  onClick={handleAutoSort}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04]"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <span>{t('autoSort')}</span>
+                </button>
 
+                <button
+                  type="button"
+                  disabled={mods.length === 0}
+                  onClick={() => handleAutoFix()}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04] disabled:opacity-40"
+                >
+                  <Wrench className="h-3.5 w-3.5 text-[#5CC48A]" />
+                  <span>{t('repairAllMods')}</span>
+                </button>
+
+                <div className="my-1 border-t border-[rgba(215,224,242,0.07)]" />
+
+                <button
+                  type="button"
+                  onClick={handleGenerateFolders}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#9BA3B5] hover:bg-white/[0.04] hover:text-[#ECEFF6]"
+                >
+                  <FolderPlus className="h-3.5 w-3.5 text-[#9BA3B5]" />
+                  <span>{t('createCharFolders')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Primary Add Mod CTA */}
           <button
+            type="button"
             onClick={handleInstallPicker}
             disabled={busyAction !== null}
-            className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs"
+            className="btn-gold inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs"
           >
-            <Archive className="h-3.5 w-3.5" />
-            Add Mod
+            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+            <span>{t('addMod')}</span>
           </button>
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-[#dfe6f6]/10 bg-[#0b0e1a]/75 px-5 py-2.5">
-        <div className="relative min-w-[220px] flex-1 max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8f9bbd]" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search mods, characters, tags, authors... (Ctrl+F)"
-            className="w-full rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 py-1.5 pl-8 pr-3 text-xs text-[#dfe6f6] outline-none placeholder:text-[#8f9bbd]/60 focus:border-[#e5c17b]/50"
-          />
-        </div>
-
-        <select
-          value={attributeFilter}
-          onChange={(e) => setAttributeFilter(e.target.value as ReactorAttribute | 'All')}
-          className="rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
-          title="Filter by Reactor Attribute"
-        >
-          <option value="All">All Attributes</option>
-          {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
-            <option key={attr} value={attr}>
-              {attr}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={factionFilter}
-          onChange={(e) => setFactionFilter(e.target.value)}
-          className="max-w-[190px] truncate rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
-          title="Filter by Silver Palace Faction"
-        >
-          <option value="All">All Factions</option>
-          {factionOptions.map((faction) => (
-            <option key={faction} value={faction}>
-              {faction}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={rarityFilter}
-          onChange={(e) =>
-            setRarityFilter(e.target.value === 'All' ? 'All' : (Number(e.target.value) as 5 | 4))
-          }
-          className="rounded-lg border border-[#dfe6f6]/12 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
-          title="Filter by Rarity"
-        >
-          <option value="All">All Rarity</option>
-          <option value={5}>5★ Sovereign</option>
-          <option value={4}>4★ Specialist</option>
-        </select>
-
-        <button
-          onClick={() => setActiveOnly((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-            activeOnly
-              ? 'border-[#4ade80]/45 bg-[#4ade80]/15 text-[#86efac]'
-              : 'border-[#dfe6f6]/12 bg-[#090b14]/80 text-[#8f9bbd] hover:text-[#dfe6f6]'
-          }`}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          Active Only
-        </button>
-
-        <button
-          onClick={() => setClashesOnly((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-            clashesOnly
-              ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
-              : 'border-[#dfe6f6]/12 bg-[#090b14]/80 text-[#8f9bbd] hover:text-[#dfe6f6]'
-          }`}
-        >
-          <AlertTriangle className="h-3.5 w-3.5" />
-          Conflicts Only {clashes.length > 0 ? `(${clashes.length})` : ''}
-        </button>
-      </div>
-
-      {/* Main Split Pane */}
+      {/* Main Split Pane: Character Roster + Gallery Grid */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CharacterSidebar
           category={category}
@@ -463,111 +624,85 @@ export function LibraryView() {
           rarityFilter={rarityFilter}
         />
 
-        {/* Right Mod Cards Grid */}
+        {/* Mod Gallery Stage */}
         <div className="flex-1 overflow-y-auto p-5">
-          {/* Active Modding Mode Withheld Notice (Safe / XXMI-Only) */}
+          {/* Vanilla / XXMI Paused Banner */}
           {(() => {
             const activeMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
             const suspendedCount = mods.filter((m) => m.enabled && m.suspendedByMode).length;
             if (activeMode === 'hybrid' || suspendedCount === 0) return null;
             return (
               <div
-                className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+                className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border px-4 py-2.5 text-xs ${
                   activeMode === 'safe'
-                    ? 'border-[#4ade80]/35 bg-[#4ade80]/10 text-[#d1fae5]'
+                    ? 'border-[#5CC48A]/35 bg-[#5CC48A]/10 text-[#d1fae5]'
                     : 'border-[#6ec8f5]/35 bg-[#6ec8f5]/10 text-[#e0f2fe]'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <Shield className="h-4 w-4 shrink-0 text-[#4ade80]" />
+                  <Shield className="h-4 w-4 shrink-0 text-[#5CC48A]" />
                   <span>
                     <strong>
-                      {activeMode === 'safe' ? 'Safe Mode Active:' : 'XXMI-Only Mode Active:'}
+                      {activeMode === 'safe' ? t('modeVanilla') : t('modeXxmi')}:
                     </strong>{' '}
-                    {suspendedCount} enabled mod{suspendedCount === 1 ? '' : 's'}{' '}
-                    {activeMode === 'safe'
-                      ? 'held cleanly off disk (0 files in game directories).'
-                      : 'paused off disk while XXMI GPU skins remain active.'}
+                    {suspendedCount} ({t('statusPaused')})
                   </span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleSetModdingMode('hybrid')}
-                  className="btn-gold rounded-lg px-3 py-1 text-[11px]"
+                  className="btn-gold rounded-md px-3 py-1 text-[11px]"
                 >
-                  Switch to Hybrid Mode
+                  {t('switchToModded')}
                 </button>
               </div>
             );
           })()}
 
-          {/* Silverium UE5 .Pak Loader Callout */}
+          {/* Pak Loader Quick Prompt */}
           {!pakCalloutDismissed &&
             (config?.moddingMode || gameStatus.moddingMode || 'hybrid') === 'hybrid' &&
             gameStatus.pakLoader &&
             gameStatus.pakLoader.pakModsEnabled > 0 &&
             !gameStatus.pakLoader.canLoadUnsignedPaks && (
-              <div className="victorian-frame mb-4 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/12 via-[#141a30]/95 to-[#0f1324]/95 p-4 shadow-lg">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-amber-400/15 text-amber-300">
-                      <AlertTriangle className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-display text-xs font-semibold tracking-wider text-amber-200">
-                          UE5 .PAK Skins Ready — Enable Silverium Pak Loader
-                        </h3>
-                        <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                          {gameStatus.pakLoader.pakModsEnabled} Staged in Binaries\Win64\SilveriumMods
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#b8c4e0]">
-                        Your UE5 <span className="font-mono text-[#dfe6f6]">.pak / .utoc / .ucas</span>{' '}
-                        skins are staged safely outside Content\Paks. Click below to install{' '}
-                        <span className="font-mono text-[#dfe6f6]">
-                          winmm.dll + SilveriumRuntime.asi
-                        </span>{' '}
-                        into <span className="font-mono text-[#dfe6f6]">Binaries\Win64</span> so
-                        Silver Palace 1.0.1.11+ mounts them on launch.
-                      </p>
-                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                        <button
-                          onClick={handleDeployPakRuntime}
-                          className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
-                        >
-                          <Zap className="h-3.5 w-3.5" />
-                          Enable Pak Loader
-                        </button>
-                        <button
-                          onClick={() => setActiveTab('live')}
-                          className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium"
-                        >
-                          <Zap className="h-3.5 w-3.5" />
-                          Open Pak &amp; Graphics
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#D4AF6A]/40 bg-[#161820] px-4 py-3 text-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#D4AF6A]" />
+                  <span className="text-[#ECEFF6]">
+                    <strong>{t('pakLoaderTitle')}:</strong> {gameStatus.pakLoader.pakModsEnabled}{' '}
+                    <code className="text-[#D4AF6A]">.pak</code>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setPakCalloutDismissed(true)}
-                    className="rounded-lg p-1 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
-                    title="Dismiss notice"
+                    type="button"
+                    onClick={handleDeployPakRuntime}
+                    className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
                   >
-                    <X className="h-4 w-4" />
+                    <Zap className="h-3 w-3" />
+                    <span>{t('installPakLoader')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPakCalloutDismissed(true)}
+                    className="rounded p-1 text-[#5E6576] hover:text-[#ECEFF6]"
+                  >
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
             )}
 
-          {/* Context Header / Character Hero Portrait Banner */}
+          {/* Selected Character Header */}
           {activeChar ? (
             (() => {
               const meta = ATTRIBUTE_META[activeChar.attribute] ?? ATTRIBUTE_META.Neutral;
+              const loc = localizeChar(activeChar);
               return (
-                <div className="victorian-frame mb-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5c17b]/25 bg-gradient-to-r from-[#151c33]/90 via-[#12172a]/85 to-[#0b0e1a]/90 p-4 shadow-lg">
-                  <div className="flex items-center gap-4">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] px-4 py-3">
+                  <div className="flex items-center gap-3.5">
                     <div
-                      className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 font-display text-lg font-bold shadow-lg"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border font-display text-sm font-bold"
                       style={{
                         color: meta.color,
                         backgroundColor: meta.bgTint,
@@ -577,142 +712,108 @@ export function LibraryView() {
                       {activeChar.avatarUrl && !heroImgFailed[activeChar.id] ? (
                         <img
                           src={activeChar.avatarUrl}
-                          alt={activeChar.name}
+                          alt={loc.name}
                           className="h-full w-full object-cover object-top"
                           onError={() =>
                             setHeroImgFailed((prev) => ({ ...prev, [activeChar.id]: true }))
                           }
                         />
                       ) : (
-                        activeChar.name.slice(0, 2).toUpperCase()
+                        loc.name.slice(0, 2).toUpperCase()
                       )}
                     </div>
 
                     <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="font-display text-lg font-semibold tracking-wider text-[#dfe6f6]">
-                          {activeChar.name}
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
+                          {loc.name}
                         </h2>
                         <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                            activeChar.rarity === 5
-                              ? 'border border-[#e5c17b]/45 bg-[#e5c17b]/18 text-[#e5c17b]'
-                              : 'border border-[#a884f3]/40 bg-[#a884f3]/15 text-[#c4b5fd]'
-                          }`}
-                        >
-                          {activeChar.rarity}★
-                        </span>
-                        <span
-                          className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
-                          style={{
-                            color: meta.color,
-                            borderColor: meta.borderTint,
-                            backgroundColor: meta.bgTint,
-                          }}
-                        >
-                          {activeChar.attribute}
-                        </span>
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: meta.color }}
+                        />
+                        <span className="text-[11px] text-[#9BA3B5]">{activeChar.attribute}</span>
                       </div>
-                      <p className="mt-0.5 text-xs italic text-[#e5c17b]/90">
-                        {activeChar.title}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#8f9bbd]">
-                        <span>{activeChar.faction}</span>
-                        <span>•</span>
-                        <span>{activeChar.role}</span>
+                      <div className="mt-0.5 text-xs text-[#9BA3B5]">
+                        {loc.title} • {activeChar.faction}
                       </div>
                     </div>
                   </div>
 
-                  <span className="rounded-full border border-[#dfe6f6]/12 bg-[#090b14]/80 px-3 py-1 font-mono text-[11px] text-[#8f9bbd]">
-                    {filteredMods.length} mod{filteredMods.length === 1 ? '' : 's'} shown
-                  </span>
+                  <span className="font-mono text-xs text-[#9BA3B5]">{filteredMods.length}</span>
                 </div>
               );
             })()
           ) : (
             <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-base font-semibold tracking-wider text-[#dfe6f6]">
-                  {selectedCharacterId === 'all'
-                    ? SUB_TABS.find((t) => t.id === category)?.label
-                    : 'Unassigned Mods'}
-                </h2>
-                <p className="text-xs text-[#8f9bbd]">
-                  Showing {filteredMods.length} installed mod{filteredMods.length === 1 ? '' : 's'}
-                </p>
-              </div>
-              <span className="rounded-full border border-[#dfe6f6]/10 bg-[#12172a]/80 px-3 py-1 font-mono text-[11px] text-[#8f9bbd]">
-                {filteredMods.length} shown
-              </span>
+              <h2 className="font-display text-sm font-semibold tracking-wide text-[#ECEFF6]">
+                {selectedCharacterId === 'all'
+                  ? t(SUB_TABS.find((tab) => tab.id === category)?.labelKey || 'catCharacters')
+                  : t('unsorted')}
+              </h2>
+              <span className="font-mono text-xs text-[#5E6576]">{filteredMods.length}</span>
             </div>
           )}
 
+          {/* Mod Cards Gallery */}
           {mods.length === 0 ? (
-            <div className="victorian-frame mx-auto mt-6 flex max-w-2xl flex-col items-center rounded-2xl border border-[#e5c17b]/25 bg-[#12172a]/70 px-8 py-12 text-center shadow-2xl backdrop-blur-md">
+            <div className="mx-auto mt-8 flex max-w-xl flex-col items-center rounded-[14px] border border-[rgba(215,224,242,0.08)] bg-[#161820] px-8 py-12 text-center">
               <img
                 src="./icon.png"
                 alt="Silverium"
-                className="h-14 w-14 rounded-xl border border-[#e5c17b]/45 object-cover shadow-lg shadow-[#e5c17b]/15"
+                className="h-12 w-12 rounded-full border border-[#D4AF6A]/45 object-cover"
               />
-              <h3 className="mt-4 font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-                Your Silverium Vault is Ready
+              <h3 className="mt-4 font-display text-base font-semibold text-[#ECEFF6]">
+                {t('vaultEmptyTitle')}
               </h3>
-              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#b8c4e0]">
-                Install skins directly from GameBanana, drag &amp; drop any{' '}
-                <span className="font-mono text-[#dfe6f6]">.zip / .7z / .rar / .pak</span> onto
-                this window, or press <span className="font-mono text-[#e5c17b]">F5</span> to
-                refresh folders.
+              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#9BA3B5]">
+                {t('vaultEmptyDesc')}
               </p>
 
-              <div className="gold-divider my-6 w-full max-w-md" />
-
-              <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="mt-6 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <button
+                  type="button"
                   onClick={() => setActiveTab('discover')}
-                  className="btn-gold flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs"
+                  className="btn-gold flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs"
                 >
                   <Compass className="h-4 w-4" />
-                  <span>Browse GameBanana Mods</span>
+                  <span>{t('browseMods')}</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleInstallPicker}
                   disabled={busyAction !== null}
-                  className="btn-obsidian flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs font-medium"
+                  className="btn-obsidian flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-medium"
                 >
-                  <Archive className="h-4 w-4 text-[#e5c17b]" />
-                  <span>Add Mod Archive</span>
+                  <Archive className="h-4 w-4 text-[#D4AF6A]" />
+                  <span>{t('addArchive')}</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
-                    if (config?.managedLibraryPath) {
-                      void window.silverium.openPath(config.managedLibraryPath);
+                    if (config?.xxmiModsPath) {
+                      void window.silverium.openPath(config.xxmiModsPath);
                     } else {
                       setActiveTab('settings');
                     }
                   }}
-                  className="btn-obsidian flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-xs font-medium"
+                  className="btn-obsidian flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-medium"
                 >
-                  <FolderOpen className="h-4 w-4 text-[#e5c17b]" />
-                  <span>Open Mod Vault Folder</span>
+                  <FolderOpen className="h-4 w-4 text-[#9BA3B5]" />
+                  <span>{t('modsFolder')}</span>
                 </button>
               </div>
             </div>
           ) : filteredMods.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#e5c17b]/25 bg-[#12172a]/40 px-6 py-16 text-center">
-              <Sparkles className="h-8 w-8 text-[#e5c17b]/60" />
-              <h3 className="mt-3 font-display text-sm font-semibold text-[#dfe6f6]">
-                No Mods Found Here
-              </h3>
-              <p className="mt-1 max-w-sm text-xs text-[#8f9bbd]">
-                Drag and drop a `.zip`, `.7z`, `.rar`, or `.pak` anywhere onto this window, or
-                click &ldquo;Add Mod&rdquo; above.
-              </p>
+            <div className="flex flex-col items-center justify-center rounded-[14px] border border-dashed border-[rgba(215,224,242,0.1)] bg-[#161820]/50 px-6 py-16 text-center">
+              <Sparkles className="h-7 w-7 text-[#5E6576]" />
+              <h3 className="mt-3 text-sm font-semibold text-[#ECEFF6]">{t('noMatchingMods')}</h3>
+              <p className="mt-1 max-w-sm text-xs text-[#9BA3B5]">{t('noMatchingModsDesc')}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {filteredMods.map((mod) => (
                 <ModCard
                   key={mod.id}
@@ -720,7 +821,7 @@ export function LibraryView() {
                   character={characterMap[mod.characterId]}
                   allCharacters={characters}
                   modClashes={clashesByModId[mod.id] ?? []}
-                  onOpenIni={setIniMod}
+                  onOpenIni={(m) => setInspectedModId(m.id)}
                   onOpenClash={setClashMod}
                   onOpenViewer={setViewerMod}
                   onAutoFix={(m) => handleAutoFix(m.id)}
@@ -731,107 +832,108 @@ export function LibraryView() {
         </div>
       </div>
 
-      {/* Full-Window Drag & Drop Archive Overlay */}
+      {/* Drag & Drop Archive Overlay */}
       {dragActive && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#090b14]/85 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0E12]/85 backdrop-blur-md"
           onDragOver={(e) => e.preventDefault()}
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
         >
-          <div className="victorian-frame flex flex-col items-center rounded-2xl border-2 border-dashed border-[#e5c17b]/70 bg-[#12172a]/90 px-12 py-10 text-center shadow-2xl">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#e5c17b]/40 bg-[#e5c17b]/15 text-[#e5c17b]">
-              <Upload className="h-7 w-7" />
+          <div className="flex flex-col items-center rounded-[14px] border-2 border-dashed border-[#D4AF6A]/65 bg-[#161820] px-12 py-10 text-center shadow-2xl">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#D4AF6A]/40 bg-[#D4AF6A]/15 text-[#D4AF6A]">
+              <Upload className="h-6 w-6" />
             </div>
-            <h3 className="mt-4 font-display text-lg font-semibold tracking-wider text-[#e5c17b]">
-              Drop Mod Archive to Install into Silverium
+            <h3 className="mt-4 font-display text-base font-semibold text-[#ECEFF6]">
+              {t('dropToInstall')}
             </h3>
-            <p className="mt-1 text-xs text-[#b8c4e0]">
-              Supports `.zip`, `.7z`, `.rar`, and `.pak` for Silver Palace 1.0.1.11+
-            </p>
+            <p className="mt-1 text-xs text-[#9BA3B5]">{t('dropFormats')}</p>
           </div>
         </div>
       )}
 
-      {/* Modals & Drawers */}
+      {/* Modals & Right-Hand Mod Inspector Drawer */}
       <PresetsModal open={presetsOpen} onClose={() => setPresetsOpen(false)} />
-      <ModIniDrawer mod={iniMod} onClose={() => setIniMod(null)} />
+      <ModIniDrawer
+        mod={inspectedMod}
+        character={inspectedMod ? characterMap[inspectedMod.characterId] : undefined}
+        allCharacters={characters}
+        modClashes={inspectedMod ? clashesByModId[inspectedMod.id] ?? [] : []}
+        onOpenViewer={setViewerMod}
+        onOpenClash={setClashMod}
+        onAutoFix={(m) => handleAutoFix(m.id)}
+        onClose={() => setInspectedModId(null)}
+      />
       <ClashModal mod={clashMod} clashes={clashes} onClose={() => setClashMod(null)} />
       <ModViewerModal mod={viewerMod} onClose={() => setViewerMod(null)} />
 
-      {/* Auto-Fix Report Modal */}
+      {/* Repair Report Modal */}
       {fixReport && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => setFixReport(null)}
         >
           <div
-            className="victorian-frame w-full max-w-lg overflow-hidden rounded-2xl border border-[#e5c17b]/35 bg-[#0f1324] shadow-2xl"
+            className="w-full max-w-lg overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.35)] bg-[#161820] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.07)] bg-[#111318] px-5 py-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e5c17b]/35 bg-[#e5c17b]/15 text-[#e5c17b]">
-                  <Wrench className="h-4 w-4" />
-                </div>
+                <Wrench className="h-4 w-4 text-[#D4AF6A]" />
                 <div>
-                  <h3 className="font-display text-sm font-semibold text-[#dfe6f6]">
-                    Mod Repair Report
+                  <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
+                    {t('repairAllMods')}
                   </h3>
-                  <p className="text-[11px] text-[#8f9bbd]">{fixReport.summary}</p>
+                  <p className="text-[11px] text-[#9BA3B5]">{fixReport.summary}</p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setFixReport(null)}
-                className="rounded-lg p-1 text-[#8f9bbd] hover:bg-white/5 hover:text-[#dfe6f6]"
+                className="rounded-lg p-1 text-[#9BA3B5] hover:text-[#ECEFF6]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="max-h-80 space-y-2 overflow-y-auto p-5">
-              {fixReport.results.length === 0 ? (
-                <p className="text-center text-xs text-[#8f9bbd]">
-                  No mods required repairs.
-                </p>
-              ) : (
-                fixReport.results.map((item) => (
-                  <div
-                    key={item.modId}
-                    className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/75 p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-[#dfe6f6]">
-                        {item.modName}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          item.fixed
-                            ? 'border border-[#4ade80]/35 bg-[#4ade80]/15 text-[#86efac]'
-                            : 'border border-[#dfe6f6]/15 bg-white/5 text-[#8f9bbd]'
-                        }`}
-                      >
-                        {item.fixed ? 'Repaired' : 'Healthy'}
-                      </span>
-                    </div>
-                    {item.actions.length > 0 && (
-                      <ul className="mt-1.5 space-y-1 text-[11px] text-[#b8c4e0]">
-                        {item.actions.map((act, idx) => (
-                          <li key={idx}>• {act}</li>
-                        ))}
-                      </ul>
-                    )}
+              {fixReport.results.map((item) => (
+                <div
+                  key={item.modId}
+                  className="rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-[#ECEFF6]">
+                      {item.modName}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        item.fixed
+                          ? 'bg-[#5CC48A]/15 text-[#5CC48A]'
+                          : 'bg-white/[0.05] text-[#9BA3B5]'
+                      }`}
+                    >
+                      {item.fixed ? 'OK' : '✓'}
+                    </span>
                   </div>
-                ))
-              )}
+                  {item.actions.length > 0 && (
+                    <ul className="mt-1.5 space-y-1 text-[11px] text-[#9BA3B5]">
+                      {item.actions.map((act, idx) => (
+                        <li key={idx}>• {act}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
             </div>
 
-            <div className="flex justify-end border-t border-[#dfe6f6]/10 bg-[#090b14]/80 px-5 py-3">
+            <div className="flex justify-end border-t border-[rgba(215,224,242,0.07)] bg-[#111318] px-5 py-3">
               <button
+                type="button"
                 onClick={() => setFixReport(null)}
                 className="btn-gold rounded-lg px-4 py-1.5 text-xs"
               >
-                Done
+                OK
               </button>
             </div>
           </div>

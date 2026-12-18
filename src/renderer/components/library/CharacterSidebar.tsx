@@ -41,7 +41,7 @@ export function CharacterSidebar({
   factionFilter,
   rarityFilter,
 }: CharacterSidebarProps) {
-  const { config, updateConfig, notify } = useApp();
+  const { t, localizeChar, config, updateConfig, notify } = useApp();
   const [favIds, setFavIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(FAVORITE_CHARS_KEY);
@@ -77,7 +77,7 @@ export function CharacterSidebar({
       const key = m.characterId || 'unassigned';
       if (!map[key]) map[key] = { total: 0, active: 0 };
       map[key].total += 1;
-      if (m.enabled) map[key].active += 1;
+      if (m.enabled && !m.suspendedByMode) map[key].active += 1;
     }
     return map;
   }, [mods]);
@@ -88,7 +88,7 @@ export function CharacterSidebar({
     const inCat = mods.filter((m) => m.category === category);
     return {
       total: inCat.length,
-      active: inCat.filter((m) => m.enabled).length,
+      active: inCat.filter((m) => m.enabled && !m.suspendedByMode).length,
     };
   }, [mods, category]);
 
@@ -112,16 +112,13 @@ export function CharacterSidebar({
   const handleAddCustom = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newName.trim();
-    if (!trimmed) {
-      notify('Enter a character name.', 'warning');
-      return;
-    }
+    if (!trimmed) return;
     const id = `custom-${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
     const meta = ATTRIBUTE_META[newAttribute];
     const customChar: CharacterDef = {
       id,
       name: trimmed,
-      title: newTitle.trim() || 'Custom Roster Entry',
+      title: newTitle.trim() || 'Custom',
       attribute: newAttribute,
       rarity: newRarity,
       role: newRole.trim() || 'Custom',
@@ -133,7 +130,7 @@ export function CharacterSidebar({
     };
     const existing = config?.customCharacters ?? [];
     await updateConfig({ customCharacters: [...existing, customChar] });
-    notify(`Added "${trimmed}" to your roster.`, 'success');
+    notify(`+${trimmed}`, 'success');
     setNewName('');
     setNewTitle('');
     setAddModalOpen(false);
@@ -141,280 +138,240 @@ export function CharacterSidebar({
   };
 
   return (
-    <div className="flex w-72 shrink-0 flex-col border-r border-[#dfe6f6]/10 bg-[#0b0e1a]/75">
-      {/* Sticky Top: All + Unassigned */}
-      <div className="space-y-1.5 border-b border-[#dfe6f6]/10 p-3">
+    <div className="flex w-60 shrink-0 flex-col border-r border-[rgba(215,224,242,0.07)] bg-[#111318]">
+      {/* Sticky Top: All + Unsorted */}
+      <div className="space-y-1 border-b border-[rgba(215,224,242,0.06)] p-2.5">
         <button
+          type="button"
           onClick={() => onSelectCharacter('all')}
-          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+          className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2 text-left transition ${
             selectedCharacterId === 'all'
-              ? 'border-[#e5c17b]/45 bg-[#e5c17b]/12 text-[#dfe6f6]'
-              : 'border-[#dfe6f6]/10 bg-[#12172a]/70 text-[#b8c4e0] hover:border-[#e5c17b]/25'
+              ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+              : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e5c17b]/30 bg-[#e5c17b]/10 text-[#e5c17b]">
-              <Layers className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-xs font-semibold">All in Tab</div>
-              <div className="text-[10px] text-[#8f9bbd]">
-                {categoryModsCount.total} mods • {categoryModsCount.active} active
-              </div>
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Layers className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+            <span className="truncate text-xs font-medium">{t('allInCategory')}</span>
           </div>
+          <span className="font-mono text-[10px] text-[#9BA3B5]">
+            {categoryModsCount.active > 0
+              ? `${categoryModsCount.active}/${categoryModsCount.total}`
+              : categoryModsCount.total}
+          </span>
         </button>
 
         <button
+          type="button"
           onClick={() => onSelectCharacter('unassigned')}
-          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+          className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2 text-left transition ${
             selectedCharacterId === 'unassigned'
-              ? 'border-[#e5c17b]/45 bg-[#e5c17b]/12 text-[#dfe6f6]'
-              : 'border-[#dfe6f6]/10 bg-[#12172a]/70 text-[#b8c4e0] hover:border-[#e5c17b]/25'
+              ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+              : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#8f9bbd]/30 bg-[#8f9bbd]/10 text-[#8f9bbd]">
-              <Inbox className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-xs font-semibold">Unassigned</div>
-              <div className="text-[10px] text-[#8f9bbd]">
-                {unassignedStats.total} mods • {unassignedStats.active} active
-              </div>
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Inbox className="h-3.5 w-3.5 shrink-0 text-[#5E6576]" />
+            <span className="truncate text-xs font-medium">{t('unsorted')}</span>
           </div>
-          {unassignedStats.total > 0 && (
-            <span className="rounded-full border border-amber-400/35 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-              {unassignedStats.total}
-            </span>
-          )}
+          <span
+            className={`font-mono text-[10px] ${
+              unassignedStats.total > 0 ? 'font-semibold text-[#D4AF6A]' : 'text-[#5E6576]'
+            }`}
+          >
+            {unassignedStats.total}
+          </span>
         </button>
       </div>
 
-      {/* Scrollable Character Roster */}
-      <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+      {/* Roster Header */}
+      <div className="flex items-center justify-between px-3.5 pt-2.5 pb-1">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#5E6576]">
+          {t('roster')}
+        </span>
+        <button
+          type="button"
+          onClick={() => setAddModalOpen(true)}
+          title={t('addCustomChar')}
+          className="flex h-5 w-5 items-center justify-center rounded text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#D4AF6A]"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Scrollable Character List */}
+      <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3">
         {visibleCharacters.map((char) => {
           const stats = modStatsByChar[char.id] ?? { total: 0, active: 0 };
           const meta = ATTRIBUTE_META[char.attribute] ?? ATTRIBUTE_META.Neutral;
           const isSelected = selectedCharacterId === char.id;
           const isFav = favIds.includes(char.id);
+          const loc = localizeChar(char);
 
           return (
             <button
               key={char.id}
+              type="button"
               onClick={() => onSelectCharacter(char.id)}
-              className={`group flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition ${
+              className={`group flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-left transition ${
                 isSelected
-                  ? 'border-[#e5c17b]/50 bg-gradient-to-r from-[#e5c17b]/15 via-[#151c34] to-[#12172a]/80 shadow-md'
-                  : 'border-[#dfe6f6]/8 bg-[#12172a]/55 hover:border-[#e5c17b]/25 hover:bg-[#151c34]/80'
+                  ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+                  : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
               }`}
             >
-              {/* Official Portrait with Attribute-Accented Frame & Monogram Fallback */}
-              <div
-                className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border font-display text-xs font-bold shadow-inner"
-                style={{
-                  color: meta.color,
-                  backgroundColor: meta.bgTint,
-                  borderColor: meta.borderTint,
-                }}
-                title={`${char.attribute} Reactor Attribute`}
-              >
-                {char.avatarUrl && !failedAvatars[char.id] ? (
-                  <img
-                    src={char.avatarUrl}
-                    alt={char.name}
-                    className="h-full w-full object-cover object-top"
-                    loading="lazy"
-                    onError={() =>
-                      setFailedAvatars((prev) => ({ ...prev, [char.id]: true }))
-                    }
-                  />
-                ) : (
-                  getMonogram(char.name)
-                )}
+              <div className="relative shrink-0">
+                <div
+                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-[rgba(215,224,242,0.12)] bg-[#161820] font-display text-[11px] font-semibold"
+                  style={{ color: meta.color }}
+                >
+                  {char.avatarUrl && !failedAvatars[char.id] ? (
+                    <img
+                      src={char.avatarUrl}
+                      alt={loc.name}
+                      className="h-full w-full object-cover object-top"
+                      loading="lazy"
+                      onError={() =>
+                        setFailedAvatars((prev) => ({ ...prev, [char.id]: true }))
+                      }
+                    />
+                  ) : (
+                    getMonogram(loc.name)
+                  )}
+                </div>
+                <span
+                  title={`${char.attribute} • ${char.rarity}★`}
+                  className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#111318]"
+                  style={{ backgroundColor: meta.color }}
+                />
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="truncate text-xs font-semibold text-[#dfe6f6]" title={char.name}>
-                    {char.name}
-                  </span>
+                <div className="flex items-center gap-1.5">
                   <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none ${
-                      char.rarity === 5
-                        ? 'border border-[#e5c17b]/40 bg-[#e5c17b]/15 text-[#e5c17b]'
-                        : 'border border-[#a884f3]/35 bg-[#a884f3]/12 text-[#c4b5fd]'
+                    className={`truncate text-xs font-medium ${
+                      isSelected || stats.total > 0 ? 'text-[#ECEFF6]' : 'text-[#9BA3B5]'
                     }`}
                   >
-                    {char.rarity}★
+                    {loc.name}
                   </span>
-                </div>
-                {char.title && (
-                  <div
-                    className="mt-0.5 truncate text-[10px] text-[#8f9bbd]/90"
-                    title={`${char.title} • ${char.faction}`}
-                  >
-                    {char.title}
-                  </div>
-                )}
-                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#8f9bbd]">
-                  <span className="shrink-0 font-medium" style={{ color: meta.color }}>
-                    {char.attribute}
-                  </span>
-                  <span>•</span>
-                  <span className="truncate">
-                    {stats.total} mods •{' '}
-                    <span className={stats.active > 0 ? 'font-semibold text-[#4ade80]' : ''}>
-                      {stats.active} active
-                    </span>
-                  </span>
+                  {char.rarity === 5 && (
+                    <span className="h-1 w-1 shrink-0 rounded-full bg-[#D4AF6A]" title="5★" />
+                  )}
                 </div>
               </div>
 
-              <span
-                onClick={(e) => toggleFav(e, char.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') toggleFav(e as unknown as React.MouseEvent, char.id);
-                }}
-                className={`rounded p-1 transition ${
-                  isFav
-                    ? 'text-[#e5c17b]'
-                    : 'text-[#8f9bbd]/30 opacity-0 group-hover:opacity-100 hover:text-[#e5c17b]'
-                }`}
-                title={isFav ? 'Unpin Character' : 'Pin Favorite Character'}
-              >
-                <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-[#e5c17b]' : ''}`} />
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  onClick={(e) => toggleFav(e, char.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') toggleFav(e as unknown as React.MouseEvent, char.id);
+                  }}
+                  className={`rounded p-0.5 transition ${
+                    isFav
+                      ? 'text-[#D4AF6A]'
+                      : 'text-[#5E6576] opacity-0 group-hover:opacity-100 hover:text-[#D4AF6A]'
+                  }`}
+                >
+                  <Star className={`h-3 w-3 ${isFav ? 'fill-[#D4AF6A]' : ''}`} />
+                </span>
+
+                {stats.total > 0 ? (
+                  <span
+                    className={`min-w-[20px] text-right font-mono text-[10px] ${
+                      stats.active > 0 ? 'font-semibold text-[#5CC48A]' : 'text-[#9BA3B5]'
+                    }`}
+                  >
+                    {stats.active > 0 ? `${stats.active}/${stats.total}` : stats.total}
+                  </span>
+                ) : (
+                  <span className="min-w-[20px] text-right font-mono text-[10px] text-[#5E6576]/45">
+                    0
+                  </span>
+                )}
+              </div>
             </button>
           );
         })}
-
-        {visibleCharacters.length === 0 && (
-          <div className="py-8 text-center text-xs text-[#8f9bbd]">
-            No roster entries match the active filters.
-          </div>
-        )}
-      </div>
-
-      {/* Add Custom Character CTA */}
-      <div className="border-t border-[#dfe6f6]/10 p-3">
-        <button
-          onClick={() => setAddModalOpen(true)}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#e5c17b]/35 bg-[#e5c17b]/5 px-3 py-2 text-xs font-medium text-[#e5c17b] transition hover:border-[#e5c17b]/60 hover:bg-[#e5c17b]/15"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Custom Character
-        </button>
       </div>
 
       {/* Add Custom Character Modal */}
       {addModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => setAddModalOpen(false)}
         >
           <form
             onSubmit={handleAddCustom}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-[#e5c17b]/30 bg-[#0f1324] shadow-2xl"
+            className="w-full max-w-md overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.35)] bg-[#161820] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.07)] bg-[#111318] px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#e5c17b]" />
-                <h3 className="font-display text-sm font-semibold text-[#dfe6f6]">
-                  Add Custom Roster Entry
+                <Sparkles className="h-4 w-4 text-[#D4AF6A]" />
+                <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
+                  {t('addCustomChar')}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setAddModalOpen(false)}
-                className="rounded p-1 text-[#8f9bbd] hover:bg-white/5 hover:text-[#dfe6f6]"
+                className="rounded p-1 text-[#9BA3B5] hover:text-[#ECEFF6]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="space-y-3 p-5">
-              <label className="block">
-                <span className="text-[11px] text-[#8f9bbd]">Character / Entity Name</span>
-                <input
-                  type="text"
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Lady Beatrice"
-                  className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
-                />
-              </label>
-
-              <label className="block">
-                <span className="text-[11px] text-[#8f9bbd]">Title / Epithet</span>
-                <input
-                  type="text"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Velvet Clockwork Duelist"
-                  className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
-                />
-              </label>
-
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Name"
+                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+              />
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Title"
+                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+              />
               <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="text-[11px] text-[#8f9bbd]">Reactor Attribute</span>
-                  <select
-                    value={newAttribute}
-                    onChange={(e) => setNewAttribute(e.target.value as ReactorAttribute)}
-                    className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
-                  >
-                    {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
-                      <option key={attr} value={attr}>
-                        {attr}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-[11px] text-[#8f9bbd]">Rarity</span>
-                  <select
-                    value={newRarity}
-                    onChange={(e) => setNewRarity(Number(e.target.value) as 5 | 4)}
-                    className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
-                  >
-                    <option value={5}>5★ Sovereign</option>
-                    <option value={4}>4★ Specialist</option>
-                  </select>
-                </label>
+                <select
+                  value={newAttribute}
+                  onChange={(e) => setNewAttribute(e.target.value as ReactorAttribute)}
+                  className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none"
+                >
+                  {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
+                    <option key={attr} value={attr}>
+                      {attr}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={newRarity}
+                  onChange={(e) => setNewRarity(Number(e.target.value) as 5 | 4)}
+                  className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none"
+                >
+                  <option value={5}>5★</option>
+                  <option value={4}>4★</option>
+                </select>
               </div>
-
-              <label className="block">
-                <span className="text-[11px] text-[#8f9bbd]">Role</span>
-                <input
-                  type="text"
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value)}
-                  placeholder="e.g. Vanguard DPS"
-                  className="mt-1 w-full rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
-                />
-              </label>
+              <input
+                type="text"
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value)}
+                placeholder="Role"
+                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+              />
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-[#dfe6f6]/10 bg-[#090b14]/60 px-5 py-3">
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(false)}
-                className="rounded-lg px-3 py-1.5 text-xs text-[#8f9bbd] hover:text-[#dfe6f6]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14]"
-              >
-                Add Entry
+            <div className="flex justify-end gap-2 border-t border-[rgba(215,224,242,0.07)] bg-[#111318] px-5 py-3">
+              <button type="submit" className="btn-gold rounded-lg px-4 py-1.5 text-xs">
+                {t('save')}
               </button>
             </div>
           </form>

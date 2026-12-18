@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import type {
+  AppLanguage,
   CharacterDef,
   DownloadProgressEvent,
   GameLiveStatus,
@@ -20,6 +21,12 @@ import type {
 } from '../../shared/types';
 import { SILVERIUM_BRANDING } from '../../shared/branding';
 import { SILVER_PALACE_ROSTER } from '../../shared/roster';
+import {
+  detectDefaultLanguage,
+  localizeCharacter,
+  TRANSLATIONS,
+  type TranslationKeys,
+} from '../../shared/i18n';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -30,6 +37,10 @@ export interface ToastMessage {
 }
 
 export interface AppContextValue {
+  lang: AppLanguage;
+  setLang: (lang: AppLanguage) => Promise<void>;
+  t: (key: TranslationKeys) => string;
+  localizeChar: (char: CharacterDef | undefined) => { name: string; title: string };
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
   config: SilveriumConfig | null;
@@ -78,6 +89,13 @@ const DEFAULT_GAME_STATUS: GameLiveStatus = {
   },
 };
 
+const CJK_FONT_FAMILIES: Record<AppLanguage, string> = {
+  en: "'Inter', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif",
+  zh: "'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif",
+  ja: "'Inter', 'Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif",
+  ko: "'Inter', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif",
+};
+
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -101,15 +119,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const modsRef = useRef<ModItem[]>([]);
   modsRef.current = mods;
 
+  const lang: AppLanguage = useMemo(() => {
+    if (config?.language && ['en', 'zh', 'ja', 'ko'].includes(config.language)) {
+      return config.language;
+    }
+    try {
+      const cached = localStorage.getItem('silverium.lang') as AppLanguage | null;
+      if (cached && ['en', 'zh', 'ja', 'ko'].includes(cached)) return cached;
+    } catch {
+      // ignore
+    }
+    return detectDefaultLanguage();
+  }, [config?.language]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.body.style.fontFamily = CJK_FONT_FAMILIES[lang];
+    try {
+      localStorage.setItem('silverium.lang', lang);
+    } catch {
+      // ignore
+    }
+  }, [lang]);
+
+  const t = useCallback(
+    (key: TranslationKeys): string => {
+      return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en[key] ?? key;
+    },
+    [lang]
+  );
+
+  const localizeChar = useCallback(
+    (char: CharacterDef | undefined) => localizeCharacter(char, lang),
+    [lang]
+  );
+
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const notify = useCallback((message: string, tone: ToastTone = 'info') => {
     const id = `toast-${Date.now()}-${++toastCounter.current}`;
     setToasts((prev) => [...prev.slice(-4), { id, message, tone }]);
     window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
+      setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 4200);
   }, []);
 
@@ -152,6 +205,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify]
   );
 
+  const setLang = useCallback(
+    async (nextLang: AppLanguage) => {
+      try {
+        localStorage.setItem('silverium.lang', nextLang);
+      } catch {
+        // ignore
+      }
+      setConfig((prev) => (prev ? { ...prev, language: nextLang } : prev));
+      await updateConfig({ language: nextLang });
+    },
+    [updateConfig]
+  );
+
   const handleToggleMod = useCallback(
     async (modId: string, enabled?: boolean) => {
       const target = mods.find((m) => m.id === modId);
@@ -162,7 +228,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applySnapshot(snap);
         if (target) {
           notify(
-            `${nextState ? 'Enabled' : 'Disabled'} ${target.name}`,
+            `${nextState ? t('statusActive') : t('statusDisabled')}: ${target.name}`,
             nextState ? 'success' : 'info'
           );
         }
@@ -173,7 +239,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [mods, applySnapshot, notify]
+    [mods, applySnapshot, notify, t]
   );
 
   const handleSetModdingMode = useCallback(
@@ -185,21 +251,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (res.snapshot) applySnapshot(res.snapshot);
 
         const label =
-          mode === 'safe' ? 'Safe Mode' : mode === 'xxmi-only' ? 'XXMI-Only Mode' : 'Hybrid Mode';
+          mode === 'safe'
+            ? t('modeVanilla')
+            : mode === 'xxmi-only'
+              ? t('modeXxmi')
+              : t('modeModded');
         if (res.warnings && res.warnings.length > 0) {
-          notify(`${label} active (${res.warnings[0]})`, 'warning');
-        } else if (mode === 'safe') {
-          notify(
-            `Switched to Safe Mode — ${res.withheld} mod(s) held cleanly off disk.`,
-            'success'
-          );
+          notify(`${label} (${res.warnings[0]})`, 'warning');
         } else {
-          notify(
-            `Switched to ${label} (${res.deployed} deployed${
-              res.withheld > 0 ? `, ${res.withheld} paused` : ''
-            }).`,
-            'success'
-          );
+          notify(`${label} (${res.deployed})`, 'success');
         }
       } catch (err) {
         notify(
@@ -208,7 +268,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [applySnapshot, notify]
+    [applySnapshot, notify, t]
   );
 
   const handleDeployPakRuntime = useCallback(async () => {
@@ -259,7 +319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const handleSyncCloudDb = useCallback(async () => {
     try {
       if (!window.silverium?.syncCloudDb) return;
-      notify('Syncing Silver Palace Cloud Hash DB...', 'info');
+      notify('Syncing Silver Palace Cloud DB...', 'info');
       const res = await window.silverium.syncCloudDb();
       if (res.config) {
         setConfig(res.config);
@@ -355,7 +415,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applySnapshot(snap);
         if (status) setGameStatus(status);
 
-        // Silent background Cloud DB & update check (no toast spam)
         if (window.silverium.syncCloudDb) {
           window.silverium
             .syncCloudDb()
@@ -365,9 +424,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 setConfig(res.config);
               }
             })
-            .catch(() => {
-              // Swallow background sync errors silently
-            });
+            .catch(() => {});
         }
       } catch (err) {
         if (active) {
@@ -389,10 +446,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (status) setGameStatus(status);
     });
     const unsubDl = window.silverium?.onDownloadProgress?.((evt) => {
-      setDownloads((prev) => {
-        const next = { ...prev, [evt.modId]: evt };
-        return next;
-      });
+      setDownloads((prev) => ({ ...prev, [evt.modId]: evt }));
       if (evt.status === 'installed') {
         notify(`Installed "${evt.modName}" from GameBanana.`, 'success');
         window.setTimeout(() => {
@@ -430,6 +484,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppContextValue>(
     () => ({
+      lang,
+      setLang,
+      t,
+      localizeChar,
       activeTab,
       setActiveTab,
       config,
@@ -465,6 +523,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isLoading,
     }),
     [
+      lang,
+      setLang,
+      t,
+      localizeChar,
       activeTab,
       config,
       updateConfig,
@@ -487,6 +549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       transparencyOpen,
       troubleshooterOpen,
       viewerMod,
+      setViewerMod,
       overlayPreviewOpen,
       toasts,
       dismissToast,

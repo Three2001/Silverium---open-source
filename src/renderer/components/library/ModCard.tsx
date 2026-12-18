@@ -1,24 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Box,
-  CheckCircle2,
   Eye,
-  FolderOpen,
-  History,
-  ImagePlus,
-  Keyboard,
   Lock,
-  PauseCircle,
-  Power,
-  RotateCcw,
-  Shield,
-  ShieldAlert,
+  SlidersHorizontal,
   Star,
-  Trash2,
-  Unlock,
-  UserCheck,
-  Wrench,
 } from 'lucide-react';
 import type { CharacterDef, ModClash, ModItem } from '../../../shared/types';
 import { ATTRIBUTE_META } from '../../../shared/roster';
@@ -35,72 +22,45 @@ interface ModCardProps {
   onAutoFix: (mod: ModItem) => void;
 }
 
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 KB';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-function getFormatBadge(format: ModItem['format']) {
+function getFormatPill(format: ModItem['format']) {
   switch (format) {
-    case 'xxmi':
-      return {
-        label: 'XXMI',
-        className: 'border-[#e5c17b]/40 bg-[#e5c17b]/15 text-[#e5c17b]',
-        aceWarning: false,
-      };
     case 'ue5-pak':
-      return {
-        label: 'UE5 PAK',
-        className: 'border-[#6ec8f5]/40 bg-[#6ec8f5]/15 text-[#6ec8f5]',
-        aceWarning: false,
-      };
+      return { label: 'UE5 PAK', tone: 'text-[#93ddfd] border-[#6ec8f5]/30' };
+    case 'xxmi':
+      return { label: 'XXMI', tone: 'text-[#f3d999] border-[#D4AF6A]/35' };
     case 'win64-asi':
-      return {
-        label: 'WIN64 ASI',
-        className: 'border-[#e05263]/50 bg-[#e05263]/20 text-[#ff9aa6]',
-        aceWarning: true,
-      };
+      return { label: 'PLUGIN', tone: 'text-[#fda4af] border-[#E26D6D]/35' };
     default:
-      return {
-        label: 'ARCHIVE',
-        className: 'border-[#8f9bbd]/35 bg-[#8f9bbd]/15 text-[#b8c4e0]',
-        aceWarning: false,
-      };
+      return { label: 'MOD', tone: 'text-[#ECEFF6] border-[rgba(215,224,242,0.18)]' };
   }
 }
 
 export function ModCard({
   mod,
   character,
-  allCharacters,
   modClashes,
   onOpenIni,
   onOpenClash,
   onOpenViewer,
-  onAutoFix,
 }: ModCardProps) {
-  const { config, gameStatus, handleToggleMod, refreshLibrary, notify } = useApp();
-  const [reassignOpen, setReassignOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { t, localizeChar, config, handleToggleMod, refreshLibrary, notify } = useApp();
   const [nsfwRevealed, setNsfwRevealed] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const fmt = getFormatBadge(mod.format);
+  const fmt = getFormatPill(mod.format);
   const attrMeta = character ? ATTRIBUTE_META[character.attribute] : ATTRIBUTE_META.Neutral;
-  const activeMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
+  const locChar = localizeChar(character);
   const isSuspended = Boolean(mod.enabled && mod.suspendedByMode);
-  const isMountedPak = Boolean(mod.enabled && !mod.suspendedByMode && mod.format === 'ue5-pak');
-  const pakFolderLabel = config?.pakDeployFolder || 'SilveriumMods';
+  const hasConflict = modClashes.length > 0;
+
   const isNsfwCard =
     /\b(nude|nsfw|18\+|topless|uncensored)\b/i.test(mod.name) ||
-    mod.tags.some((t) => /\b(nude|nsfw|18\+|adult)\b/i.test(t));
+    mod.tags.some((tag) => /\b(nude|nsfw|18\+|adult)\b/i.test(tag));
   const shouldBlurThumb = Boolean(
     mod.thumbnailUrl && isNsfwCard && config?.nsfwMode === 'blur' && !nsfwRevealed
   );
 
-  const handleToggleFavorite = async () => {
+  const handleToggleFavorite = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     try {
       await window.silverium.updateModMeta(mod.id, { favorite: !mod.favorite });
       await refreshLibrary();
@@ -109,42 +69,7 @@ export function ModCard({
     }
   };
 
-  const handleToggleLock = async () => {
-    try {
-      await window.silverium.updateModMeta(mod.id, { locked: !mod.locked });
-      await refreshLibrary();
-      notify(
-        mod.locked
-          ? `Unlocked ${mod.name}.`
-          : `Locked ${mod.name} (protected from Disable All / Randomize).`,
-        'info'
-      );
-    } catch (err) {
-      notify(`Update failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    }
-  };
-
-  const handleThumbnailFile = (file: File) => {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        try {
-          await window.silverium.setModThumbnail(mod.id, reader.result);
-          await refreshLibrary();
-          notify(`Updated preview thumbnail for ${mod.name}.`, 'success');
-        } catch (err) {
-          notify(
-            `Thumbnail update failed: ${err instanceof Error ? err.message : String(err)}`,
-            'error'
-          );
-        }
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handlePaste = (e: React.ClipboardEvent) => {
+  const handlePasteThumbnail = (e: React.ClipboardEvent) => {
     const items = e.clipboardData?.items;
     if (!items) return;
     for (let i = 0; i < items.length; i++) {
@@ -152,94 +77,42 @@ export function ModCard({
         const file = items[i].getAsFile();
         if (file) {
           e.preventDefault();
-          handleThumbnailFile(file);
+          const reader = new FileReader();
+          reader.onload = async () => {
+            if (typeof reader.result === 'string') {
+              await window.silverium.setModThumbnail(mod.id, reader.result);
+              await refreshLibrary();
+              notify(`${t('setCover')}: ${mod.name}`, 'success');
+            }
+          };
+          reader.readAsDataURL(file);
           return;
         }
       }
     }
   };
 
-  const handleRollback = async () => {
-    setBusy(true);
-    try {
-      if (mod.hasBackup) {
-        await window.silverium.restoreRollbackBackup(mod.id);
-        notify(`Restored backup for ${mod.name}.`, 'success');
-      } else {
-        await window.silverium.createRollbackBackup(mod.id);
-        notify(`Saved backup for ${mod.name}.`, 'success');
-      }
-      await refreshLibrary();
-    } catch (err) {
-      notify(`Backup error: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleReassign = async (targetCharId: string) => {
-    setReassignOpen(false);
-    try {
-      await window.silverium.assignModCharacter(mod.id, targetCharId);
-      await refreshLibrary();
-      notify(`Reassigned ${mod.name}.`, 'success');
-    } catch (err) {
-      notify(`Reassign failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    }
-  };
-
-  const handleDelete = async () => {
-    if (mod.locked) {
-      notify('Unlock this mod before deleting it.', 'warning');
-      return;
-    }
-    setBusy(true);
-    try {
-      await window.silverium.deleteMod(mod.id);
-      await refreshLibrary();
-      notify(`Removed ${mod.name} from library.`, 'info');
-    } catch (err) {
-      notify(`Delete failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <div
-      onPaste={handlePaste}
+    <article
       tabIndex={0}
-      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-[#12172a]/80 backdrop-blur-md transition focus:outline-none focus:ring-1 focus:ring-[#e5c17b]/40 ${
-        mod.enabled
-          ? 'border-[#e5c17b]/35 shadow-lg shadow-black/40'
-          : 'border-[#dfe6f6]/10 opacity-95 hover:border-[#dfe6f6]/20'
+      onPaste={handlePasteThumbnail}
+      onClick={() => onOpenIni(mod)}
+      className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[12px] border bg-[#161820] transition-all focus:outline-none ${
+        mod.enabled && !isSuspended
+          ? 'border-[rgba(212,175,106,0.34)] shadow-[0_10px_28px_-12px_rgba(0,0,0,0.8)] hover:border-[rgba(212,175,106,0.58)]'
+          : 'border-[rgba(215,224,242,0.07)] hover:border-[rgba(215,224,242,0.18)]'
       }`}
     >
-      {/* Preview Image / Thumbnail Drop Area */}
-      <div
-        onClick={() => fileInputRef.current?.click()}
-        className="relative h-36 w-full cursor-pointer overflow-hidden border-b border-[#dfe6f6]/10 bg-[#090b14]"
-        title="Click to set thumbnail or focus card & press Ctrl+V to paste image"
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) handleThumbnailFile(file);
-            e.target.value = '';
-          }}
-        />
-
+      {/* Edge-to-Edge 16:9 Artwork */}
+      <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0D0E12]">
         {mod.thumbnailUrl ? (
           <>
             <img
               src={mod.thumbnailUrl}
               alt={mod.name}
+              loading="lazy"
               className={`h-full w-full object-cover transition duration-300 group-hover:scale-[1.03] ${
-                !mod.enabled || isSuspended ? 'grayscale-[40%] brightness-75' : ''
+                !mod.enabled || isSuspended ? 'opacity-50 saturate-75' : ''
               } ${shouldBlurThumb ? 'nsfw-blur scale-110' : ''}`}
             />
             {shouldBlurThumb && (
@@ -249,294 +122,163 @@ export function ModCard({
                   e.stopPropagation();
                   setNsfwRevealed(true);
                 }}
-                className="absolute inset-0 flex items-center justify-center bg-[#090b14]/45"
+                className="absolute inset-0 flex items-center justify-center bg-[#0D0E12]/55"
               >
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e5c17b]/40 bg-[#0f1324]/90 px-3 py-1 text-[10px] font-semibold text-[#e5c17b] shadow-lg">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF6A]/40 bg-[#161820]/90 px-3 py-1 text-[10px] font-semibold text-[#f3d999]">
                   <Eye className="h-3 w-3" />
-                  NSFW — Click to unblur
+                  {t('clickToView')}
                 </span>
               </button>
             )}
           </>
         ) : (
           <div
-            className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 text-center"
+            className={`flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 text-center transition ${
+              !mod.enabled || isSuspended ? 'opacity-50' : ''
+            }`}
             style={{
-              backgroundImage: `radial-gradient(circle at 50% 25%, ${attrMeta.bgTint}, rgba(9,11,20,0.96) 72%)`,
+              backgroundImage: `radial-gradient(circle at 50% 30%, ${attrMeta.bgTint}, #0D0E12 76%)`,
             }}
           >
             <div
-              className="flex h-11 w-11 items-center justify-center rounded-full border font-display text-sm font-bold"
+              className="flex h-10 w-10 items-center justify-center rounded-full border font-display text-xs font-bold"
               style={{
                 color: attrMeta.color,
                 borderColor: attrMeta.borderTint,
                 backgroundColor: attrMeta.bgTint,
               }}
             >
-              {character ? character.name.slice(0, 2).toUpperCase() : 'SP'}
+              {character ? locChar.name.slice(0, 2).toUpperCase() : 'SP'}
             </div>
-            <span className="inline-flex items-center gap-1 text-[10px] text-[#8f9bbd] opacity-75 group-hover:opacity-100">
-              <ImagePlus className="h-3 w-3" />
-              Click or Paste Thumbnail
-            </span>
+            <span className="text-[10px] text-[#5E6576]">Ctrl+V • {t('setCover')}</span>
           </div>
         )}
 
-        {/* Top-left Format & Size Badges */}
-        <div className="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
+        {/* Maximum TWO Subtle Translucent Pills */}
+        <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold backdrop-blur-md ${fmt.className}`}
+            className={`rounded-md border bg-[#0D0E12]/80 px-2 py-0.5 font-mono text-[10px] font-semibold backdrop-blur-md ${fmt.tone}`}
           >
-            {fmt.aceWarning && <ShieldAlert className="h-3 w-3" />}
             {fmt.label}
           </span>
-          <span className="rounded-md border border-[#dfe6f6]/15 bg-[#090b14]/80 px-1.5 py-0.5 font-mono text-[10px] text-[#b8c4e0] backdrop-blur-md">
-            {formatBytes(mod.sizeBytes)}
-          </span>
-          {mod.hasBackup && (
-            <span className="rounded-md border border-[#4ade80]/35 bg-[#4ade80]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#86efac] backdrop-blur-md">
-              Backup
-            </span>
-          )}
-          {isSuspended && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold backdrop-blur-md ${
-                activeMode === 'safe'
-                  ? 'border-[#4ade80]/45 bg-[#090b14]/85 text-[#86efac]'
-                  : 'border-amber-400/45 bg-[#090b14]/85 text-amber-200'
-              }`}
-              title="Enabled in your loadout, but currently held off disk by your active Modding Mode"
+
+          {hasConflict && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenClash(mod);
+              }}
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-md border border-[#E26D6D]/50 bg-[#0D0E12]/85 px-2 py-0.5 text-[10px] font-semibold text-[#E26D6D] backdrop-blur-md hover:bg-[#E26D6D]/20"
             >
-              {activeMode === 'safe' ? (
-                <>
-                  <Shield className="h-3 w-3" />
-                  Held (Safe Mode)
-                </>
-              ) : (
-                <>
-                  <PauseCircle className="h-3 w-3" />
-                  Paused (XXMI-Only)
-                </>
-              )}
-            </span>
-          )}
-          {isMountedPak && (
-            <span
-              className="inline-flex items-center gap-1 rounded-md border border-[#4ade80]/40 bg-[#090b14]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#86efac] backdrop-blur-md"
-              title={`Staged in Binaries\\Win64\\${pakFolderLabel}`}
-            >
-              <CheckCircle2 className="h-3 w-3" />
-              Active
-            </span>
+              <AlertTriangle className="h-3 w-3" />
+              <span>{t('conflictBadge')}</span>
+            </button>
           )}
         </div>
 
-        {/* Top-right Favorite & Lock Toggles */}
+        {/* Hover Quick-Actions */}
         <div
           className="absolute right-2.5 top-2.5 flex items-center gap-1"
           onClick={(e) => e.stopPropagation()}
         >
+          {mod.locked && (
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0D0E12]/80 text-[#D4AF6A] backdrop-blur-md">
+              <Lock className="h-3 w-3" />
+            </span>
+          )}
+
           <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenViewer(mod);
+            }}
+            title={t('open3dViewer')}
+            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#ECEFF6] opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-[#D4AF6A]/55 hover:text-[#D4AF6A]"
+          >
+            <Box className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
             onClick={handleToggleFavorite}
-            className={`rounded-md border p-1 backdrop-blur-md transition ${
+            className={`flex h-6 w-6 items-center justify-center rounded-md border backdrop-blur-md transition ${
               mod.favorite
-                ? 'border-[#e5c17b]/50 bg-[#e5c17b]/20 text-[#e5c17b]'
-                : 'border-[#dfe6f6]/15 bg-[#090b14]/75 text-[#8f9bbd] hover:text-[#e5c17b]'
+                ? 'border-[#D4AF6A]/50 bg-[#0D0E12]/85 text-[#D4AF6A]'
+                : 'border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#9BA3B5] opacity-0 group-hover:opacity-100 hover:text-[#D4AF6A]'
             }`}
-            title={mod.favorite ? 'Remove Favorite' : 'Mark Favorite'}
           >
-            <Star className={`h-3.5 w-3.5 ${mod.favorite ? 'fill-[#e5c17b]' : ''}`} />
-          </button>
-          <button
-            onClick={handleToggleLock}
-            className={`rounded-md border p-1 backdrop-blur-md transition ${
-              mod.locked
-                ? 'border-[#e5c17b]/50 bg-[#e5c17b]/20 text-[#e5c17b]'
-                : 'border-[#dfe6f6]/15 bg-[#090b14]/75 text-[#8f9bbd] hover:text-[#dfe6f6]'
-            }`}
-            title={mod.locked ? 'Unlock Mod' : 'Lock Mod'}
-          >
-            {mod.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+            <Star className={`h-3.5 w-3.5 ${mod.favorite ? 'fill-[#D4AF6A]' : ''}`} />
           </button>
         </div>
-
-        {/* ACE Caution Ribbon for WIN64 ASI */}
-        {fmt.aceWarning && (
-          <div className="absolute bottom-2 left-2.5 rounded border border-[#e05263]/50 bg-[#090b14]/90 px-2 py-0.5 text-[10px] font-medium text-[#ff9aa6]">
-            Win64 Engine Plugin
-          </div>
-        )}
-
-        {/* Angled Crimson DISABLED Stamp Overlay */}
-        {!mod.enabled && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#090b14]/35">
-            <div className="-rotate-12 rounded-md border-2 border-[#e05263] bg-[#090b14]/85 px-4 py-1 font-display text-sm font-bold tracking-[0.26em] text-[#e05263] shadow-lg shadow-black/70">
-              DISABLED
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Card Body */}
-      <div className="flex flex-1 flex-col p-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="truncate font-serif text-sm font-semibold text-[#dfe6f6]" title={mod.name}>
-              {mod.name}
-            </h3>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#8f9bbd]">
-              <span className="truncate">{character?.name ?? 'Unassigned'}</span>
-              {mod.author && (
-                <>
-                  <span>•</span>
-                  <span className="truncate">by {mod.author}</span>
-                </>
-              )}
-              {mod.version && (
-                <span className="font-mono text-[10px] text-[#8f9bbd]/80">v{mod.version}</span>
-              )}
-            </div>
+      {/* Clean Card Body */}
+      <div className="flex flex-1 flex-col justify-between p-3.5">
+        <div>
+          <h3 className="truncate text-[13px] font-semibold text-[#ECEFF6]" title={mod.name}>
+            {mod.name}
+          </h3>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#9BA3B5]">
+            <span className="truncate">{locChar.name}</span>
+            {mod.author && (
+              <>
+                <span className="text-[#5E6576]">•</span>
+                <span className="truncate">{mod.author}</span>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Tags */}
-        {mod.tags.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap gap-1">
-            {mod.tags.slice(0, 4).map((tag) => (
-              <span
-                key={tag}
-                className="rounded border border-[#dfe6f6]/10 bg-[#090b14]/70 px-1.5 py-0.5 text-[10px] text-[#8f9bbd]"
-              >
-                #{tag}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Quick Actions Toolbar */}
-        <div className="mt-3 flex items-center justify-between gap-1 border-t border-[#dfe6f6]/10 pt-2.5">
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => window.silverium.openPath(mod.sourcePath)}
-              className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]"
-              title="Open Mod Folder"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              onClick={() => onOpenViewer(mod)}
-              className="inline-flex items-center gap-1 rounded-md border border-[#e5c17b]/30 bg-[#e5c17b]/10 px-2 py-1.5 text-[10px] font-semibold text-[#e5c17b] transition hover:border-[#e5c17b]/55 hover:bg-[#e5c17b]/20"
-              title="Open Outfit Viewer, 3D Stage & Files"
-            >
-              <Box className="h-3.5 w-3.5" />
-              <span>Preview</span>
-            </button>
-
-            <button
-              onClick={() => onAutoFix(mod)}
-              disabled={busy}
-              className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#e5c17b]/40 hover:text-[#e5c17b] disabled:opacity-40"
-              title="Repair Mod Structure & Paths"
-            >
-              <Wrench className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              onClick={() => onOpenIni(mod)}
-              className={`relative rounded-md border p-1.5 transition ${
-                mod.iniKeybinds.length > 0
-                  ? 'border-[#e5c17b]/30 bg-[#e5c17b]/10 text-[#e5c17b] hover:bg-[#e5c17b]/20'
-                  : 'border-[#dfe6f6]/10 bg-[#090b14]/60 text-[#8f9bbd] hover:text-[#dfe6f6]'
-              }`}
-              title={`Edit .ini Hotkeys (${mod.iniKeybinds.length})`}
-            >
-              <Keyboard className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              onClick={handleRollback}
-              disabled={busy}
-              className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#4ade80]/40 hover:text-[#86efac] disabled:opacity-40"
-              title={mod.hasBackup ? 'Restore Backup' : 'Save Backup'}
-            >
-              {mod.hasBackup ? (
-                <RotateCcw className="h-3.5 w-3.5" />
-              ) : (
-                <History className="h-3.5 w-3.5" />
-              )}
-            </button>
-
-            <div className="relative">
-              <button
-                onClick={() => setReassignOpen((o) => !o)}
-                className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]"
-                title="Change Character"
-              >
-                <UserCheck className="h-3.5 w-3.5" />
-              </button>
-              {reassignOpen && (
-                <div className="absolute bottom-full left-0 z-30 mb-1.5 max-h-48 w-48 overflow-y-auto rounded-xl border border-[#e5c17b]/30 bg-[#0f1324] py-1 shadow-2xl">
-                  <button
-                    onClick={() => handleReassign('unassigned')}
-                    className="block w-full px-3 py-1.5 text-left text-xs text-[#8f9bbd] hover:bg-white/5 hover:text-[#dfe6f6]"
-                  >
-                    Unassigned
-                  </button>
-                  {allCharacters
-                    .filter((c) => c.id !== 'unassigned')
-                    .map((c) => (
-                      <button
-                        key={c.id}
-                        onClick={() => handleReassign(c.id)}
-                        className={`block w-full truncate px-3 py-1.5 text-left text-xs hover:bg-[#e5c17b]/15 ${
-                          c.id === mod.characterId
-                            ? 'font-semibold text-[#e5c17b]'
-                            : 'text-[#dfe6f6]'
-                        }`}
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <button
-            onClick={handleDelete}
-            disabled={busy}
-            className="rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/60 p-1.5 text-[#8f9bbd] transition hover:border-[#e05263]/40 hover:bg-[#e05263]/15 hover:text-[#ff9aa6] disabled:opacity-40"
-            title="Delete Mod"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {/* Conflict Warning Button */}
-        {modClashes.length > 0 && (
-          <button
-            onClick={() => onOpenClash(mod)}
-            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
-          >
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
-            Fix Conflict ({modClashes.length})
-          </button>
-        )}
-
-        {/* Primary Full-Width Enable / Disable CTA */}
-        <button
-          onClick={() => handleToggleMod(mod.id, !mod.enabled)}
-          className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-            mod.enabled
-              ? 'border border-[#e05263]/40 bg-[#e05263]/15 text-[#ff9aa6] hover:bg-[#e05263]/25'
-              : 'bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] text-[#090b14] shadow-md shadow-[#c89b4b]/15 hover:brightness-110'
-          }`}
+        <div
+          className="mt-3 flex items-center justify-between gap-2 border-t border-[rgba(215,224,242,0.06)] pt-2.5"
+          onClick={(e) => e.stopPropagation()}
         >
-          <Power className="h-3.5 w-3.5" />
-          {mod.enabled ? 'Disable Mod' : 'Enable Mod'}
-        </button>
+          <button
+            type="button"
+            onClick={() => onOpenIni(mod)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]"
+          >
+            <SlidersHorizontal className="h-3 w-3 text-[#D4AF6A]" />
+            <span>{t('inspect')}</span>
+            {mod.iniKeybinds.length > 0 && (
+              <span className="font-mono text-[10px] text-[#D4AF6A]">
+                ({mod.iniKeybinds.length})
+              </span>
+            )}
+          </button>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-medium text-[#5E6576]">
+              {isSuspended
+                ? t('statusPaused')
+                : mod.enabled
+                  ? t('statusActive')
+                  : t('statusDisabled')}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mod.enabled}
+              onClick={() => handleToggleMod(mod.id, !mod.enabled)}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                mod.enabled && !isSuspended
+                  ? 'bg-[#D4AF6A]'
+                  : isSuspended
+                    ? 'bg-[#5E6576]'
+                    : 'bg-[#252834]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#0D0E12] transition-transform ${
+                  mod.enabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
+    </article>
   );
 }

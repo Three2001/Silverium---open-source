@@ -1,40 +1,36 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   Compass,
-  EyeOff,
-  Filter,
-  FolderOpen,
-  Loader2,
+  ExternalLink,
+  Layers,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
 import type { GbCategory, GbModSummary } from '../../../shared/types';
-import { ATTRIBUTE_META, SILVER_PALACE_ROSTER } from '../../../shared/roster';
+import { ATTRIBUTE_META } from '../../../shared/roster';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
+import type { TranslationKeys } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 import { DiscoverCard } from './DiscoverCard';
 import { ModDetailModal } from './ModDetailModal';
 
-type FeedFilterPill = 'all' | 'top' | 'featured' | 'newest' | 'installed';
+type FeedFilterPill = 'all' | 'top' | 'newest' | 'featured' | 'installed';
 
 const SORT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'Generic_Default', label: 'Default' },
+  { value: 'Generic_Default', label: 'Featured / Default' },
   { value: 'Generic_Newest', label: 'Newest First' },
   { value: 'Generic_MostLiked', label: 'Most Liked' },
-  { value: 'Generic_MostViewed', label: 'Most Viewed' },
   { value: 'Generic_MostDownloaded', label: 'Most Downloaded' },
+  { value: 'Generic_MostViewed', label: 'Most Viewed' },
 ];
 
-const QUICK_CHARACTER_CHIPS = SILVER_PALACE_ROSTER.filter(
-  (c) => c.category === 'characters'
-).slice(0, 12);
-
 export function DiscoverView() {
-  const { config, updateConfig, mods, downloads, notify } = useApp();
+  const { t, localizeChar, config, updateConfig, characters, mods, downloads, notify } = useApp();
 
   const [categories, setCategories] = useState<GbCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | undefined>(undefined);
@@ -43,6 +39,8 @@ export function DiscoverView() {
   const [searchInput, setSearchInput] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [hideInstalled, setHideInstalled] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const [page, setPage] = useState(1);
 
   const [items, setItems] = useState<GbModSummary[]>([]);
@@ -52,13 +50,55 @@ export function DiscoverView() {
   const [error, setError] = useState<string | null>(null);
   const [selectedMod, setSelectedMod] = useState<GbModSummary | null>(null);
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
+
   const nsfwMode = config?.nsfwMode ?? 'blur';
   const installedGbIds = useMemo(
     () => new Set(mods.map((m) => m.gbModId).filter((id): id is number => typeof id === 'number')),
     [mods]
   );
 
-  // Load GameBanana categories
+  const playableCast = useMemo(
+    () => characters.filter((c) => c.category === 'characters' && c.id !== 'unassigned'),
+    [characters]
+  );
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (filterPopoverRef.current && !filterPopoverRef.current.contains(e.target as Node)) {
+        setFilterOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const trimmed = searchInput.trim();
+      setActiveSearch((prev) => {
+        if (prev !== trimmed) {
+          setPage(1);
+          return trimmed;
+        }
+        return prev;
+      });
+    }, 380);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   useEffect(() => {
     let active = true;
     window.silverium
@@ -68,9 +108,7 @@ export function DiscoverView() {
           setCategories(cats);
         }
       })
-      .catch(() => {
-        // Non-fatal: sidebar still displays All Mods & character chips
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -92,15 +130,15 @@ export function DiscoverView() {
         perPage: 18,
         sort: effectiveSort,
         categoryId: selectedCategoryId,
-        search: activeSearch.trim() || undefined,
+        search: activeSearch || undefined,
       });
       setItems(Array.isArray(res?.items) ? res.items : []);
       setTotal(res?.total ?? 0);
       setIsComplete(res?.isComplete ?? true);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to reach GameBanana Silver Palace feed.';
-      setError(msg);
+      setError(
+        err instanceof Error ? err.message : 'Unable to reach the GameBanana Silver Palace feed.'
+      );
       setItems([]);
     } finally {
       setLoading(false);
@@ -108,7 +146,7 @@ export function DiscoverView() {
   }, [page, effectiveSort, selectedCategoryId, activeSearch]);
 
   useEffect(() => {
-    fetchFeed();
+    void fetchFeed();
   }, [fetchFeed]);
 
   const displayedItems = useMemo(() => {
@@ -122,14 +160,9 @@ export function DiscoverView() {
     });
   }, [items, nsfwMode, hideInstalled, installedGbIds, activePill]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPage(1);
-    setActiveSearch(searchInput.trim());
-  };
-
-  const handleCharacterChipClick = (name: string) => {
-    const clean = name.replace(/\s*\(.*?\)\s*/g, '').trim();
+  // Queries GameBanana with canonical English name so CN/JP/KR users still hit every submission
+  const handleCharacterClick = (canonicalEnName: string) => {
+    const clean = canonicalEnName.replace(/\s*\(.*?\)\s*/g, '').trim();
     const next = activeSearch.toLowerCase() === clean.toLowerCase() ? '' : clean;
     setSearchInput(next);
     setActiveSearch(next);
@@ -139,7 +172,7 @@ export function DiscoverView() {
   const handleNsfwChange = async (mode: 'blur' | 'hide' | 'show') => {
     await updateConfig({ nsfwMode: mode });
     notify(
-      `NSFW filter set to ${mode === 'show' ? 'Off (Show All)' : mode === 'blur' ? 'Blur' : 'Hide'}.`,
+      `${t('nsfwLabel')}: ${mode === 'show' ? t('show') : mode === 'blur' ? t('blur') : t('hide')}`,
       'info'
     );
   };
@@ -154,40 +187,221 @@ export function DiscoverView() {
     setPage(1);
   };
 
+  const activeFilterBadges =
+    (hideInstalled ? 1 : 0) + (sort !== 'Generic_Default' ? 1 : 0) + (nsfwMode === 'hide' ? 1 : 0);
+
+  const feedPills: Array<{ id: FeedFilterPill; key: TranslationKeys }> = [
+    { id: 'all', key: 'discAll' },
+    { id: 'top', key: 'discPopular' },
+    { id: 'newest', key: 'discNewest' },
+    { id: 'featured', key: 'discFeatured' },
+    { id: 'installed', key: 'discInstalled' },
+  ];
+
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-[#090b14]">
-      {/* Left CATEGORIES Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col border-r border-[#dfe6f6]/10 bg-[#0d1120]/85 backdrop-blur-md">
-        <div className="border-b border-[#dfe6f6]/10 px-4 py-3.5">
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#e5c17b]">
-            <FolderOpen className="h-3.5 w-3.5" />
-            Categories
-          </div>
-          <p className="mt-0.5 text-[11px] text-[#8f9bbd]">
-            GameBanana • ID {SILVERIUM_BRANDING.gameBananaGameId}
-          </p>
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Bar 2: Single Unified Discover Header */}
+      <div className="flex h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/90 px-4">
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {feedPills.map((pill) => {
+            const active = activePill === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => {
+                  setActivePill(pill.id);
+                  setPage(1);
+                }}
+                className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                    : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
+                }`}
+              >
+                {t(pill.key)}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
-          {/* Live GameBanana Categories */}
-          <nav className="space-y-1">
+        <div className="flex items-center gap-2 shrink-0">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1);
+              setActiveSearch(searchInput.trim());
+            }}
+            className="relative w-44 lg:w-64"
+          >
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5E6576]" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder={t('searchGbPlaceholder')}
+              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.09)] bg-[#0D0E12] pl-8 pr-7 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]/55"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput('');
+                  setActiveSearch('');
+                  setPage(1);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#5E6576] hover:text-[#ECEFF6]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </form>
+
+          {/* Sort & Content Filter Popover */}
+          <div className="relative" ref={filterPopoverRef}>
+            <button
+              type="button"
+              onClick={() => setFilterOpen((v) => !v)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                activeFilterBadges > 0
+                  ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
+                  : 'border-[rgba(215,224,242,0.09)] bg-[#161820] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <span>{t('options')}</span>
+              {activeFilterBadges > 0 && (
+                <span className="rounded-full bg-[#D4AF6A] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
+                  {activeFilterBadges}
+                </span>
+              )}
+            </button>
+
+            {filterOpen && (
+              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#161820] p-4 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
+                    {t('feedPrefs')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="text-[11px] text-[#D4AF6A] hover:underline"
+                  >
+                    {t('resetAll')}
+                  </button>
+                </div>
+
+                <label className="block">
+                  <span className="text-[10px] text-[#5E6576]">{t('sortOrder')}</span>
+                  <select
+                    value={sort}
+                    onChange={(e) => {
+                      setSort(e.target.value);
+                      if (activePill === 'top' || activePill === 'newest') {
+                        setActivePill('all');
+                      }
+                      setPage(1);
+                    }}
+                    className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div>
+                  <span className="text-[10px] text-[#5E6576]">{t('nsfwLabel')}</span>
+                  <div className="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] p-0.5">
+                    {(
+                      [
+                        { id: 'blur', label: t('blur') },
+                        { id: 'hide', label: t('hide') },
+                        { id: 'show', label: t('show') },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleNsfwChange(opt.id)}
+                        className={`rounded-md py-1 text-[11px] font-medium transition ${
+                          nsfwMode === opt.id
+                            ? 'bg-[#D4AF6A]/20 text-[#f3d999]'
+                            : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between pt-2 border-t border-[rgba(215,224,242,0.07)] text-xs text-[#ECEFF6]">
+                  <span>{t('hideInstalledLabel')}</span>
+                  <input
+                    type="checkbox"
+                    checked={hideInstalled}
+                    onChange={(e) => setHideInstalled(e.target.checked)}
+                    className="accent-[#D4AF6A]"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={fetchFeed}
+            className="btn-obsidian flex h-8 w-8 items-center justify-center rounded-lg"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#D4AF6A]' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              window.silverium.openExternal(
+                `https://gamebanana.com/games/${SILVERIUM_BRANDING.gameBananaGameId}`
+              )
+            }
+            className="btn-obsidian hidden md:inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+          >
+            <span>GameBanana</span>
+            <ExternalLink className="h-3 w-3 text-[#D4AF6A]" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split: Categories & Character Filter Rail + Mod Gallery */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="flex w-60 shrink-0 flex-col border-r border-[rgba(215,224,242,0.07)] bg-[#111318]">
+          <div className="space-y-1 border-b border-[rgba(215,224,242,0.06)] p-2.5">
+            <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#5E6576]">
+              {t('categories')}
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 setSelectedCategoryId(undefined);
                 setPage(1);
               }}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium transition-all ${
+              className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2 text-left text-xs font-medium transition ${
                 selectedCategoryId === undefined
-                  ? 'bg-[#e5c17b]/15 text-[#e5c17b] border border-[#e5c17b]/35'
-                  : 'text-[#dfe6f6]/80 hover:bg-[#12172a] hover:text-[#dfe6f6] border border-transparent'
+                  ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+                  : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
               }`}
             >
-              <span>All Mods</span>
+              <span className="flex items-center gap-2 truncate">
+                <Layers className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                <span className="truncate">{t('allSubmissions')}</span>
+              </span>
               {total > 0 && selectedCategoryId === undefined && (
-                <span className="rounded bg-[#090b14]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#e5c17b]">
-                  {total}
-                </span>
+                <span className="font-mono text-[10px] text-[#D4AF6A]">{total}</span>
               )}
             </button>
 
@@ -201,27 +415,100 @@ export function DiscoverView() {
                     setSelectedCategoryId(cat.id);
                     setPage(1);
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium transition-all ${
+                  className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-1.5 text-left text-xs transition ${
                     active
-                      ? 'bg-[#e5c17b]/15 text-[#e5c17b] border border-[#e5c17b]/35'
-                      : 'text-[#8f9bbd] hover:bg-[#12172a] hover:text-[#dfe6f6] border border-transparent'
+                      ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] font-medium text-[#ECEFF6]'
+                      : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
                   }`}
                 >
                   <span className="truncate">{cat.name}</span>
-                  <span className="ml-2 shrink-0 rounded bg-[#090b14]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#8f9bbd]">
+                  <span className="ml-2 shrink-0 font-mono text-[10px] text-[#5E6576]">
                     {cat.itemCount}
                   </span>
                 </button>
               );
             })}
-          </nav>
+          </div>
 
-          {/* Quick Silver Palace Character Search Chips */}
-          <div className="border-t border-[#dfe6f6]/10 pt-4">
-            <div className="mb-2.5 flex items-center justify-between px-1">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#8f9bbd]">
-                Quick Character Search
-              </span>
+          <div className="flex items-center justify-between px-3.5 pt-2.5 pb-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#5E6576]">
+              {t('filterByChar')}
+            </span>
+            {activeSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput('');
+                  setActiveSearch('');
+                  setPage(1);
+                }}
+                className="text-[10px] text-[#D4AF6A] hover:underline"
+              >
+                {t('clear')}
+              </button>
+            )}
+          </div>
+
+          <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3">
+            {playableCast.map((char) => {
+              const cleanEnName = char.name.replace(/\s*\(.*?\)\s*/g, '').trim();
+              const loc = localizeChar(char);
+              const selected = activeSearch.toLowerCase() === cleanEnName.toLowerCase();
+              const meta = ATTRIBUTE_META[char.attribute] ?? ATTRIBUTE_META.Neutral;
+
+              return (
+                <button
+                  key={char.id}
+                  type="button"
+                  onClick={() => handleCharacterClick(char.name)}
+                  className={`flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-left transition ${
+                    selected
+                      ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+                      : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
+                  }`}
+                >
+                  <div className="relative shrink-0">
+                    <div
+                      className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-[rgba(215,224,242,0.12)] bg-[#161820] font-display text-[10px] font-semibold"
+                      style={{ color: meta.color }}
+                    >
+                      {char.avatarUrl && !failedAvatars[char.id] ? (
+                        <img
+                          src={char.avatarUrl}
+                          alt={loc.name}
+                          loading="lazy"
+                          onError={() =>
+                            setFailedAvatars((prev) => ({ ...prev, [char.id]: true }))
+                          }
+                          className="h-full w-full object-cover object-top"
+                        />
+                      ) : (
+                        loc.name.slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[#111318]"
+                      style={{ backgroundColor: meta.color }}
+                    />
+                  </div>
+                  <span className="truncate text-xs font-medium">{loc.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Scrollable Discover Gallery */}
+        <div className="flex-1 overflow-y-auto p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-sm font-semibold tracking-wide text-[#ECEFF6]">
+                {activeSearch
+                  ? `"${activeSearch}"`
+                  : selectedCategoryId !== undefined
+                    ? categories.find((c) => c.id === selectedCategoryId)?.name || t('categories')
+                    : t('communityReleases')}
+              </h2>
               {activeSearch && (
                 <button
                   type="button"
@@ -230,259 +517,65 @@ export function DiscoverView() {
                     setActiveSearch('');
                     setPage(1);
                   }}
-                  className="text-[10px] text-[#e5c17b] hover:underline"
+                  className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:text-[#ECEFF6]"
                 >
-                  Clear
+                  {t('clear')} ×
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_CHARACTER_CHIPS.map((char) => {
-                const cleanName = char.name.replace(/\s*\(.*?\)\s*/g, '').trim();
-                const isSelected = activeSearch.toLowerCase() === cleanName.toLowerCase();
-                const attrMeta = ATTRIBUTE_META[char.attribute];
-                return (
-                  <button
-                    key={char.id}
-                    type="button"
-                    onClick={() => handleCharacterChipClick(char.name)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border transition-all ${
-                      isSelected
-                        ? 'bg-[#e5c17b]/20 border-[#e5c17b]/55 text-[#e5c17b]'
-                        : 'bg-[#12172a]/70 border-[#dfe6f6]/10 text-[#dfe6f6]/80 hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]'
-                    }`}
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: attrMeta?.color ?? char.accentColor }}
-                    />
-                    <span className="truncate max-w-[115px]">{cleanName}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </aside>
 
-      {/* Main Discover Content */}
-      <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
-        {/* Header & Filter Bar */}
-        <header className="shrink-0 border-b border-[#dfe6f6]/10 bg-[#0f1324]/85 backdrop-blur-md px-6 py-4 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e5c17b]/12 border border-[#e5c17b]/30 text-[#e5c17b]">
-                <Compass className="h-4 w-4" />
-              </div>
-              <div>
-                <h1 className="font-serif text-lg font-semibold tracking-wide text-[#dfe6f6]">
-                  Discover Silver Palace Mods
-                </h1>
-                <p className="text-xs text-[#8f9bbd]">
-                  Live GameBanana Archive • 1-Click Download & Auto-Install
-                </p>
-              </div>
-            </div>
-
-            {/* Search Input + Gold Search Button */}
-            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8f9bbd]" />
-                <input
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search characters, skins, UI..."
-                  className="w-64 rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 pl-8 pr-7 py-1.5 text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/60 focus:border-[#e5c17b]/60 focus:outline-none"
-                />
-                {searchInput && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchInput('');
-                      setActiveSearch('');
-                      setPage(1);
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8f9bbd] hover:text-[#dfe6f6]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] shadow-[0_2px_12px_rgba(229,193,123,0.25)] hover:brightness-110 transition-all"
-              >
-                Search
-              </button>
-              <button
-                type="button"
-                onClick={fetchFeed}
-                title="Refresh feed"
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#12172a] border border-[#dfe6f6]/12 text-[#8f9bbd] hover:text-[#e5c17b] hover:border-[#e5c17b]/35 transition-colors"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#e5c17b]' : ''}`} />
-              </button>
-            </form>
+            <span className="font-mono text-xs text-[#5E6576]">
+              {loading
+                ? '…'
+                : `${displayedItems.length}${total > 0 ? ` / ${total.toLocaleString()}` : ''}`}
+            </span>
           </div>
 
-          {/* Filter Pills, NSFW Segmented Control, Hide Installed, Sort */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'ALL MODS' },
-                  { id: 'top', label: 'TOP' },
-                  { id: 'featured', label: 'FEATURED' },
-                  { id: 'newest', label: 'NEWEST' },
-                  { id: 'installed', label: 'INSTALLED' },
-                ] as const
-              ).map((pill) => {
-                const active = activePill === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => {
-                      setActivePill(pill.id);
-                      setPage(1);
-                    }}
-                    className={`rounded-full px-3 py-1 text-[11px] font-semibold tracking-wider transition-all border ${
-                      active
-                        ? 'bg-[#e5c17b]/20 border-[#e5c17b]/55 text-[#e5c17b]'
-                        : 'bg-[#12172a]/70 border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6] hover:border-[#dfe6f6]/25'
-                    }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Right Controls */}
-            <div className="flex flex-wrap items-center gap-3">
-              {/* NSFW Filter Segmented Control */}
-              <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] text-[#8f9bbd]">
-                  <EyeOff className="h-3 w-3" />
-                  NSFW:
-                </span>
-                <div className="inline-flex rounded-lg bg-[#090b14] border border-[#dfe6f6]/12 p-0.5">
-                  {(
-                    [
-                      { id: 'blur', label: 'Blur' },
-                      { id: 'hide', label: 'Hide' },
-                      { id: 'show', label: 'Off' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleNsfwChange(opt.id)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-all ${
-                        nsfwMode === opt.id
-                          ? 'bg-[#e5c17b]/20 text-[#e5c17b]'
-                          : 'text-[#8f9bbd] hover:text-[#dfe6f6]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Hide Installed Toggle */}
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#8f9bbd] hover:text-[#dfe6f6]">
-                <input
-                  type="checkbox"
-                  checked={hideInstalled}
-                  onChange={(e) => setHideInstalled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#dfe6f6]/25 bg-[#090b14] accent-[#e5c17b]"
-                />
-                <span>Hide Installed</span>
-              </label>
-
-              {/* Sort Dropdown */}
-              <div className="flex items-center gap-1.5">
-                <Filter className="h-3.5 w-3.5 text-[#8f9bbd]" />
-                <select
-                  value={sort}
-                  onChange={(e) => {
-                    setSort(e.target.value);
-                    if (activePill === 'top' || activePill === 'newest') {
-                      setActivePill('all');
-                    }
-                    setPage(1);
-                  }}
-                  className="rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 px-2.5 py-1 text-xs text-[#dfe6f6] focus:border-[#e5c17b]/60 focus:outline-none"
-                >
-                  {SORT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        {/* Scrollable Grid */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
           {loading ? (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="overflow-hidden rounded-xl bg-[#12172a]/60 border border-[#dfe6f6]/10 animate-pulse"
+                  className="overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] animate-pulse"
                 >
-                  <div className="aspect-[16/10] bg-[#182038]" />
-                  <div className="p-4 space-y-3">
-                    <div className="h-3 w-24 rounded bg-[#1f2947]" />
-                    <div className="h-4 w-3/4 rounded bg-[#1f2947]" />
-                    <div className="h-8 w-full rounded-lg bg-[#1f2947]" />
+                  <div className="aspect-[16/9] bg-[#1D202A]" />
+                  <div className="space-y-2.5 p-3.5">
+                    <div className="h-3.5 w-3/4 rounded bg-[#1D202A]" />
+                    <div className="h-3 w-1/2 rounded bg-[#1D202A]" />
+                    <div className="h-7 w-full rounded-lg bg-[#1D202A]" />
                   </div>
                 </div>
               ))}
             </div>
           ) : error ? (
-            <div className="mx-auto my-16 flex max-w-md flex-col items-center rounded-2xl bg-[#12172a]/80 border border-[#e05263]/30 p-8 text-center">
-              <Sparkles className="h-8 w-8 text-[#e05263] mb-3" />
-              <h3 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                Unable to Load GameBanana Feed
-              </h3>
-              <p className="mt-1.5 text-xs text-[#8f9bbd]">{error}</p>
+            <div className="mx-auto my-14 flex max-w-md flex-col items-center rounded-[14px] border border-[#E26D6D]/35 bg-[#161820] p-8 text-center">
+              <Sparkles className="mb-3 h-7 w-7 text-[#E26D6D]" />
+              <p className="text-xs text-[#9BA3B5]">{error}</p>
               <button
                 type="button"
                 onClick={fetchFeed}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#e5c17b]/20 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/30 transition-colors"
+                className="btn-gold mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                Retry Connection
+                <span>Retry</span>
               </button>
             </div>
           ) : displayedItems.length === 0 ? (
-            <div className="mx-auto my-16 flex max-w-md flex-col items-center rounded-2xl bg-[#12172a]/70 border border-[#dfe6f6]/10 p-8 text-center">
-              <Compass className="h-8 w-8 text-[#e5c17b]/60 mb-3" />
-              <h3 className="font-serif text-base font-semibold text-[#dfe6f6]">
-                No Matching Mods Found
+            <div className="mx-auto my-14 flex max-w-md flex-col items-center rounded-[14px] border border-dashed border-[rgba(215,224,242,0.12)] bg-[#161820]/60 p-8 text-center">
+              <Compass className="mb-3 h-7 w-7 text-[#5E6576]" />
+              <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
+                {t('noSubmissions')}
               </h3>
-              <p className="mt-1.5 text-xs text-[#8f9bbd]">
-                {activeSearch
-                  ? `No Silver Palace submissions matched "${activeSearch}" on this page.`
-                  : 'Try adjusting your category, NSFW filter, or search criteria.'}
-              </p>
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="mt-4 rounded-lg bg-[#1a223d] border border-[#dfe6f6]/15 px-4 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
+                className="btn-obsidian mt-4 rounded-lg px-4 py-2 text-xs font-medium"
               >
-                Reset Filters
+                {t('resetFilters')}
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {displayedItems.map((item) => (
                 <DiscoverCard
                   key={item.id}
@@ -496,13 +589,11 @@ export function DiscoverView() {
             </div>
           )}
 
-          {/* Pagination Footer */}
           {!loading && !error && (items.length > 0 || page > 1) && (
-            <div className="mt-8 flex items-center justify-between border-t border-[#dfe6f6]/10 pt-4">
-              <span className="text-xs text-[#8f9bbd]">
-                Showing <span className="text-[#dfe6f6] font-medium">{displayedItems.length}</span>{' '}
-                {displayedItems.length === 1 ? 'mod' : 'mods'} on Page {page}
-                {total > 0 ? ` • ${total.toLocaleString()} total in archive` : ''}
+            <div className="mt-7 flex items-center justify-between border-t border-[rgba(215,224,242,0.07)] pt-4">
+              <span className="font-mono text-xs text-[#9BA3B5]">
+                #{page}
+                {total > 0 ? ` • ${total.toLocaleString()}` : ''}
               </span>
 
               <div className="flex items-center gap-2">
@@ -510,21 +601,21 @@ export function DiscoverView() {
                   type="button"
                   disabled={page <= 1 || loading}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="btn-obsidian inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  Previous
+                  <span>{t('prevPage')}</span>
                 </button>
-                <span className="rounded-lg bg-[#0f1324] border border-[#e5c17b]/25 px-3 py-1.5 font-mono text-xs text-[#e5c17b]">
+                <span className="rounded-lg border border-[#D4AF6A]/35 bg-[#161820] px-3 py-1.5 font-mono text-xs font-semibold text-[#D4AF6A]">
                   {page}
                 </span>
                 <button
                   type="button"
                   disabled={isComplete || loading}
                   onClick={() => setPage((p) => p + 1)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="btn-obsidian inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium"
                 >
-                  Next
+                  <span>{t('nextPage')}</span>
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -533,7 +624,6 @@ export function DiscoverView() {
         </div>
       </div>
 
-      {/* Mod Detail Modal */}
       {selectedMod && (
         <ModDetailModal
           modId={selectedMod.id}

@@ -1,128 +1,260 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  CloudDownload,
   Compass,
+  FlaskConical,
   Heart,
   Library,
+  Palette,
   Settings,
-  Zap,
+  ShieldCheck,
 } from 'lucide-react';
 import type { NavTab } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
+import type { TranslationKeys } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
-const NAV_ITEMS: {
+const MENU_ITEMS: Array<{
   id: NavTab;
-  label: string;
-  subtitle: string;
+  labelKey: TranslationKeys;
+  shortKey: TranslationKeys;
   icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'library', label: 'MOD VAULT', subtitle: 'Installed Skins', icon: Library },
-  { id: 'discover', label: 'DISCOVER', subtitle: 'GameBanana Hub', icon: Compass },
-  { id: 'live', label: 'PAK & GRAPHICS', subtitle: 'Pak Loader & FPS', icon: Zap },
-  { id: 'settings', label: 'SETTINGS', subtitle: 'Paths & Modes', icon: Settings },
+}> = [
+  { id: 'library', labelKey: 'navVault', shortKey: 'navVaultShort', icon: Library },
+  { id: 'discover', labelKey: 'navDiscover', shortKey: 'navDiscoverShort', icon: Compass },
+  { id: 'live', labelKey: 'navFilters', shortKey: 'navFiltersShort', icon: Palette },
+  { id: 'settings', labelKey: 'navSettings', shortKey: 'navSettingsShort', icon: Settings },
 ];
 
 export function Sidebar() {
-  const { activeTab, setActiveTab, mods, clashes, openSupportModal } = useApp();
+  const {
+    t,
+    activeTab,
+    setActiveTab,
+    mods,
+    clashes,
+    troubleshooterOpen,
+    setTroubleshooterOpen,
+    setGuidesOpen,
+    setTransparencyOpen,
+    handleSyncCloudDb,
+    openSupportModal,
+  } = useApp();
 
-  const activeCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
-  const totalCount = mods.length;
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('silverium.railCollapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('silverium.railCollapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const activeModsCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col justify-between border-r border-[#e5c17b]/15 bg-[#0b0e1a]/95 p-3.5">
-      <div>
-        {/* Detective Archive Emblem */}
-        <div className="victorian-frame rounded-xl border border-[#e5c17b]/20 bg-[#12172a]/75 p-3.5">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="./icon.png"
-              alt="Silverium"
-              className="h-10 w-10 shrink-0 rounded-lg border border-[#e5c17b]/45 object-cover shadow-md"
-            />
-            <div className="min-w-0">
-              <div className="font-display text-xs font-semibold tracking-[0.14em] text-[#dfe6f6]">
-                SILVERIUM
-              </div>
-              <div className="text-[10px] text-[#e5c17b]/90">
-                {SILVERIUM_BRANDING.gameTitle} • {SILVERIUM_BRANDING.creatorLabel}
-              </div>
-            </div>
-          </div>
-
-          <div className="gold-divider my-2.5" />
-
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[#8f9bbd]">Active Mods</span>
-            <span className="font-mono font-semibold text-[#e5c17b]">
-              {activeCount} <span className="text-[#8f9bbd]/70">/ {totalCount}</span>
-            </span>
-          </div>
-          {clashes.length > 0 && (
-            <div className="mt-1 flex items-center justify-between text-[11px]">
-              <span className="text-amber-300/90">Conflicts</span>
-              <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                {clashes.length}
+    <aside
+      className={`flex shrink-0 flex-col justify-between border-r border-[rgba(215,224,242,0.06)] bg-[#111318] py-3 transition-all duration-200 ${
+        collapsed ? 'w-[68px] px-2' : 'w-[196px] px-3'
+      }`}
+    >
+      <div className="space-y-5">
+        {/* MENU Header + Collapse Circle */}
+        <div>
+          <div
+            className={`mb-2 flex items-center ${
+              collapsed ? 'justify-center' : 'justify-between px-2'
+            }`}
+          >
+            {!collapsed && (
+              <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#5E6576]">
+                {t('menu')}
               </span>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              onClick={toggleCollapse}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-[rgba(215,224,242,0.1)] bg-[#161820] text-[#9BA3B5] transition hover:border-[#D4AF6A]/45 hover:text-[#ECEFF6]"
+            >
+              {collapsed ? (
+                <ChevronRight className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronLeft className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          <nav className="space-y-1">
+            {MENU_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={collapsed ? t(item.labelKey) : undefined}
+                  className={`group relative flex w-full items-center rounded-[10px] transition-all ${
+                    collapsed
+                      ? 'flex-col justify-center gap-1 py-2.5 px-1'
+                      : 'justify-between px-3 py-2.5 text-left'
+                  } ${
+                    isActive
+                      ? 'border border-[rgba(212,175,106,0.42)] bg-gradient-to-r from-[rgba(212,175,106,0.14)] via-[#1A1D26] to-[#14161E] text-[#ECEFF6] shadow-sm'
+                      : 'border border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
+                  }`}
+                >
+                  {isActive && !collapsed && (
+                    <span className="absolute -left-[5px] top-1/2 -translate-y-1/2 h-2 w-2 rotate-45 border border-[#D4AF6A] bg-[#D4AF6A] shadow-[0_0_8px_rgba(212,175,106,0.75)]" />
+                  )}
+
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition ${
+                        isActive ? 'text-[#D4AF6A]' : 'text-[#9BA3B5] group-hover:text-[#ECEFF6]'
+                      }`}
+                    />
+                    {collapsed ? (
+                      <span className="text-[9px] font-medium tracking-wide">
+                        {t(item.shortKey)}
+                      </span>
+                    ) : (
+                      <span className="truncate text-[13px] font-medium">{t(item.labelKey)}</span>
+                    )}
+                  </div>
+
+                  {!collapsed && item.id === 'library' && mods.length > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                        activeModsCount > 0
+                          ? 'bg-[#D4AF6A]/15 text-[#D4AF6A]'
+                          : 'bg-white/[0.04] text-[#5E6576]'
+                      }`}
+                    >
+                      {activeModsCount}/{mods.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="mt-4 space-y-1.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
-                  isActive
-                    ? 'border border-[#e5c17b]/30 bg-gradient-to-r from-[#e5c17b]/15 via-[#171e36]/80 to-transparent text-[#dfe6f6]'
-                    : 'border border-transparent text-[#8f9bbd] hover:bg-white/[0.04] hover:text-[#dfe6f6]'
-                }`}
-              >
-                {isActive && (
-                  <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r-full bg-[#e5c17b] shadow-[0_0_8px_#e5c17b]" />
-                )}
-                <Icon
-                  className={`h-4 w-4 shrink-0 transition ${
-                    isActive ? 'text-[#e5c17b]' : 'text-[#8f9bbd] group-hover:text-[#dfe6f6]'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold tracking-[0.1em]">{item.label}</div>
-                  <div className="truncate text-[10px] text-[#8f9bbd]">{item.subtitle}</div>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
+        {/* SYSTEM Secondary Utilities */}
+        <div>
+          {!collapsed ? (
+            <div className="mb-2 flex items-center gap-2 px-2">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#5E6576]">
+                {t('system')}
+              </span>
+              <span className="h-px flex-1 bg-[rgba(215,224,242,0.06)]" />
+            </div>
+          ) : (
+            <div className="mx-auto my-2 h-px w-8 bg-[rgba(215,224,242,0.08)]" />
+          )}
+
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setTroubleshooterOpen(!troubleshooterOpen)}
+              title={t('diagnostics')}
+              className={`flex w-full items-center rounded-lg transition ${
+                collapsed ? 'justify-center py-2' : 'justify-between px-3 py-2 text-xs'
+              } ${
+                troubleshooterOpen
+                  ? 'bg-[#D4AF6A]/14 text-[#f3d999]'
+                  : 'text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <FlaskConical className="h-3.5 w-3.5 text-[#9BA3B5]" />
+                {!collapsed && <span>{t('diagnostics')}</span>}
+              </span>
+              {!collapsed && clashes.length > 0 && (
+                <span className="rounded-full bg-[#E26D6D]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#E26D6D]">
+                  {clashes.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSyncCloudDb}
+              title={t('updates')}
+              className={`flex w-full items-center gap-2.5 rounded-lg text-xs text-[#9BA3B5] transition hover:bg-white/[0.03] hover:text-[#ECEFF6] ${
+                collapsed ? 'justify-center py-2' : 'px-3 py-2'
+              }`}
+            >
+              <CloudDownload className="h-3.5 w-3.5 text-[#9BA3B5]" />
+              {!collapsed && <span>{t('updates')}</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setGuidesOpen(true)}
+              title={t('guides')}
+              className={`flex w-full items-center gap-2.5 rounded-lg text-xs text-[#9BA3B5] transition hover:bg-white/[0.03] hover:text-[#ECEFF6] ${
+                collapsed ? 'justify-center py-2' : 'px-3 py-2'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#9BA3B5]" />
+              {!collapsed && <span>{t('guides')}</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTransparencyOpen(true)}
+              title={t('about')}
+              className={`flex w-full items-center gap-2.5 rounded-lg text-xs text-[#9BA3B5] transition hover:bg-white/[0.03] hover:text-[#ECEFF6] ${
+                collapsed ? 'justify-center py-2' : 'px-3 py-2'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[#9BA3B5]" />
+              {!collapsed && <span>{t('about')}</span>}
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Bottom-left pinned Support Silverium Card */}
-      <div className="pt-3">
+      {/* Bottom Support Footer */}
+      <div className="pt-2 border-t border-[rgba(215,224,242,0.06)]">
         <button
+          type="button"
           onClick={openSupportModal}
-          className="victorian-frame group w-full rounded-xl border border-[#e5c17b]/35 bg-gradient-to-br from-[#e5c17b]/15 via-[#161c33]/90 to-[#0d1122]/95 p-3.5 text-left shadow-lg backdrop-blur-md transition hover:border-[#e5c17b]/65 hover:shadow-[#e5c17b]/10"
+          title={t('supportCreator')}
+          className={`group flex w-full items-center rounded-[10px] border border-[rgba(212,175,106,0.24)] bg-[#161820] transition hover:border-[#D4AF6A]/55 hover:bg-[#1D202A] ${
+            collapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2.5'
+          }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e5c17b]">
-              <Heart className="h-3.5 w-3.5 fill-[#e5c17b]/30 text-[#e5c17b] transition group-hover:scale-110" />
-              Support {SILVERIUM_BRANDING.creatorName}
-            </span>
-            <span className="rounded-full border border-[#e5c17b]/30 bg-[#e5c17b]/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#e5c17b]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Heart className="h-3.5 w-3.5 shrink-0 fill-[#D4AF6A]/25 text-[#D4AF6A] transition group-hover:scale-110" />
+            {!collapsed && (
+              <div className="min-w-0 text-left">
+                <div className="text-xs font-semibold text-[#ECEFF6]">{t('supportCreator')}</div>
+                <div className="truncate text-[10px] text-[#9BA3B5]">Patreon • Ko-fi • Discord</div>
+              </div>
+            )}
+          </div>
+          {!collapsed && (
+            <span className="font-mono text-[10px] text-[#D4AF6A]">
               v{SILVERIUM_BRANDING.version}
             </span>
-          </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-[#b8c4e0]">
-            Back {SILVERIUM_BRANDING.creatorName}&apos;s independent Silver Palace modding tools,
-            1.0.1.11+ Pak Runtime, and 3D Outfit Viewer updates.
-          </p>
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#e5c17b]/15 pt-2 text-[10px] font-medium text-[#e5c17b]">
-            <span>Patreon • Ko-fi • Discord</span>
-            <span className="transition group-hover:translate-x-0.5">→</span>
-          </div>
+          )}
         </button>
       </div>
     </aside>

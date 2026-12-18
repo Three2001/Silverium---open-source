@@ -5,6 +5,8 @@ import * as path from 'node:path';
 import type {
   DownloadProgressEvent,
   GameLiveStatus,
+  GraphicsEnhancerConfig,
+  GraphicsInstallProgress,
   LaunchTarget,
   LibrarySnapshot,
   ModdingMode,
@@ -69,6 +71,13 @@ import {
   getUe5Tweaks,
   restoreUe5ConfigBackup,
 } from './services/ue5Optimizer';
+import {
+  applyGraphicsSettings,
+  getGraphicsStatus,
+  importReshadePresetFile,
+  installOrUpdateGraphics,
+  syncGraphicsStackForMode,
+} from './services/graphicsEnhancer';
 import { autoFixMod } from './services/modFixer';
 import { inspectModAssets } from './services/modInspector';
 import { refreshDiscordRpc, startDiscordRpc, stopDiscordRpc } from './services/discordRpc';
@@ -171,6 +180,7 @@ function registerIpcHandlers(): void {
     }
     if (partial.ue5PakModsPath !== undefined || partial.win64PluginsPath !== undefined) {
       void syncPatternsToDisk(updated);
+      void syncGraphicsStackForMode(updated.moddingMode || 'hybrid', updated);
     }
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
@@ -191,6 +201,7 @@ function registerIpcHandlers(): void {
     const detected = detectSilverPalacePaths(preservedSettings);
     const saved = saveConfig(detected);
     void syncPatternsToDisk(saved);
+    void syncGraphicsStackForMode(saved.moddingMode || 'hybrid', saved);
     sendToRenderer('game:status', getCachedGameStatus());
     return saved;
   });
@@ -230,6 +241,7 @@ function registerIpcHandlers(): void {
     }
     const updated = locateGameRoot(target);
     void syncPatternsToDisk(updated);
+    void syncGraphicsStackForMode(updated.moddingMode || 'hybrid', updated);
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
   });
@@ -420,7 +432,7 @@ function registerIpcHandlers(): void {
       }
     ) =>
       gbDownloadAndInstall(params, (event: DownloadProgressEvent) => {
-        sendToRenderer('download:progress', event);
+        sendToRenderer('gb:downloadProgress', event);
       })
   );
 
@@ -433,6 +445,42 @@ function registerIpcHandlers(): void {
   ipcMain.handle('ue5:getTweaks', () => getUe5Tweaks());
   ipcMain.handle('ue5:applyTweaks', (_e, tweakIds: string[]) => applyUe5Tweaks(tweakIds));
   ipcMain.handle('ue5:restoreBackup', () => restoreUe5ConfigBackup());
+
+  // Client-Side Graphics Enhancer (OptiScaler + Official Signed ReShade)
+  ipcMain.handle('graphics:getStatus', () => getGraphicsStatus());
+  ipcMain.handle(
+    'graphics:install',
+    async (_e, target: 'optiscaler' | 'reshade' | 'both') => {
+      const res = await installOrUpdateGraphics(target, (evt: GraphicsInstallProgress) => {
+        sendToRenderer('graphics:progress', evt);
+      });
+      sendToRenderer('game:status', getCachedGameStatus());
+      return res;
+    }
+  );
+  ipcMain.handle(
+    'graphics:apply',
+    async (_e, patch: Partial<GraphicsEnhancerConfig>) => {
+      const res = await applyGraphicsSettings(patch, (evt: GraphicsInstallProgress) => {
+        sendToRenderer('graphics:progress', evt);
+      });
+      sendToRenderer('game:status', getCachedGameStatus());
+      return res;
+    }
+  );
+  ipcMain.handle('graphics:importPreset', async () => {
+    const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+      title: 'Import ReShade Preset (.ini)',
+      properties: ['openFile'],
+      filters: [{ name: 'ReShade Preset', extensions: ['ini'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { ok: false, status: getGraphicsStatus() };
+    }
+    const res = await importReshadePresetFile(result.filePaths[0], true);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
 }
 
 function sleep(ms: number): Promise<void> {

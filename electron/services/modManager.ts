@@ -40,6 +40,11 @@ import {
   withdrawBundledPakRuntime,
 } from './liveReload';
 import { syncPatternsToDisk } from './runtimePatterns';
+import {
+  importReshadePresetFile,
+  isLikelyReshadePresetIni,
+  syncGraphicsStackForMode,
+} from './graphicsEnhancer';
 
 const execFileAsync = promisify(execFile);
 
@@ -53,12 +58,19 @@ const PROTECTED_WIN64_FILES = new Set([
   'tbb.dll',
   'tbb12.dll',
   'tbbmalloc.dll',
-  // Silverium Runtime & ACE-blocked proxy guardrails
+  // Silverium Runtime, Managed Graphics Enhancers & ACE-blocked proxy guardrails
   'winmm.dll',
   'silveriumruntime.asi',
   'silveriumpatterns.json',
   'silveriumruntime.json',
   'silveriumruntime.log',
+  'optiscaler.asi',
+  'optiscaler.ini',
+  'optiscaler.log',
+  'reshade64.asi',
+  'reshade64.dll',
+  'reshade.ini',
+  'reshade.log',
   'universalsigbypasser.asi',
   'version.dll',
   'dxgi.dll',
@@ -1165,6 +1177,41 @@ export async function installModArchive(
       contentRoot = unwrapSingleNestedFolder(tempRoot);
     }
 
+    // Auto-route standalone or archived ReShade .ini presets straight into ReShade Studio
+    // so they never pollute 3DMigoto/XXMI folders
+    const extractedFiles = getAllFilesRecursive(contentRoot, 3);
+    const hasModBinariesOrBuffers = extractedFiles.some((f) =>
+      /\.(pak|utoc|ucas|asi|dll|ib|vb|buf|dds)$/i.test(f)
+    );
+    if (!hasModBinariesOrBuffers) {
+      const reshadePresetIni = extractedFiles.find((f) => isLikelyReshadePresetIni(f));
+      if (reshadePresetIni) {
+        const imported = await importReshadePresetFile(reshadePresetIni, true);
+        const now = new Date().toISOString();
+        return {
+          id: `reshade-preset-${Date.now().toString(36)}`,
+          name: `${baseDisplayName} (ReShade Preset)`,
+          folderName: imported.importedFile || path.basename(reshadePresetIni),
+          sourcePath: reshadePresetIni,
+          characterId: 'unassigned',
+          category: 'system',
+          format: 'unknown',
+          enabled: true,
+          favorite: false,
+          locked: false,
+          sizeBytes: fs.statSync(reshadePresetIni).size,
+          tags: ['ReShade Preset'],
+          author: meta?.authorName,
+          gbModId: meta?.gbModId,
+          shaderHashes: [],
+          iniKeybinds: [],
+          hasBackup: false,
+          installedAt: now,
+          updatedAt: now,
+        };
+      }
+    }
+
     let folderName = sanitizeFolderName(baseDisplayName);
     let destDir = path.join(cfg.managedLibraryPath, folderName);
     if (fs.existsSync(destDir)) {
@@ -1856,6 +1903,12 @@ export async function setModdingMode(mode: ModdingMode): Promise<{
     if (hasActivePak) {
       await deployBundledPakRuntime(cfg);
     }
+  }
+
+  // Sync Client-Side Graphics Enhancers (OptiScaler + Official Signed ReShade)
+  const gfxRes = await syncGraphicsStackForMode(mode, cfg);
+  if (!gfxRes.ok && gfxRes.error) {
+    warnings.push(gfxRes.error);
   }
 
   saveLibraryDb(db);

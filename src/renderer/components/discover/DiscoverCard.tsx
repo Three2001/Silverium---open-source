@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
+  Check,
   Download,
   Eye,
   EyeOff,
   Heart,
   Sparkles,
   User,
-  ExternalLink,
 } from 'lucide-react';
 import type { DownloadProgressEvent, GbModSummary } from '../../../shared/types';
+import { useApp } from '../../state/AppContext';
 
 interface DiscoverCardProps {
   item: GbModSummary;
@@ -30,10 +30,14 @@ function formatRelativeDate(timestampSec: number): string {
   if (!timestampSec) return '';
   const ms = timestampSec > 1e12 ? timestampSec : timestampSec * 1000;
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  if (diffSec < 2_592_000) return `${Math.floor(diffSec / 86400)}d ago`;
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`;
+  if (diffSec < 2_592_000) return `${Math.floor(diffSec / 86400)}d`;
+  return new Date(ms).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 export function DiscoverCard({
@@ -43,6 +47,7 @@ export function DiscoverCard({
   download,
   onSelect,
 }: DiscoverCardProps) {
+  const { t } = useApp();
   const [unblurred, setUnblurred] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -54,69 +59,58 @@ export function DiscoverCard({
   return (
     <article
       onClick={() => onSelect(item)}
-      className="group relative flex flex-col overflow-hidden rounded-xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 hover:border-[#e5c17b]/45 transition-all duration-300 cursor-pointer shadow-[0_12px_32px_rgba(4,6,14,0.45)] hover:shadow-[0_16px_40px_rgba(200,155,75,0.12)]"
+      className="group relative flex cursor-pointer flex-col overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] transition-all hover:border-[rgba(212,175,106,0.42)] hover:shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)]"
     >
-      {/* 16:10 Thumbnail */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#090b14]">
+      <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0D0E12]">
         {previewSrc && !imgError ? (
           <img
             src={previewSrc}
             alt={item.name}
             loading="lazy"
             onError={() => setImgError(true)}
-            className={`h-full w-full object-cover transition-all duration-500 ${
-              isBlurred
-                ? 'blur-xl scale-110 brightness-50'
-                : 'group-hover:scale-[1.04]'
+            className={`h-full w-full object-cover transition duration-300 ${
+              isBlurred ? 'scale-110 blur-xl brightness-50' : 'group-hover:scale-[1.03]'
             }`}
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#131930] via-[#0d1120] to-[#090b14] text-[#8f9bbd]/50">
-            <Sparkles className="h-7 w-7 text-[#e5c17b]/35 mb-2" />
-            <span className="text-[11px] tracking-[0.2em] uppercase font-serif">
-              Silverium Archive
+          <div className="flex h-full w-full flex-col items-center justify-center bg-[#111318] text-[#5E6576]">
+            <Sparkles className="mb-1.5 h-6 w-6 text-[#D4AF6A]/35" />
+            <span className="font-display text-[10px] uppercase tracking-[0.2em]">
+              Silver Palace
             </span>
           </div>
         )}
 
-        {/* Subtle bottom vignette */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0d1120]/90 via-[#0d1120]/30 to-transparent" />
+        <div className="pointer-events-none absolute left-2.5 top-2.5 z-10 flex items-center gap-1.5">
+          <span className="rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 px-2 py-0.5 text-[10px] font-semibold text-[#ECEFF6] backdrop-blur-md">
+            {item.categoryName || 'Mod'}
+          </span>
 
-        {/* Top-left badges */}
-        <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 z-10">
-          {isInstalled && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 backdrop-blur-md border border-emerald-400/35 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-              <CheckCircle2 className="h-3 w-3" />
-              Installed
+          {isInstalled ? (
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#5CC48A]/45 bg-[#0D0E12]/85 px-2 py-0.5 text-[10px] font-semibold text-[#5CC48A] backdrop-blur-md">
+              <Check className="h-3 w-3" />
+              {t('installedBadge')}
             </span>
-          )}
-          {item.wasFeatured && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#e5c17b]/20 backdrop-blur-md border border-[#e5c17b]/40 px-2.5 py-0.5 text-[11px] font-medium text-[#e5c17b]">
-              <Sparkles className="h-3 w-3" />
-              Featured
+          ) : item.wasFeatured ? (
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#D4AF6A]/45 bg-[#0D0E12]/85 px-2 py-0.5 text-[10px] font-semibold text-[#D4AF6A] backdrop-blur-md">
+              <Sparkles className="h-2.5 w-2.5" />
+              {t('featuredBadge')}
             </span>
-          )}
-          {item.isNsfw && !isBlurred && (
-            <span className="inline-flex items-center rounded-full bg-[#e05263]/20 backdrop-blur-md border border-[#e05263]/40 px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase text-[#f48b97]">
-              NSFW
-            </span>
-          )}
+          ) : null}
         </div>
 
-        {/* Top-right views & likes pill */}
-        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-2.5 rounded-full bg-[#090b14]/75 backdrop-blur-md border border-[#dfe6f6]/12 px-2.5 py-1 text-[11px] text-[#dfe6f6]/90">
-          <span className="inline-flex items-center gap-1" title={`${item.viewCount} views`}>
-            <Eye className="h-3 w-3 text-[#8f9bbd]" />
-            {formatCompactNumber(item.viewCount)}
-          </span>
-          <span className="h-2.5 w-px bg-[#dfe6f6]/15" />
-          <span className="inline-flex items-center gap-1" title={`${item.likeCount} likes`}>
-            <Heart className="h-3 w-3 text-[#e5c17b]" />
+        <div className="pointer-events-none absolute right-2.5 top-2.5 z-10 flex items-center gap-2 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12]/80 px-2 py-0.5 text-[10px] text-[#ECEFF6] backdrop-blur-md">
+          <span className="inline-flex items-center gap-1">
+            <Heart className="h-2.5 w-2.5 text-[#D4AF6A]" />
             {formatCompactNumber(item.likeCount)}
           </span>
+          <span className="text-[#5E6576]">•</span>
+          <span className="inline-flex items-center gap-1 text-[#9BA3B5]">
+            <Eye className="h-2.5 w-2.5" />
+            {formatCompactNumber(item.viewCount)}
+          </span>
         </div>
 
-        {/* NSFW frosted overlay */}
         {isBlurred && (
           <button
             type="button"
@@ -124,87 +118,53 @@ export function DiscoverCard({
               e.stopPropagation();
               setUnblurred(true);
             }}
-            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[#090b14]/65 backdrop-blur-md text-[#dfe6f6] hover:bg-[#090b14]/55 transition-colors"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 bg-[#0D0E12]/65 backdrop-blur-md transition hover:bg-[#0D0E12]/55"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#12172a]/90 border border-[#e5c17b]/35 text-[#e5c17b]">
-              <EyeOff className="h-4 w-4" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#D4AF6A]/40 bg-[#161820] text-[#D4AF6A]">
+              <EyeOff className="h-3.5 w-3.5" />
             </span>
-            <span className="text-xs font-medium tracking-wide text-[#dfe6f6]">
-              NSFW — Click to unblur
-            </span>
+            <span className="text-[11px] font-medium text-[#ECEFF6]">{t('clickToView')}</span>
           </button>
         )}
       </div>
 
-      {/* Card Content */}
-      <div className="flex flex-1 flex-col p-4 gap-3">
-        <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.15em]">
-          <span className="truncate text-[#e5c17b]/90 font-medium">
-            {item.categoryName || 'Mod'}
-          </span>
-          {item.version && (
-            <span className="shrink-0 rounded bg-[#dfe6f6]/8 px-1.5 py-0.5 font-mono text-[10px] text-[#8f9bbd]">
-              v{item.version.replace(/^v/i, '')}
+      <div className="flex flex-1 flex-col justify-between p-3.5">
+        <div>
+          <h3 className="truncate text-[13px] font-semibold text-[#ECEFF6] group-hover:text-[#f3d999] transition-colors">
+            {item.name}
+          </h3>
+          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#9BA3B5]">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {item.authorAvatar ? (
+                <img
+                  src={item.authorAvatar}
+                  alt={item.authorName}
+                  className="h-4 w-4 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <User className="h-3 w-3 shrink-0 text-[#5E6576]" />
+              )}
+              <span className="truncate">{item.authorName || 'Unknown'}</span>
+            </div>
+            <span className="shrink-0 text-[10px] text-[#5E6576]">
+              {formatRelativeDate(item.dateModified || item.dateAdded)}
             </span>
-          )}
-        </div>
-
-        <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#dfe6f6] group-hover:text-[#e5c17b] transition-colors">
-          {item.name}
-        </h3>
-
-        {/* Author & Date */}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-xs text-[#8f9bbd]">
-          <div className="flex min-w-0 items-center gap-2">
-            {item.authorAvatar ? (
-              <img
-                src={item.authorAvatar}
-                alt={item.authorName}
-                className="h-5 w-5 shrink-0 rounded-full object-cover border border-[#dfe6f6]/15"
-              />
-            ) : (
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1a223d] border border-[#dfe6f6]/10 text-[#8f9bbd]">
-                <User className="h-3 w-3" />
-              </span>
-            )}
-            <span className="truncate">{item.authorName || 'Unknown Author'}</span>
           </div>
-          <span className="shrink-0 text-[11px] text-[#8f9bbd]/75">
-            {formatRelativeDate(item.dateModified || item.dateAdded)}
-          </span>
         </div>
 
-        {/* Active Download Progress Bar */}
         {download && (
-          <div className="rounded-lg bg-[#090b14]/70 border border-[#dfe6f6]/10 p-2.5">
-            <div className="flex items-center justify-between text-[11px] mb-1.5">
-              <span
-                className={
-                  download.status === 'error'
-                    ? 'text-[#e05263] font-medium'
-                    : download.status === 'installed'
-                    ? 'text-emerald-400 font-medium'
-                    : 'text-[#e5c17b] font-medium'
-                }
-              >
-                {download.status === 'downloading' && 'Downloading archive…'}
-                {download.status === 'extracting' && 'Extracting & installing…'}
-                {download.status === 'installed' && 'Installed to Library'}
-                {download.status === 'error' && (download.error || 'Download failed')}
+          <div className="mt-2.5 space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-[#D4AF6A]">
+                {download.status === 'installed' ? t('installedBadge') : '…'}
               </span>
               {isDownloading && (
-                <span className="font-mono text-[#dfe6f6]">{Math.round(download.percent)}%</span>
+                <span className="font-mono text-[#ECEFF6]">{Math.round(download.percent)}%</span>
               )}
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b223c]">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-[#0D0E12]">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  download.status === 'error'
-                    ? 'bg-[#e05263]'
-                    : download.status === 'installed'
-                    ? 'bg-emerald-400'
-                    : 'bg-gradient-to-r from-[#c89b4b] to-[#e5c17b]'
-                }`}
+                className="h-full bg-[#D4AF6A] transition-all duration-200"
                 style={{
                   width: `${
                     download.status === 'installed'
@@ -217,31 +177,31 @@ export function DiscoverCard({
           </div>
         )}
 
-        {/* CTA Button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect(item);
-          }}
-          className={`flex w-full items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold tracking-wide transition-all ${
-            isInstalled
-              ? 'bg-[#1a223d]/80 border border-emerald-400/25 text-emerald-300 hover:bg-emerald-500/15'
-              : 'bg-gradient-to-r from-[#c89b4b]/20 to-[#e5c17b]/15 border border-[#e5c17b]/35 text-[#e5c17b] hover:from-[#c89b4b]/35 hover:to-[#e5c17b]/25 hover:border-[#e5c17b]/60'
-          }`}
-        >
-          {isInstalled ? (
-            <>
-              <ExternalLink className="h-3.5 w-3.5" />
-              View Details
-            </>
-          ) : (
-            <>
-              <Download className="h-3.5 w-3.5" />
-              View / Install
-            </>
-          )}
-        </button>
+        <div className="mt-3 flex items-center justify-between border-t border-[rgba(215,224,242,0.06)] pt-2.5">
+          <span className="font-mono text-[10px] text-[#5E6576]">
+            {item.version ? `v${item.version.replace(/^v/i, '')}` : `#${item.id}`}
+          </span>
+
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+              isInstalled
+                ? 'border border-[#5CC48A]/35 bg-[#5CC48A]/12 text-[#5CC48A]'
+                : 'border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/14 text-[#f3d999] group-hover:bg-[#D4AF6A] group-hover:text-[#0D0E12]'
+            }`}
+          >
+            {isInstalled ? (
+              <>
+                <Check className="h-3 w-3" />
+                <span>{t('viewFiles')}</span>
+              </>
+            ) : (
+              <>
+                <Download className="h-3 w-3" />
+                <span>{t('getMod')}</span>
+              </>
+            )}
+          </span>
+        </div>
       </div>
     </article>
   );

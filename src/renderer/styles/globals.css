@@ -3,18 +3,33 @@
 @tailwind utilities;
 
 :root {
-  --bg-void: #090b14;
-  --bg-deep: #0f1324;
-  --bg-glass: rgba(19, 24, 44, 0.78);
-  --bg-glass-strong: rgba(15, 19, 36, 0.92);
-  --gold-bright: #e5c17b;
-  --gold-antique: #c89b4b;
-  --gold-hairline: rgba(229, 193, 123, 0.22);
-  --gold-hairline-strong: rgba(229, 193, 123, 0.45);
-  --silver-primary: #dfe6f6;
-  --silver-muted: #8f9bbd;
-  --crimson: #e05263;
-  --emerald: #4ade80;
+  /* Argent Vault UI Tokens */
+  --bg-canvas: #0d0e12;
+  --bg-rail: #111318;
+  --bg-surface: #161820;
+  --bg-elevated: #1d202a;
+
+  /* Legacy aliases kept so modals & subviews transition seamlessly */
+  --bg-void: #0d0e12;
+  --bg-deep: #111318;
+  --bg-glass: rgba(22, 24, 32, 0.86);
+  --bg-glass-strong: rgba(17, 19, 24, 0.96);
+
+  --silver-primary: #eceff6;
+  --silver-secondary: #9ba3b5;
+  --silver-muted: #5e6576;
+
+  --brass-accent: #d4af6a;
+  --brass-glow: rgba(212, 175, 106, 0.14);
+  --gold-bright: #d4af6a;
+  --gold-antique: #b8914d;
+  --gold-hairline: rgba(215, 224, 242, 0.07);
+  --gold-hairline-strong: rgba(212, 175, 106, 0.42);
+
+  --status-safe: #5cc48a;
+  --status-conflict: #e26d6d;
+  --crimson: #e26d6d;
+  --emerald: #5cc48a;
 }
 
 @layer base {
@@ -25,18 +40,20 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: var(--bg-void);
+    background-color: var(--bg-canvas);
     color: var(--silver-primary);
-    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+    font-family: 'Inter', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
     overflow: hidden;
     user-select: none;
+    -webkit-font-smoothing: antialiased;
   }
 
   h1,
   h2,
-  .font-display {
-    font-family: 'Cinzel', Georgia, 'Times New Roman', serif;
-    letter-spacing: 0.03em;
+  .font-display,
+  .font-cinzel {
+    font-family: 'Cinzel', 'Cormorant Garamond', Georgia, serif;
+    letter-spacing: 0.025em;
   }
 
   code,
@@ -61,37 +78,43 @@
   -webkit-app-region: no-drag;
 }
 
-/* Silver Palace Nocturnal Background */
+/* Velvet Obsidian & Warm Alchemical Ambient Backdrop */
 .silverium-backdrop {
-  background-color: #090b14;
+  background-color: #0d0e12;
   background-image:
-    radial-gradient(ellipse 75% 45% at 50% -15%, rgba(200, 155, 75, 0.11), transparent 65%),
-    radial-gradient(ellipse 55% 40% at 95% 105%, rgba(62, 86, 158, 0.14), transparent 70%),
-    linear-gradient(180deg, rgba(15, 19, 36, 0.6) 0%, rgba(9, 11, 20, 0.95) 100%);
+    radial-gradient(ellipse 70% 42% at 52% -12%, rgba(212, 175, 106, 0.08), transparent 68%),
+    radial-gradient(ellipse 50% 38% at 96% 104%, rgba(120, 138, 178, 0.06), transparent 70%),
+    linear-gradient(180deg, #101217 0%, #0d0e12 100%);
 }
 
-/* Frosted Obsidian Glass Panels */
+/* Surface Hierarchy Over Heavy Borders */
+.argent-surface {
+  background-color: #161820;
+  border: 1px solid rgba(215, 224, 242, 0.07);
+}
+
+.argent-elevated {
+  background-color: #1d202a;
+  border: 1px solid rgba(215, 224, 242, 0.09);
+}
+
 .glass-panel {
   background: var(--bg-glass);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(229, 193, 123, 0.14);
-  box-shadow:
-    0 12px 36px -12px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 0 rgba(229, 193, 123, 0.08);
+  border: 1px solid rgba(215, 224, 242, 0.08);
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.72);
 }
 
 .glass-panel-elevated {
   background: var(--bg-glass-strong);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(229, 193, 123, 0.24);
-  box-shadow:
-    0 20px 54px -16px rgba(0, 0, 0, 0.85),
-    inset 0 1px 0 0 rgba(229, 193, 123, 0.14);
+  border: 1px solid rgba(212, 175, 106, 0.26);
+  box-shadow: 0 24px 56px -16px rgba(0, 0, 0, 0.85);
 }
 
-/* Victorian Minimalist Hairline Corner Accents */
+/* Subtle Victorian Corner Accents */
 .victorian-frame {
   position: relative;
 }
@@ -100,58 +123,58 @@
 .victorian-frame::after {
   content: '';
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   pointer-events: none;
-  border-color: rgba(229, 193, 123, 0.45);
+  border-color: rgba(212, 175, 106, 0.38);
   transition: border-color 180ms ease;
 }
 
 .victorian-frame::before {
   top: -1px;
   left: -1px;
-  border-top: 1px solid rgba(229, 193, 123, 0.45);
-  border-left: 1px solid rgba(229, 193, 123, 0.45);
+  border-top: 1px solid rgba(212, 175, 106, 0.38);
+  border-left: 1px solid rgba(212, 175, 106, 0.38);
 }
 
 .victorian-frame::after {
   bottom: -1px;
   right: -1px;
-  border-bottom: 1px solid rgba(229, 193, 123, 0.45);
-  border-right: 1px solid rgba(229, 193, 123, 0.45);
+  border-bottom: 1px solid rgba(212, 175, 106, 0.38);
+  border-right: 1px solid rgba(212, 175, 106, 0.38);
 }
 
 .victorian-frame:hover::before,
 .victorian-frame:hover::after {
-  border-color: rgba(229, 193, 123, 0.8);
+  border-color: rgba(212, 175, 106, 0.72);
 }
 
-/* Gold Hairline Divider */
+/* Hairline Brass Divider */
 .gold-divider {
   height: 1px;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(229, 193, 123, 0.28) 20%,
-    rgba(229, 193, 123, 0.45) 50%,
-    rgba(229, 193, 123, 0.28) 80%,
+    rgba(212, 175, 106, 0.22) 20%,
+    rgba(212, 175, 106, 0.4) 50%,
+    rgba(212, 175, 106, 0.22) 80%,
     transparent 100%
   );
 }
 
-/* Burnished Gold Primary Button */
+/* Burnished Brass Primary Button */
 .btn-gold {
-  background: linear-gradient(135deg, #e5c17b 0%, #c89b4b 100%);
-  color: #090b14;
+  background: linear-gradient(135deg, #dec082 0%, #c49b52 100%);
+  color: #0d0e12;
   font-weight: 600;
-  border: 1px solid rgba(245, 225, 181, 0.55);
-  box-shadow: 0 4px 18px -6px rgba(229, 193, 123, 0.45);
+  border: 1px solid rgba(242, 224, 184, 0.5);
+  box-shadow: 0 4px 16px -6px rgba(212, 175, 106, 0.4);
   transition: all 150ms ease;
 }
 
 .btn-gold:hover:not(:disabled) {
-  filter: brightness(1.07);
-  box-shadow: 0 6px 24px -6px rgba(229, 193, 123, 0.62);
+  filter: brightness(1.06);
+  box-shadow: 0 6px 22px -6px rgba(212, 175, 106, 0.58);
 }
 
 .btn-gold:disabled {
@@ -159,18 +182,46 @@
   cursor: not-allowed;
 }
 
+/* Silver Palace Chamfered Diamond CTA (Launcher Preset Style) */
+.btn-chamfer-gold {
+  position: relative;
+  background: linear-gradient(135deg, #e2c488 0%, #c49a50 100%);
+  color: #0d0e12;
+  font-weight: 700;
+  clip-path: polygon(8px 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0% 50%);
+  transition: all 150ms ease;
+}
+
+.btn-chamfer-gold:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.btn-chamfer-ghost {
+  position: relative;
+  background: #1b1e28;
+  color: #eceff6;
+  border: 1px solid rgba(215, 224, 242, 0.14);
+  clip-path: polygon(8px 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0% 50%);
+  transition: all 150ms ease;
+}
+
+.btn-chamfer-ghost:hover:not(:disabled) {
+  background: #232735;
+  color: #f3d999;
+}
+
 /* Subtle Obsidian Ghost Button */
 .btn-obsidian {
-  background: rgba(19, 24, 44, 0.72);
-  color: #dfe6f6;
-  border: 1px solid rgba(229, 193, 123, 0.16);
+  background: #161820;
+  color: #eceff6;
+  border: 1px solid rgba(215, 224, 242, 0.09);
   transition: all 150ms ease;
 }
 
 .btn-obsidian:hover:not(:disabled) {
-  background: rgba(28, 36, 64, 0.88);
-  border-color: rgba(229, 193, 123, 0.38);
-  color: #f5e1b5;
+  background: #1d202a;
+  border-color: rgba(212, 175, 106, 0.38);
+  color: #f3d999;
 }
 
 .btn-obsidian:disabled {
@@ -178,23 +229,23 @@
   cursor: not-allowed;
 }
 
-/* Sleek Thin Victorian Scrollbars */
+/* Ultra-Slim Scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(9, 11, 20, 0.5);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(143, 155, 189, 0.26);
+  background: rgba(155, 163, 181, 0.2);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(229, 193, 123, 0.5);
+  background: rgba(212, 175, 106, 0.48);
 }
 
 ::-webkit-scrollbar-corner {

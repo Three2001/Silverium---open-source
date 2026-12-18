@@ -1,6 +1,24 @@
-import React from 'react';
-import { ArrowUpCircle, Minus, Square, X, Zap } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowUpCircle,
+  Bell,
+  Check,
+  ChevronDown,
+  Cpu,
+  Globe,
+  Layers,
+  Minus,
+  Play,
+  Rocket,
+  Shield,
+  Sparkles,
+  Square,
+  Wand2,
+  X,
+} from 'lucide-react';
+import type { AppLanguage, LaunchTarget, ModdingMode } from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
+import { LANGUAGE_OPTIONS } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
 function isNewerVersion(remote: string | undefined, current: string): boolean {
@@ -24,118 +42,438 @@ function isNewerVersion(remote: string | undefined, current: string): boolean {
 }
 
 export function TitleBar() {
-  const { config, gameStatus, handleTriggerReload, setTransparencyOpen } = useApp();
+  const {
+    lang,
+    setLang,
+    t,
+    config,
+    updateConfig,
+    gameStatus,
+    handleSetModdingMode,
+    setTransparencyOpen,
+    notify,
+  } = useApp();
+
+  const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [busyMode, setBusyMode] = useState(false);
+  const [launching, setLaunching] = useState(false);
+
+  const menuRef = useRef<HTMLDivElement>(null);
+  const langRef = useRef<HTMLDivElement>(null);
+
   const hasUpdate = isNewerVersion(config?.latestRemoteVersion, SILVERIUM_BRANDING.version);
   const remoteCleanVersion = config?.latestRemoteVersion?.replace(/^v/i, '');
+  const preferredTarget: LaunchTarget = config?.preferredLaunchTarget || 'auto';
+  const activeMode: ModdingMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
+  const spmiReady = Boolean(gameStatus.spmiReady);
+  const pakRuntimeActive = Boolean(gameStatus.pakLoader?.canLoadUnsignedPaks);
+  const overlayHotkey = config?.overlayHotkey || '+';
+
+  const currentLangOption =
+    LANGUAGE_OPTIONS.find((opt) => opt.id === lang) || LANGUAGE_OPTIONS[0];
+
+  const modeOptions: Array<{
+    id: ModdingMode;
+    label: string;
+    tooltip: string;
+    dotColor: string;
+    activeClass: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      id: 'safe',
+      label: t('modeVanilla'),
+      tooltip: t('modeVanillaTip'),
+      dotColor: '#5CC48A',
+      activeClass: 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#9ef0c0]',
+      icon: Shield,
+    },
+    {
+      id: 'hybrid',
+      label: t('modeModded'),
+      tooltip: t('modeModdedTip'),
+      dotColor: '#D4AF6A',
+      activeClass: 'border-[#D4AF6A]/50 bg-[#D4AF6A]/18 text-[#f3d999]',
+      icon: Layers,
+    },
+    {
+      id: 'xxmi-only',
+      label: t('modeXxmi'),
+      tooltip: t('modeXxmiTip'),
+      dotColor: '#6ec8f5',
+      activeClass: 'border-[#6ec8f5]/45 bg-[#6ec8f5]/15 text-[#93ddfd]',
+      icon: Sparkles,
+    },
+  ];
+
+  const launchLabels: Record<LaunchTarget, string> = {
+    auto: t('smartPlay'),
+    launcher: t('officialLauncher'),
+    xxmi: t('xxmiLoader'),
+    client: t('directClient'),
+  };
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setLaunchMenuOpen(false);
+      }
+      if (langRef.current && !langRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const onSelectMode = async (mode: ModdingMode) => {
+    if (mode === activeMode || busyMode) return;
+    setBusyMode(true);
+    try {
+      await handleSetModdingMode(mode);
+    } finally {
+      setBusyMode(false);
+    }
+  };
+
+  const handleSelectLanguage = async (nextLang: AppLanguage) => {
+    setLangMenuOpen(false);
+    if (nextLang === lang) return;
+    await setLang(nextLang);
+    const chosen = LANGUAGE_OPTIONS.find((o) => o.id === nextLang);
+    if (chosen) {
+      notify(`${chosen.label} (${chosen.gameTitle})`, 'info');
+    }
+  };
+
+  const handleToggleOverlay = async () => {
+    try {
+      const res = await window.silverium.toggleOverlayWindow();
+      notify(
+        res.open
+          ? `${t('hud')} [${overlayHotkey}]`
+          : `${t('hud')} OFF`,
+        'info'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not toggle HUD.', 'error');
+    }
+  };
+
+  const handleLaunch = async (target: LaunchTarget, persistChoice = false) => {
+    setLaunchMenuOpen(false);
+    setLaunching(true);
+    try {
+      if (persistChoice && target !== preferredTarget) {
+        await updateConfig({ preferredLaunchTarget: target });
+      }
+      const res = await window.silverium.launchGame(target);
+      if (res && !res.ok) {
+        notify(
+          res.error || 'Could not start Silver Palace. Check game paths in Settings.',
+          'warning'
+        );
+      } else {
+        const label = launchLabels[res?.usedTarget || target] || 'Silver Palace';
+        notify(
+          res?.note || `${res?.launchedExe || label}...`,
+          res?.note ? 'info' : 'success'
+        );
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Launch failed.', 'error');
+    } finally {
+      setLaunching(false);
+    }
+  };
 
   return (
-    <div className="drag-region flex h-10 shrink-0 items-center justify-between border-b border-[#e5c17b]/15 bg-[#090b14]/95 px-3.5 select-none">
-      {/* Left Crest & Wordmark */}
-      <div className="flex items-center gap-2.5">
-        <img
-          src="./icon.png"
-          alt="Silverium"
-          className="h-6 w-6 shrink-0 rounded-md border border-[#e5c17b]/50 object-cover shadow-sm"
-        />
-        <div className="flex items-center gap-2">
-          <span className="font-display text-xs font-semibold tracking-[0.18em] text-[#e5c17b] uppercase">
-            {SILVERIUM_BRANDING.appName}
+    <header className="drag-region relative z-40 flex h-[42px] shrink-0 items-center justify-between border-b border-[rgba(215,224,242,0.07)] bg-[#0D0E12] px-3.5 select-none">
+      {/* Left: Companion Launcher Crest & Title */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#D4AF6A]/45 bg-[#161820] shadow-sm">
+          <img
+            src="./icon.png"
+            alt="Silverium"
+            className="h-5 w-5 rounded-full object-cover"
+          />
+        </div>
+        <div className="flex flex-col leading-none">
+          <div className="flex items-center gap-2">
+            <span className="font-display text-[13px] font-semibold tracking-[0.06em] text-[#ECEFF6]">
+              {t('appHeaderTitle')}
+            </span>
+            <span className="rounded border border-[#D4AF6A]/35 bg-[#D4AF6A]/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#D4AF6A]">
+              SILVERIUM
+            </span>
+          </div>
+          <span className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.18em] text-[#5E6576]">
+            {currentLangOption.gameTitle} • BY {SILVERIUM_BRANDING.creatorName} • V
+            {SILVERIUM_BRANDING.version}
           </span>
-          <span className="rounded-full border border-[#e5c17b]/40 bg-[#e5c17b]/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#e5c17b]">
-            {SILVERIUM_BRANDING.creatorLabel}
-          </span>
-          <span className="text-[10px] tracking-wider text-[#8f9bbd]">
-            {SILVERIUM_BRANDING.gameTitle} Mod Hub
-          </span>
-          <button
-            onClick={() => setTransparencyOpen(true)}
-            title={`View v${SILVERIUM_BRANDING.version} Changelog & Code Transparency`}
-            className="no-drag rounded border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#e5c17b] transition hover:border-[#e5c17b]/55 hover:bg-[#e5c17b]/20"
-          >
-            v{SILVERIUM_BRANDING.version}
-          </button>
         </div>
       </div>
 
-      {/* Center / Right Live Game Status + Window Controls */}
+      {/* Center: Sleek 3-Mode Pill Switcher */}
+      <div className="no-drag hidden md:flex items-center gap-0.5 rounded-full border border-[rgba(215,224,242,0.09)] bg-[#14161E] p-0.5">
+        {modeOptions.map((opt) => {
+          const isCurrent = activeMode === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={busyMode}
+              onClick={() => onSelectMode(opt.id)}
+              title={opt.tooltip}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                isCurrent
+                  ? opt.activeClass
+                  : 'border-transparent text-[#9BA3B5] hover:text-[#ECEFF6]'
+              }`}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{
+                  backgroundColor: isCurrent ? opt.dotColor : 'rgba(155,163,181,0.35)',
+                }}
+              />
+              <span>{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Right: Notices, Language Pill, HUD, Primary Play Button & Window Controls */}
       <div className="no-drag flex items-center gap-2">
         {hasUpdate && remoteCleanVersion && (
           <button
+            type="button"
             onClick={() =>
               window.silverium?.openExternal?.(
                 config?.latestReleaseUrl || SILVERIUM_BRANDING.githubReleasesUrl
               )
             }
-            title={`Download Silverium v${remoteCleanVersion} from GitHub Releases`}
-            className="inline-flex items-center gap-1 rounded-full border border-[#e5c17b]/55 bg-[#e5c17b]/18 px-2.5 py-0.5 text-[10px] font-semibold text-[#e5c17b] shadow-sm transition hover:bg-[#e5c17b]/28"
+            title={`Download Silverium v${remoteCleanVersion} from GitHub`}
+            className="inline-flex items-center gap-1 rounded-md border border-[#D4AF6A]/50 bg-[#D4AF6A]/15 px-2 py-1 text-[11px] font-semibold text-[#f3d999] transition hover:bg-[#D4AF6A]/25"
           >
             <ArrowUpCircle className="h-3 w-3" />
-            Update v{remoteCleanVersion}
+            <span>v{remoteCleanVersion}</span>
           </button>
         )}
 
-        {gameStatus.rpcConnected && (
-          <div
-            title="Discord Rich Presence Connected"
-            className="flex items-center gap-1 rounded-full border border-[#a884f3]/35 bg-[#a884f3]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#c4b5fd]"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#a884f3]" />
-            Discord
-          </div>
-        )}
-
-        <div
-          className={`flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-            gameStatus.running
-              ? 'border-[#4ade80]/35 bg-[#4ade80]/10 text-[#86efac]'
-              : 'border-[#dfe6f6]/10 bg-[#12172a]/80 text-[#8f9bbd]'
-          }`}
+        <button
+          type="button"
+          onClick={() => setTransparencyOpen(true)}
+          title="Release Notes & Safety Info"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]"
         >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              gameStatus.running
-                ? 'animate-pulse bg-[#4ade80] shadow-[0_0_8px_#4ade80]'
-                : 'bg-[#8f9bbd]/60'
-            }`}
-          />
-          <span>{gameStatus.running ? 'Game Running' : 'Game Closed'}</span>
+          <Bell className="h-3 w-3 text-[#D4AF6A]" />
+          <span className="hidden sm:inline">{t('notices')}</span>
+        </button>
+
+        {/* Language Switcher Pill ([ EN / 中 / 日 / 한 ]) */}
+        <div className="relative" ref={langRef}>
+          <button
+            type="button"
+            onClick={() => setLangMenuOpen((v) => !v)}
+            title="Switch Language (English / 简体中文 / 日本語 / 한국어)"
+            className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2 py-1 text-[11px] font-semibold text-[#ECEFF6] transition hover:border-[#D4AF6A]/45 hover:text-[#f3d999]"
+          >
+            <Globe className="h-3 w-3 text-[#D4AF6A]" />
+            <span>{currentLangOption.badge}</span>
+          </button>
+
+          {langMenuOpen && (
+            <div className="absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#161820] py-1 shadow-2xl">
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const selected = opt.id === lang;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectLanguage(opt.id)}
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition ${
+                      selected
+                        ? 'bg-[#D4AF6A]/15 text-[#f3d999]'
+                        : 'text-[#ECEFF6] hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-[rgba(215,224,242,0.12)] bg-[#111318] font-mono text-[10px] font-bold text-[#D4AF6A]">
+                        {opt.badge}
+                      </span>
+                      <div>
+                        <div className="font-medium leading-tight">{opt.label}</div>
+                        <div className="text-[10px] text-[#9BA3B5]">{opt.gameTitle}</div>
+                      </div>
+                    </div>
+                    {selected && <Check className="h-3.5 w-3.5 text-[#D4AF6A]" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <button
-          onClick={() => handleTriggerReload()}
-          title="Reload XXMI skins in-game (F10)"
-          className="inline-flex items-center gap-1 rounded-md border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#e5c17b] transition hover:border-[#e5c17b]/50 hover:bg-[#e5c17b]/20"
+          type="button"
+          onClick={handleToggleOverlay}
+          title={`${t('hud')} (${overlayHotkey})`}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+            gameStatus.overlayOpen
+              ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/18 text-[#f3d999]'
+              : 'border-[rgba(215,224,242,0.1)] bg-[#161820] text-[#9BA3B5] hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]'
+          }`}
         >
-          <Zap className="h-3 w-3" />
-          Reload (F10)
+          <Layers className="h-3 w-3 text-[#D4AF6A]" />
+          <span className="hidden lg:inline">{t('hud')}</span>
+          <kbd className="font-mono text-[10px] text-[#D4AF6A]">{overlayHotkey}</kbd>
         </button>
 
-        <div className="mx-1 h-4 w-px bg-[#dfe6f6]/10" />
-
-        <div className="flex items-center gap-0.5">
+        {/* Primary Play Split Button */}
+        <div className="relative flex items-center" ref={menuRef}>
           <button
+            type="button"
+            disabled={launching}
+            onClick={() => handleLaunch(preferredTarget)}
+            title={`${launchLabels[preferredTarget]} (${activeMode.toUpperCase()})`}
+            className="inline-flex h-7 items-center gap-1.5 rounded-l-md bg-gradient-to-r from-[#DEC082] to-[#C49B52] px-3 text-[11px] font-bold tracking-wide text-[#0D0E12] shadow-sm transition hover:brightness-105 disabled:opacity-50"
+          >
+            <Play className="h-3 w-3 fill-current" />
+            <span>{gameStatus.running ? t('running') : t('play')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={launching}
+            onClick={() => setLaunchMenuOpen((o) => !o)}
+            title={t('play')}
+            className="inline-flex h-7 items-center justify-center rounded-r-md border-l border-[#0D0E12]/25 bg-[#C49B52] px-1.5 text-[#0D0E12] transition hover:brightness-105 disabled:opacity-50"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+
+          {launchMenuOpen && (
+            <div className="absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#161820] py-1.5 shadow-2xl">
+              <button
+                type="button"
+                onClick={() => handleLaunch('auto', true)}
+                className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left text-xs text-[#ECEFF6] transition hover:bg-[#D4AF6A]/12"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Wand2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                  <div>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <span>{t('smartPlay')}</span>
+                      {pakRuntimeActive && (
+                        <span className="rounded bg-[#5CC48A]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#5CC48A]">
+                          {t('ready')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[#9BA3B5]">{t('smartPlayDesc')}</div>
+                  </div>
+                </div>
+                {preferredTarget === 'auto' && (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLaunch('launcher', true)}
+                className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left text-xs text-[#ECEFF6] transition hover:bg-white/[0.04]"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Rocket className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5CC48A]" />
+                  <div>
+                    <div className="font-semibold">{t('officialLauncher')}</div>
+                    <div className="text-[10px] text-[#9BA3B5]">{t('officialLauncherDesc')}</div>
+                  </div>
+                </div>
+                {preferredTarget === 'launcher' && (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (spmiReady) void handleLaunch('xxmi', true);
+                }}
+                disabled={!spmiReady}
+                className={`flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition ${
+                  spmiReady
+                    ? 'text-[#ECEFF6] hover:bg-white/[0.04]'
+                    : 'cursor-not-allowed text-[#5E6576] opacity-60'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6ec8f5]" />
+                  <div>
+                    <div className="font-semibold">{t('xxmiLoader')}</div>
+                    <div className="text-[10px] text-[#9BA3B5]">
+                      {spmiReady ? t('xxmiReadyDesc') : t('xxmiWaitDesc')}
+                    </div>
+                  </div>
+                </div>
+                {spmiReady && preferredTarget === 'xxmi' && (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                )}
+              </button>
+
+              <div className="my-1 border-t border-[rgba(215,224,242,0.07)]" />
+
+              <button
+                type="button"
+                onClick={() => handleLaunch('client', true)}
+                className="flex w-full items-start justify-between gap-2 px-3.5 py-2 text-left text-xs text-[#9BA3B5] transition hover:bg-white/[0.04] hover:text-[#ECEFF6]"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5E6576]" />
+                  <div>
+                    <div className="font-medium">{t('directClient')}</div>
+                    <div className="text-[10px] text-[#5E6576]">SilverPalaceClient.exe</div>
+                  </div>
+                </div>
+                {preferredTarget === 'client' && (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mx-0.5 h-4 w-px bg-[rgba(215,224,242,0.08)]" />
+
+        {/* Electron Window Controls */}
+        <div className="flex items-center">
+          <button
+            type="button"
             onClick={() => window.silverium?.minimizeWindow?.()}
-            className="flex h-7 w-8 items-center justify-center rounded text-[#8f9bbd] transition hover:bg-white/10 hover:text-[#dfe6f6]"
+            className="flex h-7 w-7 items-center justify-center rounded text-[#9BA3B5] transition hover:bg-white/[0.08] hover:text-[#ECEFF6]"
             title="Minimize"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
           <button
+            type="button"
             onClick={() => window.silverium?.maximizeWindow?.()}
-            className="flex h-7 w-8 items-center justify-center rounded text-[#8f9bbd] transition hover:bg-white/10 hover:text-[#dfe6f6]"
+            className="flex h-7 w-7 items-center justify-center rounded text-[#9BA3B5] transition hover:bg-white/[0.08] hover:text-[#ECEFF6]"
             title="Maximize"
           >
             <Square className="h-3 w-3" />
           </button>
           <button
+            type="button"
             onClick={() => window.silverium?.closeWindow?.()}
-            className="flex h-7 w-8 items-center justify-center rounded text-[#8f9bbd] transition hover:bg-[#e05263]/80 hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded text-[#9BA3B5] transition hover:bg-[#E26D6D] hover:text-white"
             title="Close"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
-    </div>
+    </header>
   );
 }

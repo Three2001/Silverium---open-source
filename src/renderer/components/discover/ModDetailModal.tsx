@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -81,7 +83,9 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load mod details from GameBanana.');
+          setError(
+            err instanceof Error ? err.message : 'Failed to load mod details from GameBanana.'
+          );
           setLoading(false);
         }
       });
@@ -122,7 +126,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
     if (!activeData) return;
     setInstallingFileId(file.id);
     try {
-      await window.silverium.gbDownloadAndInstall({
+      const installed = await window.silverium.gbDownloadAndInstall({
         modId: activeData.id,
         fileId: file.id,
         downloadUrl: file.downloadUrl,
@@ -133,10 +137,16 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
         characterId: selectedCharacterId || undefined,
       });
       await refreshLibrary();
-      notify(`Installed "${activeData.name}" to your Silverium library.`, 'success');
+      if (installed?.tags?.includes('ReShade Preset')) {
+        notify(`Imported & activated visual preset "${activeData.name}"!`, 'success');
+      } else {
+        notify(`Installed "${activeData.name}" into your Mod Vault.`, 'success');
+      }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to download and install archive.';
-      notify(msg, 'error');
+      notify(
+        err instanceof Error ? err.message : 'Failed to download and install archive.',
+        'error'
+      );
     } finally {
       setInstallingFileId(null);
     }
@@ -144,34 +154,34 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#05070e]/80 backdrop-blur-md p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-md"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[#0f1324] border border-[#e5c17b]/25 shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
+        className="victorian-frame relative flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.35)] bg-[#14161E] shadow-2xl"
       >
         {/* Top Modal Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[rgba(215,224,242,0.07)] bg-[#111318] px-6 py-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-[#e5c17b]">
-              <span>{activeData?.categoryName || 'GameBanana Mod'}</span>
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#D4AF6A]">
+              <span>{activeData?.categoryName || 'GameBanana Submission'}</span>
               {activeData?.version && (
-                <span className="rounded bg-[#dfe6f6]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#dfe6f6]">
+                <span className="rounded bg-[#1D202A] px-1.5 py-0.5 font-mono text-[10px] text-[#ECEFF6]">
                   v{activeData.version.replace(/^v/i, '')}
                 </span>
               )}
               {isInstalled && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#5CC48A]/40 bg-[#5CC48A]/14 px-2 py-0.5 text-[10px] font-semibold text-[#5CC48A]">
                   <CheckCircle2 className="h-3 w-3" />
                   Installed
                 </span>
               )}
             </div>
-            <h2 className="mt-1 truncate font-serif text-xl font-semibold text-[#dfe6f6]">
+            <h2 className="mt-1 truncate font-display text-lg font-semibold text-[#ECEFF6]">
               {activeData?.name || `Mod #${modId}`}
             </h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-4 text-xs text-[#8f9bbd]">
+            <div className="mt-1.5 flex flex-wrap items-center gap-4 text-xs text-[#9BA3B5]">
               <span className="inline-flex items-center gap-1.5">
                 {activeData?.authorAvatar ? (
                   <img
@@ -180,45 +190,45 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                     className="h-4 w-4 rounded-full object-cover"
                   />
                 ) : (
-                  <User className="h-3.5 w-3.5" />
+                  <User className="h-3.5 w-3.5 text-[#5E6576]" />
                 )}
-                {activeData?.authorName || 'Unknown Submitter'}
+                {activeData?.authorName || 'Unknown Author'}
               </span>
               {activeData && (
                 <>
+                  <span className="inline-flex items-center gap-1">
+                    <Heart className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                    {activeData.likeCount.toLocaleString()} likes
+                  </span>
                   <span className="inline-flex items-center gap-1">
                     <Eye className="h-3.5 w-3.5" />
                     {activeData.viewCount.toLocaleString()} views
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <Heart className="h-3.5 w-3.5 text-[#e5c17b]" />
-                    {activeData.likeCount.toLocaleString()} likes
-                  </span>
-                  <span className="inline-flex items-center gap-1">
                     <MessageSquare className="h-3.5 w-3.5" />
-                    {activeData.postCount.toLocaleString()} posts
+                    {activeData.postCount.toLocaleString()} comments
                   </span>
                 </>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             {activeData?.profileUrl && (
               <button
                 type="button"
                 onClick={() => window.silverium.openExternal(activeData.profileUrl)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a223d] border border-[#dfe6f6]/12 px-3 py-1.5 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
+                className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
-                GameBanana
+                <span>Open Page</span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#D4AF6A]" />
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1a223d]/80 border border-[#dfe6f6]/10 text-[#8f9bbd] hover:text-[#dfe6f6] hover:border-[#dfe6f6]/25 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5] hover:text-[#ECEFF6]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -226,17 +236,39 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          {/* Gallery */}
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {/* Screenshot Carousel */}
           {images.length > 0 && (
-            <div className="space-y-3">
-              <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-[#090b14] border border-[#dfe6f6]/10">
+            <div className="space-y-2.5">
+              <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]">
                 <img
                   src={images[Math.min(activeImageIdx, images.length - 1)]}
                   alt={activeData?.name || 'Mod preview'}
-                  className="h-full w-full object-contain bg-[#090b14]"
+                  className="h-full w-full object-contain"
                 />
+
+                {images.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveImageIdx((i) => (i - 1 + images.length) % images.length)
+                      }
+                      className="absolute left-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0D0E12]/80 text-[#ECEFF6] backdrop-blur-md hover:border-[#D4AF6A]"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveImageIdx((i) => (i + 1) % images.length)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0D0E12]/80 text-[#ECEFF6] backdrop-blur-md hover:border-[#D4AF6A]"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
               </div>
+
               {images.length > 1 && (
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {images.map((src, idx) => (
@@ -244,10 +276,10 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                       key={`${src}-${idx}`}
                       type="button"
                       onClick={() => setActiveImageIdx(idx)}
-                      className={`relative h-14 w-24 shrink-0 overflow-hidden rounded-lg border transition-all ${
+                      className={`relative h-14 w-24 shrink-0 overflow-hidden rounded-lg border transition ${
                         idx === activeImageIdx
-                          ? 'border-[#e5c17b] ring-1 ring-[#e5c17b]/40'
-                          : 'border-[#dfe6f6]/10 opacity-65 hover:opacity-100'
+                          ? 'border-[#D4AF6A] ring-1 ring-[#D4AF6A]/40'
+                          : 'border-[rgba(215,224,242,0.08)] opacity-60 hover:opacity-100'
                       }`}
                     >
                       <img src={src} alt="" className="h-full w-full object-cover" />
@@ -258,87 +290,85 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
             </div>
           )}
 
-          {/* Downloadable Files + Character Assignment */}
-          <section className="rounded-xl bg-[#12172a]/80 border border-[#e5c17b]/20 p-4 space-y-4">
+          {/* Downloadable Files Section */}
+          <section className="rounded-[12px] border border-[rgba(212,175,106,0.24)] bg-[#161820] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="font-serif text-sm font-semibold tracking-wide text-[#e5c17b] uppercase">
-                  1-Click Download & Auto-Install
+                <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
+                  1-Click Download &amp; Auto-Install
                 </h3>
-                <p className="text-xs text-[#8f9bbd] mt-0.5">
-                  Automatically extracts, detects XXMI / UE5 PAK format, and registers into Silverium.
+                <p className="mt-0.5 text-xs text-[#9BA3B5]">
+                  Automatically extracts UE5 <code className="text-[#D4AF6A]">.pak</code> outfits,
+                  XXMI mods, and ReShade <code className="text-[#D4AF6A]">.ini</code> presets.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
-                <label
-                  htmlFor="gb-target-char"
-                  className="text-xs text-[#8f9bbd] whitespace-nowrap"
-                >
-                  Assign to:
+                <label htmlFor="gb-target-char" className="whitespace-nowrap text-xs text-[#9BA3B5]">
+                  Character:
                 </label>
                 <select
                   id="gb-target-char"
                   value={selectedCharacterId}
                   onChange={(e) => setSelectedCharacterId(e.target.value)}
-                  className="rounded-lg bg-[#090b14] border border-[#dfe6f6]/15 px-3 py-1.5 text-xs text-[#dfe6f6] focus:border-[#e5c17b]/60 focus:outline-none"
+                  className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-1.5 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
                 >
-                  <option value="">Auto-Detect Character</option>
-                  {characters.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
-                      {ch.name} ({ch.attribute})
-                    </option>
-                  ))}
+                  <option value="">Auto-Detect</option>
+                  {characters
+                    .filter((ch) => ch.id !== 'unassigned')
+                    .map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
 
             {loading ? (
-              <div className="flex items-center gap-2.5 py-6 justify-center text-xs text-[#8f9bbd]">
-                <Loader2 className="h-4 w-4 animate-spin text-[#e5c17b]" />
-                Fetching archive manifest from GameBanana…
+              <div className="flex items-center justify-center gap-2.5 py-6 text-xs text-[#9BA3B5]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#D4AF6A]" />
+                <span>Loading downloadable files…</span>
               </div>
             ) : error ? (
-              <div className="flex items-center gap-2.5 rounded-lg bg-[#e05263]/10 border border-[#e05263]/30 px-4 py-3 text-xs text-[#f48b97]">
+              <div className="flex items-center gap-2.5 rounded-lg border border-[#E26D6D]/35 bg-[#E26D6D]/10 px-4 py-3 text-xs text-[#fda4af]">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
             ) : detail?.files && detail.files.length > 0 ? (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {detail.files.map((file) => {
                   const isThisFileActive =
                     installingFileId === file.id ||
                     (activeDownload?.fileId === file.id &&
                       (activeDownload.status === 'downloading' ||
                         activeDownload.status === 'extracting'));
-                  const avClean =
-                    !file.avResult ||
-                    /clean|ok|pass|safe/i.test(file.avResult);
+                  const avClean = !file.avResult || /clean|ok|pass|safe/i.test(file.avResult);
 
                   return (
                     <div
                       key={file.id}
-                      className="rounded-lg bg-[#090b14]/75 border border-[#dfe6f6]/10 p-3.5 space-y-2.5"
+                      className="rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318] p-3.5 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#12172a] border border-[#dfe6f6]/10 text-[#e5c17b]">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#D4AF6A]">
                             <FileArchive className="h-4 w-4" />
                           </span>
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-medium text-[#dfe6f6]">
+                            <div className="truncate text-xs font-semibold text-[#ECEFF6]">
                               {file.fileName}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8f9bbd]">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#9BA3B5]">
                               <span className="font-mono">{formatBytes(file.filesize)}</span>
                               <span>{file.downloadCount.toLocaleString()} downloads</span>
                               <span
                                 className={`inline-flex items-center gap-1 ${
-                                  avClean ? 'text-emerald-400' : 'text-amber-300'
+                                  avClean ? 'text-[#5CC48A]' : 'text-[#D4AF6A]'
                                 }`}
                               >
                                 <ShieldCheck className="h-3 w-3" />
-                                {file.avResult || 'AV Clean'}
+                                {file.avResult || 'Scanned Clean'}
                               </span>
                             </div>
                           </div>
@@ -348,17 +378,17 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                           type="button"
                           disabled={isThisFileActive || installingFileId !== null}
                           onClick={() => handleInstallFile(file)}
-                          className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] shadow-[0_4px_16px_rgba(229,193,123,0.25)] hover:brightness-110 disabled:opacity-55 disabled:cursor-not-allowed transition-all"
+                          className="btn-chamfer-gold inline-flex items-center gap-2 px-4 py-2 text-xs disabled:opacity-50"
                         >
                           {isThisFileActive ? (
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              Installing…
+                              <span>Installing…</span>
                             </>
                           ) : (
                             <>
                               <Download className="h-3.5 w-3.5" />
-                              Download & Install
+                              <span>Download &amp; Install</span>
                             </>
                           )}
                         </button>
@@ -366,21 +396,21 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
 
                       {activeDownload && activeDownload.fileId === file.id && (
                         <div className="pt-1">
-                          <div className="flex items-center justify-between text-[11px] mb-1">
-                            <span className="text-[#e5c17b]">
+                          <div className="mb-1 flex items-center justify-between text-[11px]">
+                            <span className="text-[#D4AF6A]">
                               {activeDownload.status === 'downloading' && 'Downloading archive…'}
-                              {activeDownload.status === 'extracting' && 'Extracting & deploying…'}
-                              {activeDownload.status === 'installed' && 'Installed successfully!'}
+                              {activeDownload.status === 'extracting' && 'Extracting & installing…'}
+                              {activeDownload.status === 'installed' && 'Installed!'}
                               {activeDownload.status === 'error' &&
                                 (activeDownload.error || 'Error during install')}
                             </span>
-                            <span className="font-mono text-[#dfe6f6]">
+                            <span className="font-mono text-[#ECEFF6]">
                               {Math.round(activeDownload.percent || 0)}%
                             </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1b223c]">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0D0E12]">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] transition-all duration-300"
+                              className="h-full rounded-full bg-gradient-to-r from-[#D4AF6A] to-[#f3d999] transition-all duration-300"
                               style={{
                                 width: `${
                                   activeDownload.status === 'installed'
@@ -397,21 +427,21 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                 })}
               </div>
             ) : (
-              <div className="py-4 text-center text-xs text-[#8f9bbd]">
-                No downloadable archive files listed for this submission.
+              <div className="py-4 text-center text-xs text-[#9BA3B5]">
+                No downloadable archive files listed on this submission.
               </div>
             )}
           </section>
 
-          {/* Description */}
-          <section className="space-y-2.5">
-            <h3 className="flex items-center gap-2 font-serif text-sm font-semibold uppercase tracking-wide text-[#dfe6f6]">
-              <Sparkles className="h-3.5 w-3.5 text-[#e5c17b]" />
-              Description & Notes
+          {/* Author Notes */}
+          <section className="space-y-2">
+            <h3 className="flex items-center gap-2 font-display text-xs font-semibold uppercase tracking-wider text-[#9BA3B5]">
+              <Sparkles className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <span>Author Notes</span>
             </h3>
-            <div className="rounded-xl bg-[#12172a]/55 border border-[#dfe6f6]/10 p-4 text-sm leading-relaxed text-[#dfe6f6]/85 space-y-2.5">
+            <div className="rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-4 text-xs leading-relaxed text-[#ECEFF6]/85 space-y-2">
               {loading && !detail ? (
-                <div className="h-16 animate-pulse rounded bg-[#dfe6f6]/5" />
+                <div className="h-14 animate-pulse rounded bg-[#1D202A]" />
               ) : descriptionLines.length > 0 ? (
                 descriptionLines.map((line, i) => (
                   <p key={i} className="break-words">
@@ -419,7 +449,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                   </p>
                 ))
               ) : (
-                <p className="text-[#8f9bbd] italic">No description provided by the author.</p>
+                <p className="italic text-[#5E6576]">No description provided.</p>
               )}
             </div>
           </section>

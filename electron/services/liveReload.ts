@@ -25,7 +25,7 @@ import {
   SILVERIUM_TELEMETRY_FILENAME,
   syncPatternsToDisk,
 } from './runtimePatterns';
-import { getDiscordRpcError, isDiscordRpcConnected } from './discordRpc';
+import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 
 const execFileAsync = promisify(execFile);
@@ -52,6 +52,12 @@ let cachedStatus: GameLiveStatus | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
 let launchGuardianTimer: NodeJS.Timeout | null = null;
 let lastInMemoryAsiVerified = false;
+
+function readRpcErrorSafe(): string | undefined {
+  const maybeFn = (discordRpc as { getDiscordRpcError?: () => string | undefined })
+    .getDiscordRpcError;
+  return typeof maybeFn === 'function' ? maybeFn() : undefined;
+}
 
 function sha256FileSync(filePath: string): string | null {
   try {
@@ -104,7 +110,6 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   const stampDest = path.join(vaultDir, 'ual-winmm.sha256');
   const asiDest = path.join(vaultDir, SILVERIUM_RUNTIME_ASI);
 
-  // Always prefer fresh bundled resources/runtime if present (e.g. after git pull)
   if (
     bundled &&
     path.resolve(bundled).toLowerCase() !== path.resolve(vaultDir).toLowerCase() &&
@@ -138,7 +143,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   try {
     if (!hasVerifiedUalWinmm(vaultDir)) {
       const res = await fetch(ULTIMATE_ASI_LOADER_URL, {
-        headers: { 'User-Agent': 'Silverium/1.3.1' },
+        headers: { 'User-Agent': 'Silverium/1.4.0' },
         redirect: 'follow',
         signal: AbortSignal.timeout(25000),
       });
@@ -174,7 +179,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
       for (const candidateUrl of [SILVERIUM_RUNTIME_RAW_URL, SILVERIUM_RUNTIME_RELEASE_URL]) {
         try {
           const res = await fetch(candidateUrl, {
-            headers: { 'User-Agent': 'Silverium/1.3.1' },
+            headers: { 'User-Agent': 'Silverium/1.4.0' },
             redirect: 'follow',
             signal: AbortSignal.timeout(20000),
           });
@@ -199,6 +204,51 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   }
 
   return hasVerifiedUalWinmm(vaultDir) && fs.existsSync(asiDest) ? vaultDir : null;
+}
+
+export async function ensureUalLoaderDeployed(
+  cfgInput?: SilveriumConfig
+): Promise<{ ok: boolean; error?: string }> {
+  const cfg = cfgInput || loadConfig();
+  if (!cfg.win64PluginsPath) {
+    return { ok: false, error: 'Win64 directory not configured.' };
+  }
+
+  for (const obsolete of BLOCKED_OR_LEGACY_WIN64_FILES) {
+    for (const candidate of [
+      path.join(cfg.win64PluginsPath, obsolete),
+      path.join(cfg.win64PluginsPath, 'Plugins', obsolete),
+    ]) {
+      if (fs.existsSync(candidate)) {
+        await removePathWithElevation(candidate);
+      }
+    }
+  }
+
+  let runtimeDir: string | null = null;
+  try {
+    runtimeDir = await fetchRuntimeIntoVaultIfMissing();
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Could not prepare Ultimate ASI Loader: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const winmmSrc = runtimeDir ? path.join(runtimeDir, 'winmm.dll') : '';
+  if (!winmmSrc || !fs.existsSync(winmmSrc)) {
+    return { ok: false, error: 'winmm.dll missing from Silverium Runtime Vault.' };
+  }
+
+  const dst = path.join(cfg.win64PluginsPath, 'winmm.dll');
+  const expectedHash = sha256FileSync(winmmSrc);
+  const currentHash = sha256FileSync(dst);
+  if (expectedHash && currentHash === expectedHash) {
+    return { ok: true };
+  }
+
+  const res = await copyFileWithElevation(winmmSrc, dst);
+  return { ok: res.ok, error: res.error };
 }
 
 export function isXxmiSpmiInstalled(cfg: SilveriumConfig): boolean {
@@ -447,6 +497,14 @@ export async function withdrawBundledPakRuntime(cfgInput?: SilveriumConfig): Pro
     }
   }
 
+  const keepWinmmForGraphics =
+    cfg.moddingMode === 'xxmi-only' &&
+    Boolean(cfg.graphics?.optiscalerEnabled || cfg.graphics?.reshadeEnabled);
+
+  if (keepWinmmForGraphics) {
+    namesToClean.delete('winmm.dll');
+  }
+
   for (const name of namesToClean) {
     for (const target of [
       path.join(cfg.win64PluginsPath, name),
@@ -553,8 +611,6 @@ if ($procs.Count -gt 0) {
     // Process not running or PowerShell check timed out
   }
 
-  // Also check telemetry PID directly so elevated C:\Program Files game sessions
-  // (where non-admin PowerShell cannot read $active.Modules) still verify cleanly.
   const telemetry = readRuntimeTelemetry(cfg.win64PluginsPath);
   const verifiedByTelemetry = Boolean(running && pid && telemetry && telemetry.pid === pid);
   lastInMemoryAsiVerified = running && (asiLoadedInProcess || verifiedByTelemetry);
@@ -568,7 +624,8 @@ if ($procs.Count -gt 0) {
     lastReloadAt,
     spmiReady: isXxmiSpmiInstalled(cfg),
     overlayOpen: isOverlayOpen(),
-    rpcConnected: isDiscordRpcConnected(),
+    rpcConnected: discordRpc.isDiscordRpcConnected(),
+    rpcError: readRpcErrorSafe(),
     moddingMode: cfg.moddingMode || 'hybrid',
   };
   cachedStatus.pakLoader = getPakLoaderStatus(cfg);
@@ -619,8 +676,8 @@ export function getCachedGameStatus(): GameLiveStatus {
     lastReloadAt,
     spmiReady: isXxmiSpmiInstalled(cfg),
     overlayOpen: isOverlayOpen(),
-    rpcConnected: isDiscordRpcConnected(),
-    rpcError: getDiscordRpcError(),
+    rpcConnected: discordRpc.isDiscordRpcConnected(),
+    rpcError: readRpcErrorSafe(),
     moddingMode: cfg.moddingMode || 'hybrid',
     pakLoader: getPakLoaderStatus(cfg),
   };
@@ -643,6 +700,7 @@ export function startGameStatusPolling(
       spmiReady: status.spmiReady,
       overlayOpen: status.overlayOpen,
       rpcConnected: status.rpcConnected,
+      rpcError: status.rpcError,
       moddingMode: status.moddingMode,
       pakLoader: status.pakLoader,
     });
@@ -821,6 +879,11 @@ export async function launchGame(target?: LaunchTarget): Promise<{
   if (mode === 'hybrid') {
     await deployBundledPakRuntime(cfg);
     startLaunchRuntimeGuardian();
+  } else if (
+    mode === 'xxmi-only' &&
+    Boolean(cfg.graphics?.optiscalerEnabled || cfg.graphics?.reshadeEnabled)
+  ) {
+    await ensureUalLoaderDeployed(cfg);
   }
 
   let usedTarget: LaunchTarget = requested;
