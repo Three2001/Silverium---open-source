@@ -12,6 +12,7 @@ import type {
   SilveriumConfig,
 } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
+import { tm } from './i18n';
 
 const execFileAsync = promisify(execFile);
 
@@ -779,9 +780,9 @@ ${psScriptBody}
     if (fs.existsSync(statusPath)) {
       const status = fs.readFileSync(statusPath, 'utf-8').trim();
       if (status === 'OK') return { ok: true };
-      return { ok: false, error: status.replace(/^ERR:/, '') || 'Elevated helper failed' };
+      return { ok: false, error: status.replace(/^ERR:/, '') || tm('backend.storage.elevatedHelperFailed') };
     }
-    return { ok: false, error: 'UAC elevation was cancelled or did not complete.' };
+    return { ok: false, error: tm('backend.storage.uacCancelled') };
   } catch (err) {
     return {
       ok: false,

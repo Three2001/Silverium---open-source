@@ -11,6 +11,7 @@ import type {
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { ensureDirSync, getTempDir } from './storage';
 import { installModArchive } from './modManager';
+import { tm } from './i18n';
 
 const GB_API_BASE = 'https://gamebanana.com/apiv11';
 const GAME_ID = SILVERIUM_BRANDING.gameBananaGameId; // 24145 (Silver Palace)
@@ -210,7 +211,7 @@ export async function gbGetModDetail(modId: number): Promise<GbModDetail> {
   const url = `${GB_API_BASE}/Mod/${modId}/ProfilePage`;
   const res = await fetch(url, { headers: GB_HEADERS, signal: AbortSignal.timeout(12000) });
   if (!res.ok) {
-    throw new Error(`GameBanana API returned HTTP ${res.status} for mod #${modId}`);
+    throw new Error(tm('backend.gamebanana.apiHttpError', { status: res.status, modId }));
   }
   const raw = (await res.json()) as RawGbRecord;
   const summary = mapModSummary(raw);
@@ -272,7 +273,7 @@ export async function gbDownloadAndInstall(
       redirect: 'follow',
     });
     if (!res.ok || !res.body) {
-      throw new Error(`Download failed with HTTP ${res.status}`);
+      throw new Error(tm('backend.gamebanana.downloadHttpError', { status: res.status }));
     }
 
     const totalBytes = Number(res.headers.get('content-length') || 0);

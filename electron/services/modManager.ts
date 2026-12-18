@@ -40,6 +40,8 @@ import {
   withdrawBundledPakRuntime,
 } from './liveReload';
 import { syncPatternsToDisk } from './runtimePatterns';
+import { getLocalizedCharacterName } from '../../src/shared/i18n';
+import { getMainTranslator, tm } from './i18n';
 
 const execFileAsync = promisify(execFile);
 
@@ -384,7 +386,10 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
       clashes.push({
         modIds: list.map((m) => m.id),
         reason: 'shader-hash',
-        detail: `Shared XXMI shader hash ${hash} across ${list.map((m) => m.name).join(' & ')}`,
+        detail: tm('backend.modManager.clashShaderHash', {
+          hash,
+          mods: list.map((m) => m.name).join(' & '),
+        }),
       });
     }
   }
@@ -408,10 +413,19 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
         (c) => c.reason === 'shader-hash' && [...c.modIds].sort().join(',') === idsKey
       );
       if (!alreadyHashClash) {
+        const translator = getMainTranslator();
+        const cfg = loadConfig();
+        const charDef = getFullRoster(cfg.customCharacters).find((c) => c.id === charId);
+        const charLabel = charDef
+          ? getLocalizedCharacterName(charDef, translator.tOptional).primary
+          : translator.tOptional(`roster.characters.${charId}.name`) || charId;
         clashes.push({
           modIds: list.map((m) => m.id),
           reason: 'same-character',
-          detail: `Multiple active mods assigned to "${charId}" (${list.map((m) => m.name).join(' & ')})`,
+          detail: translator.t('backend.modManager.clashSameCharacter', {
+            character: charLabel,
+            mods: list.map((m) => m.name).join(' & '),
+          }),
         });
       }
     }
@@ -439,7 +453,10 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
       clashes.push({
         modIds: list.map((m) => m.id),
         reason: 'file-collision',
-        detail: `Duplicate deployed file "${fileName}" across ${list.map((m) => m.name).join(' & ')}`,
+        detail: tm('backend.modManager.clashFileCollision', {
+          fileName,
+          mods: list.map((m) => m.name).join(' & '),
+        }),
       });
     }
   }
@@ -905,9 +922,10 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
   }
 
   throw new Error(
-    `Failed to extract archive "${path.basename(archivePath)}": ${
-      lastError instanceof Error ? lastError.message : String(lastError)
-    }`
+    tm('backend.modManager.extractArchiveFailed', {
+      fileName: path.basename(archivePath),
+      error: lastError instanceof Error ? lastError.message : String(lastError),
+    })
   );
 }
 
@@ -1886,7 +1904,7 @@ export async function syncCloudDb(): Promise<{
 }> {
   const cfg = loadConfig();
   if (!cfg.cloudDbUrl) {
-    return { ok: false, added: 0, updated: 0, message: 'No Cloud DB URL configured.' };
+    return { ok: false, added: 0, updated: 0, message: tm('backend.modManager.cloudNoUrl') };
   }
   try {
     const res = await fetch(cfg.cloudDbUrl, {
@@ -1899,7 +1917,9 @@ export async function syncCloudDb(): Promise<{
           ok: true,
           added: 0,
           updated: 0,
-          message: `Silverium roster & definitions are up to date (v${SILVERIUM_BRANDING.version}).`,
+          message: tm('backend.modManager.cloudUpToDate404', {
+            version: SILVERIUM_BRANDING.version,
+          }),
           config: cfg,
         };
       }
@@ -1907,7 +1927,7 @@ export async function syncCloudDb(): Promise<{
         ok: true,
         added: 0,
         updated: 0,
-        message: `Local roster is up to date (remote returned HTTP ${res.status}).`,
+        message: tm('backend.modManager.cloudUpToDateHttp', { status: res.status }),
         config: cfg,
       };
     }
@@ -1990,9 +2010,13 @@ export async function syncCloudDb(): Promise<{
       ok: true,
       added,
       updated,
-      message: `Synced Cloud DB & Runtime Patterns: ${added} added, ${updated} updated${
-        latestRemoteVersion ? ` (latest v${latestRemoteVersion})` : ''
-      }.`,
+      message: latestRemoteVersion
+        ? tm('backend.modManager.cloudSyncedWithVersion', {
+            added,
+            updated,
+            version: latestRemoteVersion,
+          })
+        : tm('backend.modManager.cloudSynced', { added, updated }),
       config: nextConfig,
     };
   } catch (err) {
@@ -2000,7 +2024,9 @@ export async function syncCloudDb(): Promise<{
       ok: false,
       added: 0,
       updated: 0,
-      message: `Cloud DB sync unreachable (${err instanceof Error ? err.message : String(err)}). Using built-in Silver Palace roster.`,
+      message: tm('backend.modManager.cloudUnreachable', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
       config: cfg,
     };
   }

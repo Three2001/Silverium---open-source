@@ -1221,5 +1221,93 @@
         "updateVariantFailed": "更新变体失败。"
       }
     }
+  },
+  "backend": {
+    "liveReload": {
+      "fetchAsiLoaderHttpError": "获取 Ultimate ASI Loader 失败（HTTP {{status}}）",
+      "dinput8MissingFromZip": "Ultimate-ASI-Loader_x64.zip 中缺少 dinput8.dll",
+      "pakAdviceVerified": "已在 1.0.1.11+ 内存中验证（PID {{pid}}）！FPak + IoStore + 防卸载护盾已激活（已挂载 {{mounted}} 个容器，已拦截 {{blocked}} 次卸载扫描）。",
+      "pakAdviceStaged": "winmm.dll + {{asiFile}} 已部署至 Binaries\\Win64 —— 游戏启动时将自动从 SilveriumMods 挂载 Mod。",
+      "pakAdvicePatternMismatch": "SilveriumRuntime v{{version}} 已附加至 PID {{pid}}，但存在未匹配的 Hook：[{{targets}}]。请检查 Binaries\\Win64\\SilveriumProbe.txt 或点击「同步云端数据」。",
+      "pakAdviceLegacyBypass": "检测到旧版 UniversalSigBypasser.asi（不兼容 1.0.1.11）—— 请点击「校验 / 刷新运行时」进行升级。",
+      "pakAdviceStartedBeforeDeploy": "游戏在运行时部署前已启动 —— 请关闭一次《白银之城》后重新启动，以加载 winmm.dll。",
+      "pakAdviceStaleWinmm": "在 Binaries\\Win64 中检测到过期版本的 winmm.dll —— 请点击「部署 Pak 运行时」更新。",
+      "pakAdviceBlockedProxy": "检测到被 ACE 拦截的代理 DLL（version.dll / dxgi.dll）—— 请点击「部署 Pak 运行时」清理。",
+      "pakAdviceNotDeployed": "点击「部署 Pak 运行时」（或在混合模式下启动游戏），将 winmm.dll + SilveriumRuntime.asi 安装到 Binaries\\Win64。",
+      "asiLoaderBlockedProxyLabel": "检测到受限代理 DLL（请点击部署）",
+      "asiLoaderOutdatedWinmmLabel": "winmm.dll（版本过旧 —— 请点击部署）",
+      "sigBypassOutdatedLabel": "UniversalSigBypasser.asi（版本过旧）",
+      "win64NotConfigured": "尚未配置 Win64 目录。请在「设置」中点击「定位游戏目录」。",
+      "prepareRuntimeFailed": "无法准备 Silverium Pak 运行时：{{error}}",
+      "runtimeAsiNotFound": "在 resources/runtime 或 GitHub Releases 中尚未找到 SilveriumRuntime.asi。请先编译 native/SilveriumRuntime 或运行 GitHub Actions 工作流。",
+      "deployFileFailed": "部署 {{fileName}} 失败",
+      "f10PakBootOnly": "UE5 .pak/.utoc Mod 需在游戏启动时通过 SilveriumRuntime.asi 挂载 —— 请重启《白银之城》以应用 .pak 更改（F10 热重载仅适用于 XXMI 着色器 Mod）。",
+      "f10NoActiveWindow": "{{processName}}.exe 当前没有活动的游戏窗口。",
+      "f10UipiBlocked": "由于《白银之城》以管理员权限运行，Windows 拦截了 F10 信号。请以管理员身份运行 Silverium。",
+      "launchNoteSafeMode": "已打开官方启动器（纯净安全模式 —— 磁盘无 Mod 文件）。",
+      "launchNoteRuntimeActive": "winmm.dll + SilveriumRuntime.asi 已就绪！请在官方启动器中点击开始游戏。",
+      "launchErrLauncherMissingToken": "未找到官方 Launcher.exe。请在「设置」中指定 Launcher.exe，以确保《白银之城》携带有效登录会话令牌启动。",
+      "launchErrLauncherNotFound": "未找到官方 Launcher.exe。请在「设置 -> 游戏路径」中选择 Launcher.exe。",
+      "launchNoteXxmiNoSpmi": "已打开 XXMI Launcher —— 尚未安装 SPMI 导入器。",
+      "launchErrXxmiNotFound": "未找到 XXMI Launcher.exe。请在「设置」中检查 XXMI 路径。",
+      "launchNoteDirectClient": "已直接启动 SilverPalaceClient.exe —— 注意：若未由官方启动器传入有效登录会话令牌，客户端会自动关闭。",
+      "launchErrExeNotFound": "未找到「{{target}}」对应的可执行文件。请在「设置」中点击「重新自动扫描全部路径」或「浏览 .exe」。",
+      "launchErrUacBlocked": "启动已取消或被 UAC 拦截。"
+    },
+    "modFixer": {
+      "targetNotFound": "未找到目标 Mod。",
+      "noModsToInspect": "暂无已安装的 Mod 可供检查。",
+      "sourceMissing": "磁盘上缺少源文件夹 —— 已跳过。",
+      "createdBackup": "已创建修复前回滚备份",
+      "unwrappedNestedDir": "已解包双层嵌套的压缩目录",
+      "addedPakPatchSuffix": "已添加 UE5 补丁后缀：{{oldStem}}.pak -> {{newStem}}.pak",
+      "refreshedSilveriumMods": "已刷新 SilveriumMods 部署状态",
+      "syncedWin64Companions": "已向 Binaries\\Win64 同步 {{count}} 个配套配置/脚本文件",
+      "migratedShaderHashes": "已在 {{rel}} 中迁移 {{count}} 个过期着色器哈希",
+      "normalizedBufferPaths": "已在 {{rel}} 中规范化 {{count}} 条缓冲区文件路径",
+      "normalizedCrlf": "已在 {{rel}} 中统一转换为 CRLF 换行符",
+      "noIssuesDetected": "未发现问题 —— Mod 目录结构正常。",
+      "summaryFixed": "已检查 {{checked}} 个 Mod，并修复了其中 {{fixed}} 个。",
+      "summaryHealthy": "已检查 {{checked}} 个 Mod —— 目录结构、路径与文件后缀均正常。"
+    },
+    "ue5Optimizer": {
+      "readEngineIniFailed": "读取 Engine.ini 失败：{{error}}",
+      "backupEngineIniFailed": "无法创建 Engine.ini.silverium.bak：{{error}}",
+      "writeEngineIniFailed": "写入 Engine.ini 失败",
+      "cleanEngineIniFailed": "清理 Engine.ini 失败",
+      "removedTweakBlockNoBak": "已从 Engine.ini 中移除 Silverium 优化区块（此前不存在 .bak 备份文件）。",
+      "noBackupFound": "未找到 Engine.ini.silverium.bak 备份文件。",
+      "restoreBackupFailed": "从备份恢复 Engine.ini 失败。",
+      "restoredFromBackup": "已从 {{backupPath}} 恢复原始 Engine.ini。"
+    },
+    "modManager": {
+      "clashShaderHash": "{{mods}} 共用了相同的 XXMI 着色器哈希 {{hash}}",
+      "clashSameCharacter": "多个已启用的 Mod 同时指向「{{character}}」（{{mods}}）",
+      "clashFileCollision": "{{mods}} 存在重复部署文件「{{fileName}}」",
+      "extractArchiveFailed": "解压压缩包「{{fileName}}」失败：{{error}}",
+      "cloudNoUrl": "尚未配置云端数据库 URL。",
+      "cloudUpToDate404": "Silverium 角色名录与定义已是最新（v{{version}}）。",
+      "cloudUpToDateHttp": "本地角色名录已是最新（远端返回 HTTP {{status}}）。",
+      "cloudSynced": "已同步云端数据库与运行时特征码：新增 {{added}} 项，更新 {{updated}} 项。",
+      "cloudSyncedWithVersion": "已同步云端数据库与运行时特征码：新增 {{added}} 项，更新 {{updated}} 项（最新版本 v{{version}}）。",
+      "cloudUnreachable": "无法连接云端数据库（{{error}}），将继续使用内置《白银之城》角色名录。"
+    },
+    "storage": {
+      "elevatedHelperFailed": "提权辅助进程执行失败",
+      "uacCancelled": "UAC 管理员提权已取消或未完成。"
+    },
+    "gamebanana": {
+      "apiHttpError": "GameBanana API 请求 Mod #{{modId}} 返回 HTTP {{status}}",
+      "downloadHttpError": "下载失败（HTTP {{status}}）"
+    },
+    "dialogs": {
+      "selectFolder": "选择文件夹",
+      "selectExecutable": "选择可执行文件",
+      "windowsExecutables": "Windows 可执行文件",
+      "allFiles": "所有文件",
+      "locateGameRoot": "定位《白银之城》游戏根目录（例如 D:\\Silver Palace）",
+      "selectArchive": "选择《白银之城》Mod 压缩包或文件",
+      "modArchivesFilter": "Mod 压缩包与文件"
+    }
   }
 }

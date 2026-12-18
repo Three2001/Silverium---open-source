@@ -4,6 +4,7 @@ import type { ModFixItemResult, ModFixReport } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { loadConfig, loadLibraryDb, saveLibraryDb } from './storage';
 import { createRollbackBackup, parseModIniFiles, toggleMod } from './modManager';
+import { tm } from './i18n';
 
 function getAllFiles(dirPath: string, maxDepth = 4, depth = 0): string[] {
   if (!fs.existsSync(dirPath) || depth > maxDepth) return [];
@@ -84,7 +85,7 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
       checkedCount: 0,
       fixedCount: 0,
       results: [],
-      summary: modId ? 'Target mod not found.' : 'No installed mods to inspect.',
+      summary: modId ? tm('backend.modFixer.targetNotFound') : tm('backend.modFixer.noModsToInspect'),
     };
   }
 
@@ -94,24 +95,26 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
 
   for (const mod of targets) {
     const actions: string[] = [];
+    let didModify = false;
     if (!fs.existsSync(mod.sourcePath)) {
       results.push({
         modId: mod.id,
         modName: mod.name,
         fixed: false,
-        actions: ['Source folder missing on disk — skipped.'],
+        actions: [tm('backend.modFixer.sourceMissing')],
       });
       continue;
     }
 
     if (!mod.hasBackup) {
       createRollbackBackup(mod.id);
-      actions.push('Created pre-fix rollback backup');
+      actions.push(tm('backend.modFixer.createdBackup'));
     }
 
     if (mod.format === 'ue5-pak') {
       if (unwrapSingleNestedDirectory(mod.sourcePath)) {
-        actions.push('Unwrapped double-nested archive directory');
+        actions.push(tm('backend.modFixer.unwrappedNestedDir'));
+        didModify = true;
       }
 
       const pakFiles = getAllFiles(mod.sourcePath, 3).filter(
@@ -133,14 +136,16 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
           if (fs.existsSync(sigOld)) {
             fs.renameSync(sigOld, path.join(dir, `${newStem}.sig`));
           }
-          actions.push(`Added UE5 patch suffix: ${stem}.pak -> ${newStem}.pak`);
+          actions.push(
+            tm('backend.modFixer.addedPakPatchSuffix', { oldStem: stem, newStem })
+          );
+          didModify = true;
         }
       }
 
-      const didModifySource = actions.some((a) => !a.startsWith('Created pre-fix rollback'));
-      if (mod.enabled && didModifySource) {
+      if (mod.enabled && didModify) {
         await toggleMod(mod.id, true);
-        actions.push('Refreshed SilveriumMods deployment');
+        actions.push(tm('backend.modFixer.refreshedSilveriumMods'));
       }
     } else if (mod.format === 'win64-asi') {
       const companions = getAllFiles(mod.sourcePath, 3).filter((f) =>
@@ -150,8 +155,9 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
         await toggleMod(mod.id, true);
         if (companions.length > 0) {
           actions.push(
-            `Synced ${companions.length} companion config/script file(s) with Binaries\\Win64`
+            tm('backend.modFixer.syncedWin64Companions', { count: companions.length })
           );
+          didModify = true;
         }
       }
     } else if (mod.format === 'xxmi') {
@@ -207,14 +213,19 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
         if (rebuilt !== original) {
           fs.writeFileSync(iniPath, rebuilt, 'utf-8');
           iniModified = true;
+          didModify = true;
           if (migratedCount > 0) {
-            actions.push(`Migrated ${migratedCount} outdated shader hash(es) in ${rel}`);
+            actions.push(
+              tm('backend.modFixer.migratedShaderHashes', { count: migratedCount, rel })
+            );
           }
           if (normalizedPaths > 0) {
-            actions.push(`Normalized ${normalizedPaths} buffer filename path(s) in ${rel}`);
+            actions.push(
+              tm('backend.modFixer.normalizedBufferPaths', { count: normalizedPaths, rel })
+            );
           }
           if (migratedCount === 0 && normalizedPaths === 0) {
-            actions.push(`Normalized CRLF line endings in ${rel}`);
+            actions.push(tm('backend.modFixer.normalizedCrlf', { rel }));
           }
         }
       }
@@ -227,13 +238,13 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
       }
     }
 
-    const didFix = actions.some((a) => !a.startsWith('Created pre-fix rollback'));
+    const didFix = didModify;
     if (didFix) fixedCount += 1;
     results.push({
       modId: mod.id,
       modName: mod.name,
       fixed: didFix,
-      actions: actions.length > 0 ? actions : ['No issues detected — mod structure is clean.'],
+      actions: actions.length > 0 ? actions : [tm('backend.modFixer.noIssuesDetected')],
     });
   }
 
@@ -241,8 +252,8 @@ export async function autoFixMod(modId?: string): Promise<ModFixReport> {
 
   const summary =
     fixedCount > 0
-      ? `Checked ${targets.length} mod(s) and applied fixes to ${fixedCount}.`
-      : `Checked ${targets.length} mod(s) — all structures, paths, and suffixes look healthy.`;
+      ? tm('backend.modFixer.summaryFixed', { checked: targets.length, fixed: fixedCount })
+      : tm('backend.modFixer.summaryHealthy', { checked: targets.length });
 
   return {
     ok: true,

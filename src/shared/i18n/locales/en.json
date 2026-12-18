@@ -1221,5 +1221,93 @@
         "updateVariantFailed": "Failed to update variant."
       }
     }
+  },
+  "backend": {
+    "liveReload": {
+      "fetchAsiLoaderHttpError": "HTTP {{status}} fetching Ultimate ASI Loader",
+      "dinput8MissingFromZip": "dinput8.dll missing from Ultimate-ASI-Loader_x64.zip",
+      "pakAdviceVerified": "Verified in 1.0.1.11+ memory (PID {{pid}})! FPak + IoStore + Unmount Shield active ({{mounted}} container(s) mounted, {{blocked}} unmount sweeps blocked).",
+      "pakAdviceStaged": "winmm.dll + {{asiFile}} staged in Binaries\\Win64 — mods mount automatically from SilveriumMods on game boot.",
+      "pakAdvicePatternMismatch": "SilveriumRuntime v{{version}} attached to PID {{pid}} — unmatched hooks: [{{targets}}]. Check Binaries\\Win64\\SilveriumProbe.txt or click Sync Cloud Patterns.",
+      "pakAdviceLegacyBypass": "Legacy UniversalSigBypasser.asi detected (incompatible with 1.0.1.11) — click \"Verify / Refresh Runtime\" to upgrade.",
+      "pakAdviceStartedBeforeDeploy": "Game started before runtime was deployed — close Silver Palace once and relaunch so winmm.dll attaches.",
+      "pakAdviceStaleWinmm": "Outdated winmm.dll detected in Binaries\\Win64 — click \"Deploy Pak Runtime\" to refresh.",
+      "pakAdviceBlockedProxy": "ACE-blocked proxy DLL (version.dll / dxgi.dll) detected — click \"Deploy Pak Runtime\" to clean.",
+      "pakAdviceNotDeployed": "Click \"Deploy Pak Runtime\" (or Launch Game in Hybrid mode) to install winmm.dll + SilveriumRuntime.asi into Binaries\\Win64.",
+      "asiLoaderBlockedProxyLabel": "Blocked Proxy DLL Detected (click Deploy)",
+      "asiLoaderOutdatedWinmmLabel": "winmm.dll (Outdated — click Deploy)",
+      "sigBypassOutdatedLabel": "UniversalSigBypasser.asi (Outdated)",
+      "win64NotConfigured": "Win64 directory not configured. Click \"Locate Game Folder\" in Settings.",
+      "prepareRuntimeFailed": "Could not prepare Silverium Pak Runtime: {{error}}",
+      "runtimeAsiNotFound": "SilveriumRuntime.asi was not found in resources/runtime or GitHub Releases yet. Build native/SilveriumRuntime or run the GitHub Actions workflow.",
+      "deployFileFailed": "Failed to deploy {{fileName}}",
+      "f10PakBootOnly": "UE5 .pak/.utoc mods mount at game boot via SilveriumRuntime.asi — restart Silver Palace to apply .pak changes (F10 hot-reload is for XXMI shader mods).",
+      "f10NoActiveWindow": "{{processName}}.exe does not have an active game window.",
+      "f10UipiBlocked": "Windows blocked F10 because Silver Palace is running elevated. Run Silverium as Administrator.",
+      "launchNoteSafeMode": "Opened Official Launcher (Safe Mode — 0 mod files on disk).",
+      "launchNoteRuntimeActive": "winmm.dll + SilveriumRuntime.asi active! Click Start Game in the Official Launcher.",
+      "launchErrLauncherMissingToken": "Official Launcher.exe was not found. Browse to Launcher.exe in Settings so Silver Palace launches with a valid login session token.",
+      "launchErrLauncherNotFound": "Official Launcher.exe not found. Select Launcher.exe in Settings -> Game Paths.",
+      "launchNoteXxmiNoSpmi": "Opened XXMI Launcher — SPMI importer is not installed yet.",
+      "launchErrXxmiNotFound": "XXMI Launcher.exe not found. Check your XXMI path in Settings.",
+      "launchNoteDirectClient": "Launched SilverPalaceClient.exe directly — note: client closes unless passed an active Launcher session token.",
+      "launchErrExeNotFound": "Executable not found for \"{{target}}\". Click \"Re-Detect All Paths\" or \"Browse .exe\" in Settings.",
+      "launchErrUacBlocked": "Launch cancelled or blocked by UAC."
+    },
+    "modFixer": {
+      "targetNotFound": "Target mod not found.",
+      "noModsToInspect": "No installed mods to inspect.",
+      "sourceMissing": "Source folder missing on disk — skipped.",
+      "createdBackup": "Created pre-fix rollback backup",
+      "unwrappedNestedDir": "Unwrapped double-nested archive directory",
+      "addedPakPatchSuffix": "Added UE5 patch suffix: {{oldStem}}.pak -> {{newStem}}.pak",
+      "refreshedSilveriumMods": "Refreshed SilveriumMods deployment",
+      "syncedWin64Companions": "Synced {{count}} companion config/script file(s) with Binaries\\Win64",
+      "migratedShaderHashes": "Migrated {{count}} outdated shader hash(es) in {{rel}}",
+      "normalizedBufferPaths": "Normalized {{count}} buffer filename path(s) in {{rel}}",
+      "normalizedCrlf": "Normalized CRLF line endings in {{rel}}",
+      "noIssuesDetected": "No issues detected — mod structure is clean.",
+      "summaryFixed": "Checked {{checked}} mod(s) and applied fixes to {{fixed}}.",
+      "summaryHealthy": "Checked {{checked}} mod(s) — all structures, paths, and suffixes look healthy."
+    },
+    "ue5Optimizer": {
+      "readEngineIniFailed": "Failed to read Engine.ini: {{error}}",
+      "backupEngineIniFailed": "Could not create Engine.ini.silverium.bak: {{error}}",
+      "writeEngineIniFailed": "Failed to write Engine.ini",
+      "cleanEngineIniFailed": "Failed to clean Engine.ini",
+      "removedTweakBlockNoBak": "Removed Silverium tweak block from Engine.ini (no prior .bak file existed).",
+      "noBackupFound": "No Engine.ini.silverium.bak backup found.",
+      "restoreBackupFailed": "Failed to restore Engine.ini from backup.",
+      "restoredFromBackup": "Restored original Engine.ini from {{backupPath}}."
+    },
+    "modManager": {
+      "clashShaderHash": "Shared XXMI shader hash {{hash}} across {{mods}}",
+      "clashSameCharacter": "Multiple active mods assigned to \"{{character}}\" ({{mods}})",
+      "clashFileCollision": "Duplicate deployed file \"{{fileName}}\" across {{mods}}",
+      "extractArchiveFailed": "Failed to extract archive \"{{fileName}}\": {{error}}",
+      "cloudNoUrl": "No Cloud DB URL configured.",
+      "cloudUpToDate404": "Silverium roster & definitions are up to date (v{{version}}).",
+      "cloudUpToDateHttp": "Local roster is up to date (remote returned HTTP {{status}}).",
+      "cloudSynced": "Synced Cloud DB & Runtime Patterns: {{added}} added, {{updated}} updated.",
+      "cloudSyncedWithVersion": "Synced Cloud DB & Runtime Patterns: {{added}} added, {{updated}} updated (latest v{{version}}).",
+      "cloudUnreachable": "Cloud DB sync unreachable ({{error}}). Using built-in Silver Palace roster."
+    },
+    "storage": {
+      "elevatedHelperFailed": "Elevated helper failed",
+      "uacCancelled": "UAC elevation was cancelled or did not complete."
+    },
+    "gamebanana": {
+      "apiHttpError": "GameBanana API returned HTTP {{status}} for mod #{{modId}}",
+      "downloadHttpError": "Download failed with HTTP {{status}}"
+    },
+    "dialogs": {
+      "selectFolder": "Select Folder",
+      "selectExecutable": "Select Executable",
+      "windowsExecutables": "Windows Executables",
+      "allFiles": "All Files",
+      "locateGameRoot": "Locate Silver Palace Game Folder (e.g. D:\\Silver Palace)",
+      "selectArchive": "Select Silver Palace Mod Archive(s)",
+      "modArchivesFilter": "Mod Archives & Packages"
+    }
   }
 }

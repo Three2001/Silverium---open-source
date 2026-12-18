@@ -27,6 +27,7 @@ import {
 } from './runtimePatterns';
 import { isDiscordRpcConnected } from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
+import { tm } from './i18n';
 
 const execFileAsync = promisify(execFile);
 
@@ -142,7 +143,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
         redirect: 'follow',
         signal: AbortSignal.timeout(25000),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status} fetching Ultimate ASI Loader`);
+      if (!res.ok) throw new Error(tm('backend.liveReload.fetchAsiLoaderHttpError', { status: res.status }));
       const loaderDir = path.join(tmpDir, 'loader');
       ensureDirSync(loaderDir);
       const zipPath = path.join(loaderDir, 'pkg.zip');
@@ -163,7 +164,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
         (n) => n.toLowerCase() === 'dinput8.dll'
       );
       if (!dinput8) {
-        throw new Error('dinput8.dll missing from Ultimate-ASI-Loader_x64.zip');
+        throw new Error(tm('backend.liveReload.dinput8MissingFromZip'));
       }
       fs.copyFileSync(dinput8, winmmDest);
       const hash = sha256FileSync(winmmDest);
@@ -292,39 +293,42 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
 
   let advice =
     inMemoryActive && !patternMismatch
-      ? `Verified in 1.0.1.11+ memory (PID ${runningPid})! FPak + IoStore + Unmount Shield active (${telemetry?.mountedPaks ?? 0} container(s) mounted, ${telemetry?.blockedUnmounts ?? 0} unmount sweeps blocked).`
-      : `winmm.dll + ${SILVERIUM_RUNTIME_ASI} staged in Binaries\\Win64 — mods mount automatically from SilveriumMods on game boot.`;
+      ? tm('backend.liveReload.pakAdviceVerified', {
+          pid: runningPid ?? '',
+          mounted: telemetry?.mountedPaks ?? 0,
+          blocked: telemetry?.blockedUnmounts ?? 0,
+        })
+      : tm('backend.liveReload.pakAdviceStaged', { asiFile: SILVERIUM_RUNTIME_ASI });
 
   if (patternMismatch && telemetry) {
-    advice = `SilveriumRuntime v${telemetry.runtimeVersion} attached to PID ${telemetry.pid} — unmatched hooks: [${telemetry.unmatchedTargets.join(', ')}]. Check Binaries\\Win64\\SilveriumProbe.txt or click Sync Cloud Patterns.`;
+    advice = tm('backend.liveReload.pakAdvicePatternMismatch', {
+      version: telemetry.runtimeVersion,
+      pid: telemetry.pid,
+      targets: telemetry.unmatchedTargets.join(', '),
+    });
   } else if (hasLegacyBypassAsi) {
-    advice =
-      'Legacy UniversalSigBypasser.asi detected (incompatible with 1.0.1.11) — click "Verify / Refresh Runtime" to upgrade.';
+    advice = tm('backend.liveReload.pakAdviceLegacyBypass');
   } else if (gameRunningWithoutAsi && asiLoaderPresent) {
-    advice =
-      'Game started before runtime was deployed — close Silver Palace once and relaunch so winmm.dll attaches.';
+    advice = tm('backend.liveReload.pakAdviceStartedBeforeDeploy');
   } else if (hasStaleWinmmDll) {
-    advice =
-      'Outdated winmm.dll detected in Binaries\\Win64 — click "Deploy Pak Runtime" to refresh.';
+    advice = tm('backend.liveReload.pakAdviceStaleWinmm');
   } else if (hasBlockedProxyDll) {
-    advice =
-      'ACE-blocked proxy DLL (version.dll / dxgi.dll) detected — click "Deploy Pak Runtime" to clean.';
+    advice = tm('backend.liveReload.pakAdviceBlockedProxy');
   } else if (!filesDeployedCleanly) {
-    advice =
-      'Click "Deploy Pak Runtime" (or Launch Game in Hybrid mode) to install winmm.dll + SilveriumRuntime.asi into Binaries\\Win64.';
+    advice = tm('backend.liveReload.pakAdviceNotDeployed');
   }
 
   return {
     bundledRuntimeAvailable: true,
     asiLoaderPresent,
     asiLoaderFile: hasBlockedProxyDll
-      ? 'Blocked Proxy DLL Detected (click Deploy)'
+      ? tm('backend.liveReload.asiLoaderBlockedProxyLabel')
       : hasStaleWinmmDll
-        ? 'winmm.dll (Outdated — click Deploy)'
+        ? tm('backend.liveReload.asiLoaderOutdatedWinmmLabel')
         : asiLoaderFile,
     sigBypassPluginPresent,
     sigBypassPluginFile: hasLegacyBypassAsi
-      ? 'UniversalSigBypasser.asi (Outdated)'
+      ? tm('backend.liveReload.sigBypassOutdatedLabel')
       : sigBypassPluginFile,
     pakModsEnabled,
     canLoadUnsignedPaks,
@@ -351,7 +355,7 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
       ok: false,
       deployedFiles: [],
       status: getPakLoaderStatus(cfg),
-      error: 'Win64 directory not configured. Click "Locate Game Folder" in Settings.',
+      error: tm('backend.liveReload.win64NotConfigured'),
     };
   }
 
@@ -374,7 +378,9 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
       ok: false,
       deployedFiles: [],
       status: getPakLoaderStatus(cfg),
-      error: `Could not prepare Silverium Pak Runtime: ${err instanceof Error ? err.message : String(err)}`,
+      error: tm('backend.liveReload.prepareRuntimeFailed', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
     };
   }
 
@@ -383,8 +389,7 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
       ok: false,
       deployedFiles: [],
       status: getPakLoaderStatus(cfg),
-      error:
-        'SilveriumRuntime.asi was not found in resources/runtime or GitHub Releases yet. Build native/SilveriumRuntime or run the GitHub Actions workflow.',
+      error: tm('backend.liveReload.runtimeAsiNotFound'),
     };
   }
 
@@ -399,7 +404,7 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
         ok: false,
         deployedFiles,
         status: getPakLoaderStatus(cfg),
-        error: res.error || `Failed to deploy ${fileName}`,
+        error: res.error || tm('backend.liveReload.deployFileFailed', { fileName }),
       };
     }
     deployedFiles.push(dst);
@@ -683,8 +688,7 @@ export async function triggerF10Reload(
       return {
         ok: false,
         method: effectiveMode,
-        error:
-          'UE5 .pak/.utoc mods mount at game boot via SilveriumRuntime.asi — restart Silver Palace to apply .pak changes (F10 hot-reload is for XXMI shader mods).',
+        error: tm('backend.liveReload.f10PakBootOnly'),
       };
     }
   }
@@ -753,15 +757,14 @@ Write-Output 'OK'
       return {
         ok: false,
         method: effectiveMode,
-        error: `${SHIPPING_PROCESS_NAME}.exe does not have an active game window.`,
+        error: tm('backend.liveReload.f10NoActiveWindow', { processName: SHIPPING_PROCESS_NAME }),
       };
     }
     if (out.includes('UIPI_BLOCKED')) {
       return {
         ok: false,
         method: effectiveMode,
-        error:
-          'Windows blocked F10 because Silver Palace is running elevated. Run Silverium as Administrator.',
+        error: tm('backend.liveReload.f10UipiBlocked'),
       };
     }
     lastReloadAt = Date.now();
@@ -838,13 +841,12 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       args = customArgs || '--from-shortcut';
       note =
         mode === 'safe'
-          ? 'Opened Official Launcher (Safe Mode — 0 mod files on disk).'
-          : 'winmm.dll + SilveriumRuntime.asi active! Click Start Game in the Official Launcher.';
+          ? tm('backend.liveReload.launchNoteSafeMode')
+          : tm('backend.liveReload.launchNoteRuntimeActive');
     } else if (clientExe) {
       return {
         ok: false,
-        error:
-          'Official Launcher.exe was not found. Browse to Launcher.exe in Settings so Silver Palace launches with a valid login session token.',
+        error: tm('backend.liveReload.launchErrLauncherMissingToken'),
       };
     }
   } else if (requested === 'launcher') {
@@ -855,7 +857,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
     } else {
       return {
         ok: false,
-        error: 'Official Launcher.exe not found. Select Launcher.exe in Settings -> Game Paths.',
+        error: tm('backend.liveReload.launchErrLauncherNotFound'),
       };
     }
   } else if (requested === 'xxmi') {
@@ -865,27 +867,26 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       if (spmiReady && !customArgs) {
         args = '--nogui --xxmi SPMI';
       } else if (!spmiReady) {
-        note = 'Opened XXMI Launcher — SPMI importer is not installed yet.';
+        note = tm('backend.liveReload.launchNoteXxmiNoSpmi');
       }
     } else {
       return {
         ok: false,
-        error: 'XXMI Launcher.exe not found. Check your XXMI path in Settings.',
+        error: tm('backend.liveReload.launchErrXxmiNotFound'),
       };
     }
   } else if (requested === 'client') {
     if (clientExe) {
       usedTarget = 'client';
       exePath = clientExe;
-      note =
-        'Launched SilverPalaceClient.exe directly — note: client closes unless passed an active Launcher session token.';
+      note = tm('backend.liveReload.launchNoteDirectClient');
     }
   }
 
   if (!exePath || !fs.existsSync(exePath)) {
     return {
       ok: false,
-      error: `Executable not found for "${requested}". Click "Re-Detect All Paths" or "Browse .exe" in Settings.`,
+      error: tm('backend.liveReload.launchErrExeNotFound', { target: requested }),
     };
   }
 
@@ -953,7 +954,7 @@ ${
     if (/cancel|elevation|740|access is denied/i.test(msg)) {
       return {
         ok: false,
-        error: 'Launch cancelled or blocked by UAC.',
+        error: tm('backend.liveReload.launchErrUacBlocked'),
       };
     }
     return {

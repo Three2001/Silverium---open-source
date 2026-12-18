@@ -80,6 +80,7 @@ import {
   sendToOverlay,
   toggleOverlayWindow,
 } from './services/overlayWindow';
+import { invalidateMainI18nCache, tm } from './services/i18n';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -175,10 +176,19 @@ function registerIpcHandlers(): void {
       void syncPatternsToDisk(updated);
     }
     sendToRenderer('config:updated', updated);
-    sendToRenderer('game:status', getCachedGameStatus());
+    if (partial.language !== undefined) {
+      invalidateMainI18nCache();
+      sendToRenderer('mods:updated', getLibrary());
+      void queryGameStatus().then((fresh) => sendToRenderer('game:status', fresh));
+    } else {
+      sendToRenderer('game:status', getCachedGameStatus());
+    }
     return updated;
   });
-  ipcMain.handle('i18n:getExternalLocales', () => loadExternalLocales());
+  ipcMain.handle('i18n:getExternalLocales', () => {
+    invalidateMainI18nCache();
+    return loadExternalLocales();
+  });
   ipcMain.handle('i18n:openLocalesDir', async () => {
     const dir = getLocalesDir();
     ensureDirSync(dir);
@@ -209,7 +219,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('dialog:selectFolder', async (_e, title?: string) => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
-      title: title || 'Select Folder',
+      title: title || tm('backend.dialogs.selectFolder'),
       properties: ['openDirectory'],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
@@ -219,12 +229,12 @@ function registerIpcHandlers(): void {
     'dialog:selectExecutable',
     async (_e, title?: string, defaultPath?: string) => {
       const result = await dialog.showOpenDialog(mainWindow || undefined!, {
-        title: title || 'Select Executable',
+        title: title || tm('backend.dialogs.selectExecutable'),
         defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined,
         properties: ['openFile'],
         filters: [
-          { name: 'Windows Executables', extensions: ['exe', 'bat', 'cmd', 'lnk'] },
-          { name: 'All Files', extensions: ['*'] },
+          { name: tm('backend.dialogs.windowsExecutables'), extensions: ['exe', 'bat', 'cmd', 'lnk'] },
+          { name: tm('backend.dialogs.allFiles'), extensions: ['*'] },
         ],
       });
       if (result.canceled || result.filePaths.length === 0) return null;
@@ -235,7 +245,7 @@ function registerIpcHandlers(): void {
     let target = folderPath;
     if (!target) {
       const result = await dialog.showOpenDialog(mainWindow || undefined!, {
-        title: 'Locate Silver Palace Game Folder (e.g. D:\\Silver Palace)',
+        title: tm('backend.dialogs.locateGameRoot'),
         properties: ['openDirectory'],
       });
       if (result.canceled || result.filePaths.length === 0) return null;
@@ -248,14 +258,14 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('dialog:selectArchive', async () => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
-      title: 'Select Silver Palace Mod Archive(s)',
+      title: tm('backend.dialogs.selectArchive'),
       properties: ['openFile', 'multiSelections'],
       filters: [
         {
-          name: 'Mod Archives & Packages',
+          name: tm('backend.dialogs.modArchivesFilter'),
           extensions: ['zip', '7z', 'rar', 'pak', 'asi', 'dll', 'ini'],
         },
-        { name: 'All Files', extensions: ['*'] },
+        { name: tm('backend.dialogs.allFiles'), extensions: ['*'] },
       ],
     });
     if (result.canceled) return [];

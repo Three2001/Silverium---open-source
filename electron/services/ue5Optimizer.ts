@@ -7,6 +7,7 @@ import {
   saveConfig,
   writeFileWithElevation,
 } from './storage';
+import { tm } from './i18n';
 
 const SILVERIUM_BLOCK_START = '; === SILVERIUM UE5 OPTIMIZER BEGIN ===';
 const SILVERIUM_BLOCK_END = '; === SILVERIUM UE5 OPTIMIZER END ===';
@@ -128,7 +129,9 @@ export async function applyUe5Tweaks(tweakIds: string[]): Promise<{
         ok: false,
         configPath: engineIniPath,
         tweaks: getUe5Tweaks(),
-        error: `Failed to read Engine.ini: ${err instanceof Error ? err.message : String(err)}`,
+        error: tm('backend.ue5Optimizer.readEngineIniFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
       };
     }
 
@@ -140,7 +143,9 @@ export async function applyUe5Tweaks(tweakIds: string[]): Promise<{
           ok: false,
           configPath: engineIniPath,
           tweaks: getUe5Tweaks(),
-          error: `Could not create Engine.ini.silverium.bak: ${backupRes.error}`,
+          error: tm('backend.ue5Optimizer.backupEngineIniFailed', {
+            error: backupRes.error || '',
+          }),
         };
       }
     }
@@ -174,7 +179,7 @@ export async function applyUe5Tweaks(tweakIds: string[]): Promise<{
       ok: false,
       configPath: engineIniPath,
       tweaks: getUe5Tweaks(),
-      error: writeRes.error || 'Failed to write Engine.ini',
+      error: writeRes.error || tm('backend.ue5Optimizer.writeEngineIniFailed'),
     };
   }
 
@@ -198,29 +203,29 @@ export async function restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: 
       const cleaned = stripSilveriumBlock(raw);
       const res = await writeFileWithElevation(engineIniPath, cleaned ? `${cleaned}\r\n` : '');
       if (!res.ok) {
-        return { ok: false, message: res.error || 'Failed to clean Engine.ini' };
+        return { ok: false, message: res.error || tm('backend.ue5Optimizer.cleanEngineIniFailed') };
       }
       saveConfig({ appliedUe5Tweaks: [] });
       return {
         ok: true,
-        message: 'Removed Silverium tweak block from Engine.ini (no prior .bak file existed).',
+        message: tm('backend.ue5Optimizer.removedTweakBlockNoBak'),
       };
     }
     saveConfig({ appliedUe5Tweaks: [] });
-    return { ok: false, message: 'No Engine.ini.silverium.bak backup found.' };
+    return { ok: false, message: tm('backend.ue5Optimizer.noBackupFound') };
   }
 
   const copyRes = await copyFileWithElevation(backupPath, engineIniPath);
   if (!copyRes.ok) {
     return {
       ok: false,
-      message: copyRes.error || 'Failed to restore Engine.ini from backup.',
+      message: copyRes.error || tm('backend.ue5Optimizer.restoreBackupFailed'),
     };
   }
 
   saveConfig({ appliedUe5Tweaks: [] });
   return {
     ok: true,
-    message: `Restored original Engine.ini from ${backupPath}.`,
+    message: tm('backend.ue5Optimizer.restoredFromBackup', { backupPath }),
   };
 }
