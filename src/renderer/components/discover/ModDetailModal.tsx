@@ -58,7 +58,7 @@ function sanitizeDescriptionToLines(html?: string): string[] {
 }
 
 export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModalProps) {
-  const { characters, downloads, mods, refreshLibrary, notify } = useApp();
+  const { t, characters, downloads, mods, refreshLibrary, notify } = useApp();
 
   const [detail, setDetail] = useState<GbModDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -120,7 +120,15 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
   );
 
   const activeDownload = downloads[modId];
-  const isInstalled = mods.some((m) => m.gbModId === modId);
+  const installedCopies = mods.filter((m) => m.gbModId === modId);
+  const isInstalled = installedCopies.length > 0;
+  const installedFileIds = new Set(
+    installedCopies
+      .map((mod) => mod.gbFileId)
+      .filter((fileId): fileId is number => typeof fileId === 'number')
+  );
+  const hasOnlyLegacyInstall =
+    installedCopies.length > 0 && installedFileIds.size === 0;
 
   const handleInstallFile = async (file: GbFileEntry) => {
     if (!activeData) return;
@@ -135,6 +143,9 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
         authorName: activeData.authorName,
         thumbnailUrl: activeData.thumbnailUrl || images[0],
         characterId: selectedCharacterId || undefined,
+        version: activeData.version,
+        fileMd5: file.md5,
+        fileDateAdded: file.dateAdded,
       });
       await refreshLibrary();
       if (installed?.tags?.includes('ReShade Preset')) {
@@ -343,6 +354,25 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                     (activeDownload?.fileId === file.id &&
                       (activeDownload.status === 'downloading' ||
                         activeDownload.status === 'extracting'));
+                  const matchingInstalledCopies = installedCopies.filter(
+                    (mod) => mod.gbFileId === file.id
+                  );
+                  const hasCurrentTrackedInstall = matchingInstalledCopies.some((mod) => {
+                    const storedMd5 = mod.gbFileMd5?.toLowerCase();
+                    const remoteMd5 = file.md5?.toLowerCase();
+                    if (storedMd5 && remoteMd5 && storedMd5 !== remoteMd5) return false;
+                    if (
+                      mod.gbFileDateAdded &&
+                      file.dateAdded &&
+                      file.dateAdded > mod.gbFileDateAdded
+                    ) {
+                      return false;
+                    }
+                    return true;
+                  });
+                  const isThisFileInstalled =
+                    hasCurrentTrackedInstall ||
+                    (hasOnlyLegacyInstall && (detail?.files?.length ?? 0) === 1);
                   const avClean = !file.avResult || /clean|ok|pass|safe/i.test(file.avResult);
 
                   return (
@@ -376,7 +406,11 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
 
                         <button
                           type="button"
-                          disabled={isThisFileActive || installingFileId !== null}
+                          disabled={
+                            isThisFileActive ||
+                            isThisFileInstalled ||
+                            installingFileId !== null
+                          }
                           onClick={() => handleInstallFile(file)}
                           className="btn-chamfer-gold inline-flex items-center gap-2 px-4 py-2 text-xs disabled:opacity-50"
                         >
@@ -384,6 +418,11 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               <span>Installing…</span>
+                            </>
+                          ) : isThisFileInstalled ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>{t('discInstalled')}</span>
                             </>
                           ) : (
                             <>

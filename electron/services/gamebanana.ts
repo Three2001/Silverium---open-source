@@ -242,6 +242,9 @@ export async function gbDownloadAndInstall(
     authorName?: string;
     thumbnailUrl?: string;
     characterId?: string;
+    version?: string;
+    fileMd5?: string;
+    fileDateAdded?: number;
   },
   onProgress: (event: DownloadProgressEvent) => void
 ): Promise<ModItem> {
@@ -309,6 +312,10 @@ export async function gbDownloadAndInstall(
       modName: params.modName,
       authorName: params.authorName,
       gbModId: params.modId,
+      gbFileId: params.fileId,
+      gbFileMd5: params.fileMd5,
+      gbFileDateAdded: params.fileDateAdded,
+      version: params.version,
       thumbnailUrl: params.thumbnailUrl,
     });
 

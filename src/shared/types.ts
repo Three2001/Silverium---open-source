@@ -64,6 +64,9 @@ export interface ModItem {
   author?: string;
   version?: string;
   gbModId?: number;
+  gbFileId?: number;
+  gbFileMd5?: string;
+  gbFileDateAdded?: number;
   thumbnailUrl?: string;
   shaderHashes: string[];
   iniKeybinds: ModIniKeybind[];
@@ -523,6 +526,9 @@ export interface SilveriumAPI {
     authorName?: string;
     thumbnailUrl?: string;
     characterId?: string;
+    version?: string;
+    fileMd5?: string;
+    fileDateAdded?: number;
   }): Promise<ModItem>;
 
   // Cloud DB & UE5 Engine tweaks
