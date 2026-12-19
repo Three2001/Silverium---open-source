@@ -38,7 +38,6 @@ target_compile_definitions(SilveriumRuntime PRIVATE
 target_link_libraries(SilveriumRuntime PRIVATE
   minhook
   nlohmann_json::nlohmann_json
-  advapi32
   bcrypt
   user32
 )
