@@ -2192,11 +2192,14 @@ export async function migrateLegacyPakDeployments(): Promise<void> {
     }
   }
 
-  await sweepOrphanedPakFolders(cfg);
+    await sweepOrphanedPakFolders(cfg);
   await ensureActiveModsStaged(cfg);
 
   if ((cfg.moddingMode || 'hybrid') === 'hybrid') {
     await syncPatternsToDisk(cfg);
+    if (!getCachedGameStatus().running) {
+      await deployBundledPakRuntime(cfg);
+    }
   }
 
   if (changed) {
