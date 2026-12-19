@@ -934,7 +934,6 @@ function copyDirectorySync(src: string, dest: string): void {
   }
 }
 
-// Sweeps any disabled .pak folders out of SilveriumMods once Silver Palace closes (when file locks release)
 export async function sweepOrphanedPakFolders(cfgInput?: SilveriumConfig): Promise<void> {
   const cfg = cfgInput || loadConfig();
   if (!cfg.ue5PakModsPath || !fs.existsSync(cfg.ue5PakModsPath)) return;
@@ -1050,12 +1049,17 @@ async function deployModFiles(
   }
 
   if (mod.format === 'ue5-pak') {
+    const shippingExe = cfg.win64PluginsPath
+      ? path.join(cfg.win64PluginsPath, 'SilverPalaceClient-Win64-Shipping.exe')
+      : '';
+    if (!shippingExe || !fs.existsSync(shippingExe)) {
+      return undefined;
+    }
+
     const modPakDir = path.join(cfg.ue5PakModsPath, mod.folderName);
     const gameRunning = getCachedGameStatus().running || Boolean((await getStudioPipeStatus())?.ok);
 
     if (enabled) {
-      // If game is running and this mod's .utoc is already staged & open on disk, reuse it
-      // and simply bump its priority via Studio Pipe hot-mount!
       if (!gameRunning && fs.existsSync(modPakDir)) {
         await removePathWithElevation(modPakDir);
       }
@@ -1091,7 +1095,6 @@ async function deployModFiles(
       }
       mod.deployedFiles = deployed;
 
-      // Live Hot-Mount via \\.\pipe\silverium-studio at priority 20000+ if game is open!
       if (gameRunning && deployed.length > 0) {
         await hotMountPakFiles(deployed);
       }
@@ -1099,8 +1102,6 @@ async function deployModFiles(
       return modPakDir;
     } else {
       if (gameRunning) {
-        // When Silver Palace is running, open .utoc/.ucas handles cannot be unlinked on Windows.
-        // Try a silent non-elevated delete first; if locked, leave for sweepOrphanedPakFolders() on game exit.
         try {
           if (fs.existsSync(modPakDir)) {
             fs.rmSync(modPakDir, { recursive: true, force: true });
@@ -2101,6 +2102,54 @@ export async function syncCloudDb(): Promise<{
   }
 }
 
+export async function ensureActiveModsStaged(cfgInput?: SilveriumConfig): Promise<void> {
+  const cfg = cfgInput || loadConfig();
+  const db = loadLibraryDb(cfg);
+  const activeMode = cfg.moddingMode || 'hybrid';
+  if (activeMode === 'safe') return;
+
+  const shippingExe = cfg.win64PluginsPath
+    ? path.join(cfg.win64PluginsPath, 'SilverPalaceClient-Win64-Shipping.exe')
+    : '';
+  const validWin64 = Boolean(shippingExe && fs.existsSync(shippingExe));
+
+  let changed = false;
+  for (const mod of db.mods) {
+    if (
+      !mod.enabled ||
+      !isModAllowedInMode(mod.format, activeMode) ||
+      !fs.existsSync(mod.sourcePath)
+    ) {
+      continue;
+    }
+
+    if (mod.format === 'ue5-pak') {
+      if (!validWin64) continue;
+      const expectedDir = path.join(cfg.ue5PakModsPath, mod.folderName);
+      const hasPakOnDisk =
+        fs.existsSync(expectedDir) &&
+        getAllFilesRecursive(expectedDir, 2).some((f) => f.toLowerCase().endsWith('.pak'));
+
+      if (!hasPakOnDisk) {
+        mod.deployedPath = await deployModFiles(mod, true, cfg);
+        mod.suspendedByMode = false;
+        changed = true;
+      }
+    } else if (mod.format === 'xxmi') {
+      if (!mod.deployedPath || !fs.existsSync(mod.deployedPath)) {
+        mod.deployedPath = await deployModFiles(mod, true, cfg);
+        mod.suspendedByMode = false;
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    saveLibraryDb(db);
+    notifyLibraryUpdated(buildSnapshot(cfg));
+  }
+}
+
 export async function migrateLegacyPakDeployments(): Promise<void> {
   const cfg = loadConfig();
   const db = loadLibraryDb(cfg);
@@ -2144,6 +2193,7 @@ export async function migrateLegacyPakDeployments(): Promise<void> {
   }
 
   await sweepOrphanedPakFolders(cfg);
+  await ensureActiveModsStaged(cfg);
 
   if ((cfg.moddingMode || 'hybrid') === 'hybrid') {
     await syncPatternsToDisk(cfg);

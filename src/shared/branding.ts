@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.5.0',
+  version: '1.5.1',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -81,7 +81,7 @@ export const SILVERIUM_BRANDING = {
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
   {
-    version: '1.5.0',
+    version: '1.5.1',
     date: '2026-12-18',
     title: 'Live In-Game .PAK Skin Hot-Swapping, Multi-Language (EN/中/日/한) & 80+ .FX Shaders',
     highlights: [

@@ -29,6 +29,7 @@ import {
   deleteMod,
   deletePreset,
   disableAllMods,
+  ensureActiveModsStaged,
   generateCharacterFolders,
   getLibrary,
   installModArchive,
@@ -44,10 +45,10 @@ import {
   setModThumbnail,
   startLibraryWatcher,
   stopLibraryWatcher,
+  sweepOrphanedPakFolders,
   syncCloudDb,
   toggleMod,
   updateModMeta,
-  sweepOrphanedPakFolders,
 } from './services/modManager';
 import {
   deployBundledPakRuntime,
@@ -150,6 +151,15 @@ function registerMediaProtocol(): void {
   });
 }
 
+async function resyncAllStagedAssetsForPathChange(cfg: SilveriumConfig): Promise<void> {
+  await syncPatternsToDisk(cfg);
+  await ensureActiveModsStaged(cfg);
+  if ((cfg.moddingMode || 'hybrid') === 'hybrid' && !getCachedGameStatus().running) {
+    await deployBundledPakRuntime(cfg);
+  }
+  await syncGraphicsStackForMode(cfg.moddingMode || 'hybrid', cfg);
+}
+
 function registerIpcHandlers(): void {
   // Window chrome controls
   ipcMain.handle('window:minimize', () => {
@@ -169,7 +179,7 @@ function registerIpcHandlers(): void {
 
   // Config & path management
   ipcMain.handle('config:get', () => loadConfig());
-  ipcMain.handle('config:save', (_e, partial: Partial<SilveriumConfig>) => {
+  ipcMain.handle('config:save', async (_e, partial: Partial<SilveriumConfig>) => {
     const updated = saveConfig(partial);
     if (partial.overlayEnabled !== undefined || partial.overlayHotkey !== undefined) {
       registerOverlayShortcuts(() => {
@@ -179,14 +189,19 @@ function registerIpcHandlers(): void {
     if (partial.discordRpcEnabled !== undefined || partial.discordClientId !== undefined) {
       refreshDiscordRpc();
     }
-    if (partial.ue5PakModsPath !== undefined || partial.win64PluginsPath !== undefined) {
-      void syncPatternsToDisk(updated);
-      void syncGraphicsStackForMode(updated.moddingMode || 'hybrid', updated);
+    if (
+      partial.ue5PakModsPath !== undefined ||
+      partial.win64PluginsPath !== undefined ||
+      partial.shippingExePath !== undefined ||
+      partial.gameClientExePath !== undefined
+    ) {
+      await resyncAllStagedAssetsForPathChange(updated);
     }
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
   });
-  ipcMain.handle('config:detectPaths', () => {
+
+  ipcMain.handle('config:detectPaths', async () => {
     const current = loadConfig();
     const {
       launcherPath: _lp,
@@ -201,11 +216,11 @@ function registerIpcHandlers(): void {
     } = current;
     const detected = detectSilverPalacePaths(preservedSettings);
     const saved = saveConfig(detected);
-    void syncPatternsToDisk(saved);
-    void syncGraphicsStackForMode(saved.moddingMode || 'hybrid', saved);
+    await resyncAllStagedAssetsForPathChange(saved);
     sendToRenderer('game:status', getCachedGameStatus());
     return saved;
   });
+
   ipcMain.handle('dialog:selectFolder', async (_e, title?: string) => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
       title: title || 'Select Folder',
@@ -214,6 +229,7 @@ function registerIpcHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
   });
+
   ipcMain.handle(
     'dialog:selectExecutable',
     async (_e, title?: string, defaultPath?: string) => {
@@ -230,6 +246,7 @@ function registerIpcHandlers(): void {
       return result.filePaths[0];
     }
   );
+
   ipcMain.handle('config:locateGameRoot', async (_e, folderPath?: string) => {
     let target = folderPath;
     if (!target) {
@@ -241,11 +258,11 @@ function registerIpcHandlers(): void {
       target = result.filePaths[0];
     }
     const updated = locateGameRoot(target);
-    void syncPatternsToDisk(updated);
-    void syncGraphicsStackForMode(updated.moddingMode || 'hybrid', updated);
+    await resyncAllStagedAssetsForPathChange(updated);
     sendToRenderer('game:status', getCachedGameStatus());
     return updated;
   });
+
   ipcMain.handle('dialog:selectArchive', async () => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
       title: 'Select Silver Palace Mod Archive(s)',
@@ -261,6 +278,7 @@ function registerIpcHandlers(): void {
     if (result.canceled) return [];
     return result.filePaths;
   });
+
   ipcMain.handle('shell:openPath', async (_e, targetPath: string) => {
     if (!targetPath) return;
     if (!fs.existsSync(targetPath)) {
@@ -277,6 +295,7 @@ function registerIpcHandlers(): void {
       await shell.openPath(targetPath);
     }
   });
+
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
     if (url && /^https?:\/\//i.test(url)) {
       await shell.openExternal(url);
@@ -378,6 +397,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('mods:getPakLoaderStatus', () => getPakLoaderStatus());
   ipcMain.handle('mods:deployPakRuntime', async () => {
+    await ensureActiveModsStaged();
     const res = await deployBundledPakRuntime();
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
@@ -396,6 +416,7 @@ function registerIpcHandlers(): void {
     })
   );
   ipcMain.handle('game:launch', async (_e, target?: LaunchTarget) => {
+    await ensureActiveModsStaged();
     const res = await launchGame(target);
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
@@ -551,7 +572,7 @@ function createMainWindow(): void {
     frame: false,
     show: true,
     paintWhenInitiallyHidden: true,
-    backgroundColor: '#090b14',
+    backgroundColor: '#0D0E12',
     title: 'Silverium — Silver Palace Mod Hub',
     icon: appIcon && !appIcon.isEmpty() ? appIcon : iconPath,
     webPreferences: {
@@ -640,14 +661,14 @@ app.whenReady().then(() => {
   if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
     startLibraryWatcher();
     let wasGameRunning = false;
-startGameStatusPolling((status: GameLiveStatus) => {
-  if (wasGameRunning && !status.running) {
-    void sweepOrphanedPakFolders();
-  }
-  wasGameRunning = status.running;
-  sendToRenderer('game:status', status);
-  refreshDiscordRpc();
-}, 4000);
+    startGameStatusPolling((status: GameLiveStatus) => {
+      if (wasGameRunning && !status.running) {
+        void sweepOrphanedPakFolders();
+      }
+      wasGameRunning = status.running;
+      sendToRenderer('game:status', status);
+      refreshDiscordRpc();
+    }, 4000);
     registerOverlayShortcuts(() => {
       sendToRenderer('game:status', getCachedGameStatus());
     });
