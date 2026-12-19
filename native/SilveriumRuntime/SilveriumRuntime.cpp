@@ -16,7 +16,6 @@
 #include <set>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -61,6 +60,7 @@ FnFPakMount g_origMount = nullptr;
 FnFPakUnmount g_origUnmount = nullptr;
 
 std::mutex g_mutex;
+fs::path g_exePath;
 fs::path g_win64Dir;
 fs::path g_appDataRuntimeDir;
 fs::path g_modStagingDir;
@@ -83,6 +83,7 @@ std::atomic<bool> g_shuttingDown{false};
 
 HWND g_gameHwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
+HANDLE g_workerThread = nullptr;
 
 bool g_fpakPatched = false;
 bool g_iostorePatched = false;
@@ -549,7 +550,7 @@ bool DispatchHotMountGameThread(const std::wstring& pakPath, uint32_t priority, 
 }
 
 // ============================================================================
-// NAMED PIPE STUDIO SERVER (\\.\pipe\silverium-studio)
+// BACKGROUND WORKER & NAMED PIPE SERVER (Runs OUTSIDE DllMain Loader Lock)
 // ============================================================================
 std::string HandleStudioCommandJson(const std::string& rawLine) {
   try {
@@ -603,8 +604,30 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
   }
 }
 
-void StudioPipeServerThread() {
-  // Explicit permissive DACL so unelevated Silverium can always talk to elevated Shipping.exe!
+DWORD WINAPI RuntimeWorkerThreadProc(LPVOID) {
+  g_appDataRuntimeDir = ResolveAppDataRuntimeDir();
+  if (!g_appDataRuntimeDir.empty()) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_fallbackTelemetryPath = g_appDataRuntimeDir / L"SilveriumRuntime.json";
+  }
+
+  // Write immediate telemetry so Silverium UI switches to Active instantly
+  WriteTelemetry();
+
+  // Compute EXE SHA-256 safely OUTSIDE DllMain Loader Lock
+  if (!g_exePath.empty()) {
+    std::error_code ec;
+    uint64_t sz = fs::file_size(g_exePath, ec);
+    std::string sha = ComputeFileSha256(g_exePath);
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      g_exeSize = sz;
+      g_exeSha256 = sha;
+    }
+    LogLine("EXE SHA-256: " + sha + " (" + std::to_string(sz) + " bytes)");
+    WriteTelemetry();
+  }
+
   SECURITY_DESCRIPTOR sd{};
   SECURITY_ATTRIBUTES sa{};
   SECURITY_ATTRIBUTES* saPtr = nullptr;
@@ -648,6 +671,7 @@ void StudioPipeServerThread() {
     }
     CloseHandle(hPipe);
   }
+  return 0;
 }
 
 bool __fastcall Detour_FPakMount(
@@ -698,8 +722,8 @@ bool __fastcall Detour_AlwaysTrue(void*, void*, void*, void*) {
 void InitializeRuntime(HMODULE hSelf) {
   wchar_t exePathBuf[MAX_PATH * 2]{};
   GetModuleFileNameW(nullptr, exePathBuf, MAX_PATH * 2);
-  fs::path exePath(exePathBuf);
-  std::wstring exeNameLower = ToLowerWide(exePath.filename().wstring());
+  g_exePath = fs::path(exePathBuf);
+  std::wstring exeNameLower = ToLowerWide(g_exePath.filename().wstring());
 
   if (exeNameLower.find(L"silverpalaceclient-win64-shipping") == std::wstring::npos) {
     return;
@@ -708,31 +732,15 @@ void InitializeRuntime(HMODULE hSelf) {
   wchar_t selfPathBuf[MAX_PATH * 2]{};
   GetModuleFileNameW(hSelf, selfPathBuf, MAX_PATH * 2);
   g_win64Dir = fs::path(selfPathBuf).parent_path();
-  g_appDataRuntimeDir = ResolveAppDataRuntimeDir();
   g_modStagingDir = g_win64Dir / L"SilveriumMods";
   g_logPath = g_win64Dir / L"SilveriumRuntime.log";
   g_telemetryPath = g_win64Dir / L"SilveriumRuntime.json";
-  if (!g_appDataRuntimeDir.empty()) {
-    g_fallbackTelemetryPath = g_appDataRuntimeDir / L"SilveriumRuntime.json";
-  }
-
-  std::error_code ec;
-  fs::remove(g_win64Dir / L"SilveriumProbe.txt", ec);
-  fs::remove(g_win64Dir / L"SilveriumPakSlice.bin", ec);
 
   {
     std::ofstream clearLog(g_logPath, std::ios::trunc);
-    if (!clearLog.is_open() && !g_appDataRuntimeDir.empty()) {
-      g_logPath = g_appDataRuntimeDir / L"SilveriumRuntime.log";
-      std::ofstream clearFallback(g_logPath, std::ios::trunc);
-    }
   }
 
-  g_exeSize = fs::file_size(exePath, ec);
-  g_exeSha256 = ComputeFileSha256(exePath);
-
-  LogLine(std::string("SilveriumRuntime v") + kRuntimeVersion + " attached to " + WideToUtf8(exePath.wstring()));
-  LogLine("EXE SHA-256: " + g_exeSha256 + " (" + std::to_string(g_exeSize) + " bytes)");
+  LogLine(std::string("SilveriumRuntime v") + kRuntimeVersion + " attached to " + WideToUtf8(g_exePath.wstring()));
 
   HMODULE hExe = GetModuleHandleW(nullptr);
   auto baseAddr = reinterpret_cast<uintptr_t>(hExe);
@@ -756,10 +764,8 @@ void InitializeRuntime(HMODULE hSelf) {
 
   bool enableHeuristics = true;
   json patternCfg;
+  std::error_code ec;
   fs::path cfgPath = g_win64Dir / L"SilveriumPatterns.json";
-  if (!fs::exists(cfgPath, ec) && !g_appDataRuntimeDir.empty()) {
-    cfgPath = g_appDataRuntimeDir / L"SilveriumPatterns.json";
-  }
   if (fs::exists(cfgPath, ec)) {
     try {
       std::ifstream in(cfgPath);
@@ -781,7 +787,6 @@ void InitializeRuntime(HMODULE hSelf) {
     }
   }
 
-  // Pass 1: Explicit AOB patterns from SilveriumPatterns.json
   int cfgSchema = patternCfg.value("schemaVersion", 0);
   if (cfgSchema >= 2 && patternCfg.contains("targets") && patternCfg["targets"].is_array()) {
     for (const auto& t : patternCfg["targets"]) {
@@ -838,7 +843,6 @@ void InitializeRuntime(HMODULE hSelf) {
   }
 
 #ifdef _M_X64
-  // Pass 2: Built-in Self-Healing Fallbacks
   if (enableHeuristics) {
     if (!g_fpakPatched) {
       uintptr_t hit = ScanModulesSections(textSecs, kBuiltinFpakPattern);
@@ -890,23 +894,28 @@ void InitializeRuntime(HMODULE hSelf) {
   if (!g_iostorePatched) g_unmatchedTargets.push_back("iostore_sig");
   if (!g_mountHooked) g_unmatchedTargets.push_back("fpak_mount");
 
-  std::thread(StudioPipeServerThread).detach();
-
-  WriteTelemetry();
+  g_workerThread = CreateThread(nullptr, 0, RuntimeWorkerThreadProc, nullptr, 0, nullptr);
 }
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
   if (ulReason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(hModule);
     InitializeRuntime(hModule);
   } else if (ulReason == DLL_PROCESS_DETACH) {
     g_shuttingDown.store(true);
-    if (g_gameHwnd && g_origWndProc && IsWindow(g_gameHwnd)) {
-      SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_origWndProc));
+    // When lpReserved != nullptr, the process is terminating; avoid unsafe teardown races
+    if (lpReserved == nullptr) {
+      if (g_workerThread) {
+        CloseHandle(g_workerThread);
+        g_workerThread = nullptr;
+      }
+      if (g_gameHwnd && g_origWndProc && IsWindow(g_gameHwnd)) {
+        SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_origWndProc));
+      }
+      MH_Uninitialize();
     }
-    MH_Uninitialize();
   }
   return TRUE;
 }
