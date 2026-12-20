@@ -202,14 +202,14 @@ function calculateDirSize(dirPath: string): number {
 }
 
 function getInternalAssetBasenames(dirPath: string): string {
-  return getAllFilesRecursive(dirPath, 4)
+  return getAllFilesRecursive(dirPath, 6)
     .filter((f) => /\.(pak|utoc|ucas|sig|ini|asi)$/i.test(f))
     .map((f) => path.basename(f, path.extname(f)))
     .join(' ');
 }
 
 function detectModFormat(dirPath: string): ModFormat {
-  const files = getAllFilesRecursive(dirPath);
+  const files = getAllFilesRecursive(dirPath, 6);
   const exts = new Set(files.map((f) => path.extname(f).toLowerCase()));
   if (exts.has('.pak') || exts.has('.utoc') || exts.has('.ucas')) {
     return 'ue5-pak';
@@ -429,7 +429,7 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
   const fileMap = new Map<string, ModItem[]>();
   for (const mod of enabledMods) {
     if (mod.format === 'ue5-pak' || mod.format === 'win64-asi') {
-      const files = getAllFilesRecursive(mod.sourcePath, 3).filter((f) =>
+      const files = getAllFilesRecursive(mod.sourcePath, 6).filter((f) =>
         /\.(pak|utoc|ucas|sig|asi|dll)$/i.test(f)
       );
       for (const file of files) {
@@ -894,15 +894,14 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
   if (ext === '.zip') {
     const srcEsc = archivePath.replace(/'/g, "''");
     const dstEsc = destDir.replace(/'/g, "''");
-    await execFileAsync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-Command',
-        `Expand-Archive -LiteralPath '${srcEsc}' -DestinationPath '${dstEsc}' -Force`,
-      ],
-      { windowsHide: true, timeout: 120000 }
-    );
+    const encoded = Buffer.from(
+      `Expand-Archive -LiteralPath '${srcEsc}' -DestinationPath '${dstEsc}' -Force`,
+      'utf16le'
+    ).toString('base64');
+    await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+      windowsHide: true,
+      timeout: 120000,
+    });
     return;
   }
 
@@ -1064,7 +1063,7 @@ async function deployModFiles(
         await removePathWithElevation(modPakDir);
       }
 
-      const pakFiles = getAllFilesRecursive(mod.sourcePath, 3).filter((f) =>
+      const pakFiles = getAllFilesRecursive(mod.sourcePath, 6).filter((f) =>
         /\.(pak|utoc|ucas|sig)$/i.test(f)
       );
       const byStem = new Map<string, string[]>();
@@ -1143,7 +1142,7 @@ async function deployModFiles(
     };
 
     if (enabled) {
-      const candidates = getAllFilesRecursive(deployRoot, 4);
+      const candidates = getAllFilesRecursive(deployRoot, 6);
       const deployed: string[] = [];
       for (const file of candidates) {
         const rel = path.relative(deployRoot, file);
@@ -1169,7 +1168,7 @@ async function deployModFiles(
       const filesToRemove =
         mod.deployedFiles && mod.deployedFiles.length > 0
           ? mod.deployedFiles
-          : getAllFilesRecursive(deployRoot, 4)
+          : getAllFilesRecursive(deployRoot, 6)
               .filter((f) => isDeployableWin64File(path.relative(deployRoot, f)))
               .map((f) => path.join(cfg.win64PluginsPath, path.relative(deployRoot, f)));
 

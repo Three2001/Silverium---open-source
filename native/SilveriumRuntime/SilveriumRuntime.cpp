@@ -1,4 +1,217 @@
+#include <windows.h>
+#include <bcrypt.h>
+#include <MinHook.h>
+#include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <cwctype>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace {
+
+constexpr const char* kRuntimeVersion = "1.5.2-studio";
+constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
+constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
+
+constexpr const char* kBuiltinFpakPattern =
+    "40 55 53 56 57 41 56 41 57 48 8D 6C 24 D1 48 81 EC 88 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 17 83 39 00 49 8B F8 4C 8B F1 75 ?";
+constexpr const char* kBuiltinIoStorePattern =
+    "49 8B 07 48 3B 85 ? ? ? ? 75 ? 49 8B 47 08 48 3B 85 ? ? ? ? 75 ? 41 8B 47 10 3B 85 ? ? ? ? 75 ?";
+
+struct SectionRange {
+  std::string name;
+  uintptr_t base = 0;
+  size_t size = 0;
+  DWORD characteristics = 0;
+};
+
+struct PatternByte {
+  uint8_t value = 0;
+  bool wildcard = false;
+};
+
+using FnFPakMount = bool(__fastcall*)(
+    void* thisPtr,
+    const wchar_t* inPakFilename,
+    uint32_t pakOrder,
+    const wchar_t* inPath,
+    bool bLoadIndex,
+    void* outPakListEntry);
+
+using FnFPakUnmount = bool(__fastcall*)(
+    void* thisPtr,
+    const wchar_t* inPakFilename);
+
+FnFPakMount g_origMount = nullptr;
+FnFPakUnmount g_origUnmount = nullptr;
+
+std::mutex g_mutex;
+fs::path g_exePath;
+fs::path g_win64Dir;
+fs::path g_appDataRuntimeDir;
+fs::path g_modStagingDir;
+fs::path g_logPath;
+fs::path g_telemetryPath;
+fs::path g_fallbackTelemetryPath;
+
+std::string g_exeSha256;
+uint64_t g_exeSize = 0;
+uint32_t g_pakOrderBase = 10500;
+std::atomic<uint32_t> g_hotReloadOrder{20000};
+
+std::atomic<void*> g_pakPlatformFile{nullptr};
+std::atomic<bool> g_initialModBatchMounted{false};
+std::atomic<bool> g_mountingStagedPaks{false};
+std::atomic<int> g_mountedPakCount{0};
+std::atomic<int> g_hotMountedCount{0};
+std::atomic<int> g_blockedUnmountCount{0};
+std::atomic<bool> g_shuttingDown{false};
+
+HWND g_gameHwnd = nullptr;
+WNDPROC g_origWndProc = nullptr;
+HANDLE g_workerThread = nullptr;
+
+bool g_fpakPatched = false;
+bool g_iostorePatched = false;
+bool g_mountHooked = false;
+bool g_unmountHooked = false;
+std::vector<std::string> g_matchedTargets;
+std::vector<std::string> g_unmatchedTargets;
+
+std::string WideToUtf8(const std::wstring& w) {
+  if (w.empty()) return {};
+  int len = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+  if (len <= 0) return {};
+  std::string out(static_cast<size_t>(len), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), len, nullptr, nullptr);
+  return out;
+}
+
+std::wstring Utf8ToWide(const std::string& s) {
+  if (s.empty()) return {};
+  int len = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+  if (len <= 0) return {};
+  std::wstring out(static_cast<size_t>(len), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), len);
+  return out;
+}
+
+std::wstring ToLowerWide(std::wstring s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+  return s;
+}
+
+fs::path ResolveAppDataRuntimeDir() {
+  wchar_t buf[MAX_PATH * 2]{};
+  DWORD n = GetEnvironmentVariableW(L"APPDATA", buf, MAX_PATH * 2);
+  if (n > 0 && n < MAX_PATH * 2) {
+    fs::path dir = fs::path(buf) / L"Silverium" / L"Runtime";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return dir;
+  }
+  return {};
+}
+
+std::string NowIso8601() {
+  SYSTEMTIME st{};
+  GetSystemTime(&st);
+  std::ostringstream oss;
+  oss << std::setfill('0') << std::setw(4) << st.wYear << "-"
+      << std::setw(2) << st.wMonth << "-" << std::setw(2) << st.wDay << "T"
+      << std::setw(2) << st.wHour << ":" << std::setw(2) << st.wMinute << ":"
+      << std::setw(2) << st.wSecond << "Z";
+  return oss.str();
+}
+
+void LogLine(const std::string& msg) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_logPath.empty()) return;
+  std::ofstream out(g_logPath, std::ios::app);
+  if (out.is_open()) {
+    out << "[" << NowIso8601() << "] " << msg << "\n";
+  }
+}
+
+void WriteAtomicJsonFile(const fs::path& targetPath, const std::string& serialized) {
+  if (targetPath.empty()) return;
+  fs::path tmp = targetPath;
+  tmp += L".tmp";
+  {
+    std::ofstream f(tmp, std::ios::trunc);
+    if (!f.is_open()) return;
+    f << serialized;
+  }
+  std::error_code ec;
+  fs::rename(tmp, targetPath, ec);
+  if (ec) {
+    fs::copy_file(tmp, targetPath, fs::copy_options::overwrite_existing, ec);
+    fs::remove(tmp, ec);
+  }
+}
+
+void WriteTelemetry() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  json doc = {
+      {"runtimeVersion", kRuntimeVersion},
+      {"pid", static_cast<uint32_t>(GetCurrentProcessId())},
+      {"timestamp", NowIso8601()},
+      {"exeSha256", g_exeSha256},
+      {"exeSize", g_exeSize},
+      {"fpakPatched", g_fpakPatched},
+      {"iostorePatched", g_iostorePatched},
+      {"mountHooked", g_mountHooked},
+      {"unmountHooked", g_unmountHooked},
+      {"mountedPaks", g_mountedPakCount.load()},
+      {"hotMountedPaks", g_hotMountedCount.load()},
+      {"blockedUnmounts", g_blockedUnmountCount.load()},
+      {"studioPipeReady", true},
+      {"matchedTargets", g_matchedTargets},
+      {"unmatchedTargets", g_unmatchedTargets},
+  };
+  const std::string payload = doc.dump(2);
+  WriteAtomicJsonFile(g_telemetryPath, payload);
+  WriteAtomicJsonFile(g_fallbackTelemetryPath, payload);
+}
+
+std::string ComputeFileSha256(const fs::path& filePath) {
+  std::ifstream file(filePath, std::ios::binary);
+  if (!file.is_open()) return {};
+
+  BCRYPT_ALG_HANDLE hAlg = nullptr;
+  BCRYPT_HASH_HANDLE hHash = nullptr;
+  if (BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) return {};
+
+  DWORD objLen = 0, cbData = 0;
+  BCryptGetProperty(hAlg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objLen), sizeof(DWORD), &cbData, 0);
+  std::vector<uint8_t> hashObj(objLen);
+  if (BCryptCreateHash(hAlg, &hHash, hashObj.data(), objLen, nullptr, 0, 0) != 0) {
+    BCryptCloseAlgorithmProvider(hAlg, 0);
+    return {};
+  }
+
+  std::vector<char> buf(64 * 1024);
+  while (file.good()) {
+    file.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    auto n = file.gcount();
+    if (n > 0) {
+      BCryptHashData(hHash, reinterpret_cast<PUCHAR>(buf.data()), static_cast<ULONG>(n), 0);
+    }
+  }
 
   uint8_t digest[32]{};
   BCryptFinishHash(hHash, digest, sizeof(digest), 0);
@@ -183,65 +396,6 @@ std::vector<uintptr_t> FindWideStringXrefs(
   return xrefs;
 }
 
-// Safely probes whether a pointer can read 32 non-trivial bytes without faulting
-bool TryReadKeyCandidate32(const void* ptr, std::array<uint8_t, 32>& outKey) {
-  if (!ptr) return false;
-  auto addr = reinterpret_cast<uintptr_t>(ptr);
-  if (addr < 0x10000 || addr > 0x00007FFFFFFFFFFFULL) return false;
-
-  MEMORY_BASIC_INFORMATION mbi{};
-  if (VirtualQuery(ptr, &mbi, sizeof(mbi)) == 0) return false;
-  if (mbi.State != MEM_COMMIT) return false;
-  const DWORD readableMask = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
-                             PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE;
-  if ((mbi.Protect & readableMask) == 0 || (mbi.Protect & PAGE_GUARD) != 0) return false;
-
-  uintptr_t regionEnd = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-  if (addr + 32 > regionEnd) return false;
-
-  std::memcpy(outKey.data(), ptr, 32);
-
-  // Reject all-zero or low-entropy pointers (real AES-256 keys have high byte diversity)
-  int nonZero = 0;
-  uint8_t seen[256]{};
-  int uniqueBytes = 0;
-  for (uint8_t b : outKey) {
-    if (b != 0) ++nonZero;
-    if (!seen[b]) {
-      seen[b] = 1;
-      ++uniqueBytes;
-    }
-  }
-  return nonZero >= 24 && uniqueBytes >= 14;
-}
-
-void RecordKeyCandidate(const void* ptr) {
-  std::array<uint8_t, 32> candidate{};
-  if (!TryReadKeyCandidate32(ptr, candidate)) return;
-
-  std::lock_guard<std::mutex> lk(g_aesMutex);
-  if (g_aesCandidates.size() >= 24) return;
-  for (const auto& existing : g_aesCandidates) {
-    if (existing == candidate) return;
-  }
-  g_aesCandidates.push_back(candidate);
-}
-
-// Captures RCX / RDX / R8 pointers passed into UE5's AES-NI key expansion / decrypt routine
-void __fastcall Detour_AesSniffer(void* a1, void* a2, void* a3, void* a4) {
-  bool full = false;
-  {
-    std::lock_guard<std::mutex> lk(g_aesMutex);
-    full = g_aesCandidates.size() >= 24;
-  }
-  if (!full) {
-    RecordKeyCandidate(a1);
-    RecordKeyCandidate(a2);
-    RecordKeyCandidate(a3);
-  }
-  g_origAesFunc(a1, a2, a3, a4);
-}
-
 bool IsSilveriumProtectedPakPath(const wchar_t* pakPath) {
   if (!pakPath) return false;
   std::wstring lower = ToLowerWide(pakPath);
@@ -259,7 +413,11 @@ void MountStagedSilveriumPaks(void* pakPlatformFile) {
   } guard;
 
   std::error_code ec;
-  if (g_modStagingDir.empty() || !fs::exists(g_modStagingDir, ec)) return;
+  if (g_modStagingDir.empty() || !fs::exists(g_modStagingDir, ec)) {
+    g_initialModBatchMounted.store(true);
+    WriteTelemetry();
+    return;
+  }
 
   std::vector<fs::path> pakFiles;
   for (auto it = fs::recursive_directory_iterator(g_modStagingDir, ec);
@@ -386,14 +544,13 @@ bool DispatchHotMountGameThread(const std::wstring& pakPath, uint32_t priority, 
     }
   }
 
-  // Fallback if window is minimized/loading
   ExecuteHotMountDirect(&req);
   outErr = req.error;
   return req.mountedOk;
 }
 
 // ============================================================================
-// NAMED PIPE STUDIO SERVER (\\.\pipe\silverium-studio)
+// BACKGROUND WORKER & NAMED PIPE SERVER (Runs OUTSIDE DllMain Loader Lock)
 // ============================================================================
 std::string HandleStudioCommandJson(const std::string& rawLine) {
   try {
@@ -401,11 +558,6 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
     std::string cmd = cmdObj.value("cmd", "ping");
 
     if (cmd == "ping" || cmd == "status") {
-      size_t aesCount = 0;
-      {
-        std::lock_guard<std::mutex> lk(g_aesMutex);
-        aesCount = g_aesCandidates.size();
-      }
       json res = {
           {"ok", true},
           {"runtimeVersion", kRuntimeVersion},
@@ -414,21 +566,8 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"mountedPaks", g_mountedPakCount.load()},
           {"hotMountedPaks", g_hotMountedCount.load()},
           {"nextPriority", g_hotReloadOrder.load()},
-          {"aesSnifferHooked", g_aesSnifferHooked},
-          {"aesCandidateCount", aesCount},
       };
       return res.dump();
-    }
-
-    if (cmd == "get_aes_candidates") {
-      json list = json::array();
-      {
-        std::lock_guard<std::mutex> lk(g_aesMutex);
-        for (const auto& k : g_aesCandidates) {
-          list.push_back(BytesToHex(k.data(), k.size()));
-        }
-      }
-      return json{{"ok", true}, {"candidates", list}}.dump();
     }
 
     if (cmd == "mount_hot") {
@@ -465,21 +604,55 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
   }
 }
 
-void StudioPipeServerThread() {
+DWORD WINAPI RuntimeWorkerThreadProc(LPVOID) {
+  g_appDataRuntimeDir = ResolveAppDataRuntimeDir();
+  if (!g_appDataRuntimeDir.empty()) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_fallbackTelemetryPath = g_appDataRuntimeDir / L"SilveriumRuntime.json";
+  }
+
+  // Write immediate telemetry so Silverium UI switches to Active instantly
+  WriteTelemetry();
+
+  // Compute EXE SHA-256 safely OUTSIDE DllMain Loader Lock
+  if (!g_exePath.empty()) {
+    std::error_code ec;
+    uint64_t sz = fs::file_size(g_exePath, ec);
+    std::string sha = ComputeFileSha256(g_exePath);
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      g_exeSize = sz;
+      g_exeSha256 = sha;
+    }
+    LogLine("EXE SHA-256: " + sha + " (" + std::to_string(sz) + " bytes)");
+    WriteTelemetry();
+  }
+
+  SECURITY_DESCRIPTOR sd{};
+  SECURITY_ATTRIBUTES sa{};
+  SECURITY_ATTRIBUTES* saPtr = nullptr;
+  if (InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) &&
+      SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE)) {
+    sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+    sa.lpSecurityDescriptor = &sd;
+    sa.bInheritHandle = FALSE;
+    saPtr = &sa;
+  }
+
   LogLine("[StudioPipe] Listening on \\\\.\\pipe\\silverium-studio");
   while (!g_shuttingDown.load()) {
     HANDLE hPipe = CreateNamedPipeW(
         kStudioPipeName,
         PIPE_ACCESS_DUPLEX,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-        4,
+        8,
         64 * 1024,
         64 * 1024,
         1000,
-        nullptr);
+        saPtr);
 
     if (hPipe == INVALID_HANDLE_VALUE) {
-      Sleep(1000);
+      Sleep(500);
       continue;
     }
 
@@ -498,6 +671,7 @@ void StudioPipeServerThread() {
     }
     CloseHandle(hPipe);
   }
+  return 0;
 }
 
 bool __fastcall Detour_FPakMount(
@@ -515,8 +689,10 @@ bool __fastcall Detour_FPakMount(
 
   if (!g_mountingStagedPaks.load() && !g_initialModBatchMounted.load() && inPakFilename) {
     std::wstring lower = ToLowerWide(inPakFilename);
+    std::replace(lower.begin(), lower.end(), L'\\', L'/');
     if (lower.find(L"pakchunk0") != std::wstring::npos ||
-        lower.find(L"silverpalace-windows") != std::wstring::npos) {
+        lower.find(L"silverpalace-windows") != std::wstring::npos ||
+        lower.find(L"/content/paks/") != std::wstring::npos) {
       MountStagedSilveriumPaks(thisPtr);
     }
   }
@@ -546,8 +722,8 @@ bool __fastcall Detour_AlwaysTrue(void*, void*, void*, void*) {
 void InitializeRuntime(HMODULE hSelf) {
   wchar_t exePathBuf[MAX_PATH * 2]{};
   GetModuleFileNameW(nullptr, exePathBuf, MAX_PATH * 2);
-  fs::path exePath(exePathBuf);
-  std::wstring exeNameLower = ToLowerWide(exePath.filename().wstring());
+  g_exePath = fs::path(exePathBuf);
+  std::wstring exeNameLower = ToLowerWide(g_exePath.filename().wstring());
 
   if (exeNameLower.find(L"silverpalaceclient-win64-shipping") == std::wstring::npos) {
     return;
@@ -560,19 +736,11 @@ void InitializeRuntime(HMODULE hSelf) {
   g_logPath = g_win64Dir / L"SilveriumRuntime.log";
   g_telemetryPath = g_win64Dir / L"SilveriumRuntime.json";
 
-  std::error_code ec;
-  fs::remove(g_win64Dir / L"SilveriumProbe.txt", ec);
-  fs::remove(g_win64Dir / L"SilveriumPakSlice.bin", ec);
-
   {
     std::ofstream clearLog(g_logPath, std::ios::trunc);
   }
 
-  g_exeSize = fs::file_size(exePath, ec);
-  g_exeSha256 = ComputeFileSha256(exePath);
-
-  LogLine(std::string("SilveriumRuntime v") + kRuntimeVersion + " attached to " + WideToUtf8(exePath.wstring()));
-  LogLine("EXE SHA-256: " + g_exeSha256 + " (" + std::to_string(g_exeSize) + " bytes)");
+  LogLine(std::string("SilveriumRuntime v") + kRuntimeVersion + " attached to " + WideToUtf8(g_exePath.wstring()));
 
   HMODULE hExe = GetModuleHandleW(nullptr);
   auto baseAddr = reinterpret_cast<uintptr_t>(hExe);
@@ -596,6 +764,7 @@ void InitializeRuntime(HMODULE hSelf) {
 
   bool enableHeuristics = true;
   json patternCfg;
+  std::error_code ec;
   fs::path cfgPath = g_win64Dir / L"SilveriumPatterns.json";
   if (fs::exists(cfgPath, ec)) {
     try {
@@ -618,7 +787,6 @@ void InitializeRuntime(HMODULE hSelf) {
     }
   }
 
-  // Pass 1: Explicit AOB patterns from SilveriumPatterns.json
   int cfgSchema = patternCfg.value("schemaVersion", 0);
   if (cfgSchema >= 2 && patternCfg.contains("targets") && patternCfg["targets"].is_array()) {
     for (const auto& t : patternCfg["targets"]) {
@@ -675,7 +843,6 @@ void InitializeRuntime(HMODULE hSelf) {
   }
 
 #ifdef _M_X64
-  // Pass 2: Built-in Self-Healing Fallbacks
   if (enableHeuristics) {
     if (!g_fpakPatched) {
       uintptr_t hit = ScanModulesSections(textSecs, kBuiltinFpakPattern);
@@ -716,21 +883,6 @@ void InitializeRuntime(HMODULE hSelf) {
         }
       }
     }
-
-    // Optional Passive AES-NI Key Schedule Sniffer (locates x64 AESIMC 66 0F 38 DB)
-    uintptr_t aesImcHit = ScanModulesSections(textSecs, "66 0F 38 DB");
-    if (aesImcHit != 0) {
-      auto bounds = LookupFunctionBounds(aesImcHit, baseAddr, imageSize);
-      if (bounds.start != 0 && (bounds.end - bounds.start) >= 32) {
-        if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_AesSniffer, reinterpret_cast<void**>(&g_origAesFunc)) == MH_OK &&
-            MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
-          g_aesSnifferHooked = true;
-          std::ostringstream alog;
-          alog << "[StudioAES] Hooked AES-NI key expansion at RVA +0x" << std::hex << (bounds.start - baseAddr);
-          LogLine(alog.str());
-        }
-      }
-    }
   }
 #endif
 
@@ -742,24 +894,28 @@ void InitializeRuntime(HMODULE hSelf) {
   if (!g_iostorePatched) g_unmatchedTargets.push_back("iostore_sig");
   if (!g_mountHooked) g_unmatchedTargets.push_back("fpak_mount");
 
-  // Start background Studio IPC pipe server
-  std::thread(StudioPipeServerThread).detach();
-
-  WriteTelemetry();
+  g_workerThread = CreateThread(nullptr, 0, RuntimeWorkerThreadProc, nullptr, 0, nullptr);
 }
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
   if (ulReason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(hModule);
     InitializeRuntime(hModule);
   } else if (ulReason == DLL_PROCESS_DETACH) {
     g_shuttingDown.store(true);
-    if (g_gameHwnd && g_origWndProc && IsWindow(g_gameHwnd)) {
-      SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_origWndProc));
+    // When lpReserved != nullptr, the process is terminating; avoid unsafe teardown races
+    if (lpReserved == nullptr) {
+      if (g_workerThread) {
+        CloseHandle(g_workerThread);
+        g_workerThread = nullptr;
+      }
+      if (g_gameHwnd && g_origWndProc && IsWindow(g_gameHwnd)) {
+        SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_origWndProc));
+      }
+      MH_Uninitialize();
     }
-    MH_Uninitialize();
   }
   return TRUE;
 }

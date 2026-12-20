@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.5.1',
+  version: '1.6.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,16 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.6.0',
+    date: '2026-12-20',
+    title: 'Pak Loader Reliability Overhaul, Custom Drive Auto-Discovery & HDD Startup Hardening',
+    highlights: [
+      'Automatic Official Launcher game path discovery (`game_install_binding.conf.dat` and `hesdk_monitor_meta.json`) across custom `D:\\` and `E:\\` folders, plus verified on-disk path badges in Settings.',
+      'Hardened `SilveriumRuntime.asi` (`v1.5.2-studio`) and Runtime Vault `winmm.dll` auto-sync, HDD startup grace window eliminating false Standby or Install Pak Loader resets while the game unpacks, persistent pre-load file shield with folder ACL unlock, and `%APPDATA%` telemetry mirror.',
+      'Full Unicode, CJK, and `[bracket]` path support in PowerShell helpers plus 6-level nested `.pak` archive staging.',
+    ],
+  },
   {
     version: '1.5.1',
     date: '2026-12-18',

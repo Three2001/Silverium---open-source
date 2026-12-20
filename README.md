@@ -1,4 +1,4 @@
-# Silverium — Silver Palace Mod Hub (v1.2.0)
+# Silverium, Silver Palace Mod Hub (v1.6.0)
 
 **Created & maintained by 3**
 
@@ -35,7 +35,7 @@ You can also inspect these exact implementation excerpts directly inside Silveri
 
 ## Installation
 
-1. Download **`Silverium Setup 1.2.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium/releases/latest).
+1. Download **`Silverium Setup 1.6.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer *(if Windows SmartScreen appears on an unsigned build, click **More info -> Run anyway**)*.
 3. Launch **Silverium** — your Silver Palace paths are auto-detected (or use **1-Click Locate Game Folder** in Settings).
 
@@ -58,4 +58,4 @@ Silverium is **100% free forever**. If you'd like to support ongoing development
 - **GameBanana (Silver Palace):** https://gamebanana.com/games/24145
 - **Patreon:** https://www.patreon.com/3vr
 - **Ko-fi:** https://ko-fi.com/B1L02CEG2K
-- **GitHub:** https://github.com/Three2001/Silverium
+- **GitHub:** https://github.com/Three2001/Silverium---open-source

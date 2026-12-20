@@ -61,12 +61,14 @@ const PATH_CARDS: PathCardConfig[] = [
     label: 'XXMI Launcher Executable',
     description: 'XXMI Launcher.exe for 3DMigoto skin injection once SPMI releases.',
     isFile: true,
+    detectKey: 'xxmiLauncherExe',
   },
   {
     key: 'gameClientExePath',
     label: 'Silver Palace Game Client Bootstrapper',
     description: 'SilverPalaceClient.exe (root bootstrapper — requires Official Launcher token).',
     isFile: true,
+    detectKey: 'gameClientExe',
   },
   {
     key: 'shippingExePath',
@@ -94,6 +96,7 @@ const PATH_CARDS: PathCardConfig[] = [
     label: 'Win64 Binaries & Pak Loader Directory',
     description:
       'SilverPalace/Binaries/Win64 directory for winmm.dll, SilveriumRuntime.asi & Win64 plugins.',
+    detectKey: 'win64Plugins',
   },
   {
     key: 'ue5ConfigDir',
@@ -105,6 +108,7 @@ const PATH_CARDS: PathCardConfig[] = [
     key: 'managedLibraryPath',
     label: 'Silverium Managed Mod Vault',
     description: 'Safe staging vault in AppData where extracted archives & backups live.',
+    detectKey: 'managedLibrary',
   },
 ];
 
@@ -229,10 +233,18 @@ export function SettingsView() {
       if (!updated) return;
       await updateConfig(updated);
       applyConfigToDrafts(updated);
-      notify(
-        'Located Silver Palace installation and populated Client, Shipping, SilveriumMods, Win64 & Config paths!',
-        'success'
-      );
+      const freshStatus = await window.silverium.getGameStatus();
+      if (freshStatus?.pathsDetected?.shippingExe) {
+        notify(
+          'Located Silver Palace installation and populated Client, Shipping, SilveriumMods, Win64 & Config paths!',
+          'success'
+        );
+      } else {
+        notify(
+          'SilverPalaceClient-Win64-Shipping.exe was not found in that folder. Select the folder containing SilverPalaceClient.exe or SilverPalace\\Binaries\\Win64.',
+          'warning'
+        );
+      }
     } catch (err: unknown) {
       notify(err instanceof Error ? err.message : 'Could not locate game folder.', 'error');
     } finally {
@@ -440,12 +452,22 @@ export function SettingsView() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-[#dfe6f6]">{card.label}</span>
-                        {detected && (
+                        {detected ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 border border-emerald-400/25 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                             <CheckCircle2 className="h-2.5 w-2.5" />
                             Verified
                           </span>
-                        )}
+                        ) : value ? (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border ${
+                              card.key === 'xxmiLauncherExePath'
+                                ? 'bg-slate-500/12 border-slate-400/25 text-slate-300'
+                                : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                            }`}
+                          >
+                            {card.key === 'xxmiLauncherExePath' ? 'Optional' : 'Not Found'}
+                          </span>
+                        ) : null}
                       </div>
                       <p className="text-[11px] text-[#8f9bbd]">{card.description}</p>
                     </div>

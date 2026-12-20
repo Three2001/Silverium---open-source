@@ -235,6 +235,10 @@ export interface GameLiveStatus {
     xxmiMods: boolean;
     ue5Paks: boolean;
     ue5Config: boolean;
+    win64Plugins?: boolean;
+    gameClientExe?: boolean;
+    xxmiLauncherExe?: boolean;
+    managedLibrary?: boolean;
   };
   lastReloadAt?: number;
   spmiReady?: boolean;

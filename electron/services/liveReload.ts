@@ -8,6 +8,7 @@ import type {
   GameLiveStatus,
   LaunchTarget,
   PakLoaderStatus,
+  RuntimeTelemetryReport,
   SilveriumConfig,
 } from '../../src/shared/types';
 import {
@@ -19,7 +20,9 @@ import {
   getTempDir,
   loadConfig,
   loadLibraryDb,
+  locateGameRoot,
   removePathWithElevation,
+  runElevatedPowerShell,
 } from './storage';
 import {
   readRuntimeTelemetry,
@@ -53,20 +56,41 @@ const SILVERIUM_RUNTIME_RAW_URL =
 const ULTIMATE_ASI_LOADER_URL =
   'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip';
 
+const SHIELD_RETRY_DELAYS_MS = [8, 20, 45, 95, 180, 350, 700];
+const HEADLESS_STARTUP_GRACE_MS = 90_000;
+const MIN_STARTUP_GRACE_MS = 25_000;
+
+interface VaultAssetCacheEntry {
+  mtimeMs: number;
+  size: number;
+  sha256: string;
+}
+
 let lastReloadAt: number | undefined;
 let cachedStatus: GameLiveStatus | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
 let launchGuardianTimer: NodeJS.Timeout | null = null;
+let shieldRetryTimers: NodeJS.Timeout[] = [];
+let shieldBurstScheduled = false;
 let win64DirWatcher: fs.FSWatcher | null = null;
 let watchedWin64Path = '';
-let restoringShield = false;
 let lastInMemoryAsiVerified = false;
+let lastVerifiedPid: number | undefined;
+let activeProcessHasWindow = false;
+let activeProcessAgeMs = 0;
 let runningProcessMismatchPath: string | null = null;
+let autoHealedFromGhostPath = false;
+const observedPidFirstSeenMs = new Map<number, number>();
+const vaultAssetCache = new Map<string, VaultAssetCacheEntry>();
 
 function readRpcErrorSafe(): string | undefined {
   const maybeFn = (discordRpc as { getDiscordRpcError?: () => string | undefined })
     .getDiscordRpcError;
   return typeof maybeFn === 'function' ? maybeFn() : undefined;
+}
+
+function encodePowerShellCommand(script: string): string {
+  return Buffer.from(script, 'utf16le').toString('base64');
 }
 
 function sha256FileSync(filePath: string): string | null {
@@ -78,20 +102,77 @@ function sha256FileSync(filePath: string): string | null {
   }
 }
 
+function getCachedVaultAssetSpec(filePath: string): VaultAssetCacheEntry | null {
+  try {
+    const st = fs.statSync(filePath);
+    const prev = vaultAssetCache.get(filePath);
+    if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) {
+      return prev;
+    }
+    const sha256 = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+    const next: VaultAssetCacheEntry = { mtimeMs: st.mtimeMs, size: st.size, sha256 };
+    vaultAssetCache.set(filePath, next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+function isDirectoryWritableSync(dirPath: string): boolean {
+  try {
+    if (!fs.existsSync(dirPath)) return false;
+    const probe = path.join(dirPath, `.silverium-acl-${process.pid}.tmp`);
+    fs.writeFileSync(probe, 'ok', 'utf-8');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readLatestRuntimeTelemetry(
+  win64Dir?: string,
+  targetPid?: number
+): RuntimeTelemetryReport | null {
+  const primary = readRuntimeTelemetry(win64Dir);
+  const fallback = readRuntimeTelemetry(getRuntimeVaultDir());
+  if (targetPid) {
+    if (primary && primary.pid === targetPid) return primary;
+    if (fallback && fallback.pid === targetPid) return fallback;
+  }
+  if (primary && fallback) {
+    return (fallback.timestamp || '') > (primary.timestamp || '') ? fallback : primary;
+  }
+  return primary || fallback;
+}
+
 function hasVerifiedUalWinmm(dirPath: string): boolean {
   const dllHash = sha256FileSync(path.join(dirPath, 'winmm.dll'));
   const stampPath = path.join(dirPath, 'ual-winmm.sha256');
   if (!dllHash || !fs.existsSync(stampPath)) return false;
-  return fs.readFileSync(stampPath, 'utf-8').trim() === dllHash;
+  return fs.readFileSync(stampPath, 'utf-8').trim().toLowerCase() === dllHash.toLowerCase();
 }
 
-function getExpectedUalWinmmHash(): string | null {
+function getTrustedUalWinmmHashes(): Set<string> {
+  const trusted = new Set<string>();
   for (const dir of [getBundledRuntimeDir(), getRuntimeVaultDir()]) {
-    if (dir && hasVerifiedUalWinmm(dir)) {
-      return fs.readFileSync(path.join(dir, 'ual-winmm.sha256'), 'utf-8').trim();
+    if (!dir) continue;
+    const stampPath = path.join(dir, 'ual-winmm.sha256');
+    const dllPath = path.join(dir, 'winmm.dll');
+    try {
+      if (fs.existsSync(stampPath)) {
+        const stamp = fs.readFileSync(stampPath, 'utf-8').trim().toLowerCase();
+        if (stamp) trusted.add(stamp);
+      }
+      const dllHash = sha256FileSync(dllPath);
+      if (dllHash && hasVerifiedUalWinmm(dir)) {
+        trusted.add(dllHash.toLowerCase());
+      }
+    } catch {
+      // ignore
     }
   }
-  return null;
+  return trusted;
 }
 
 function findFileRecursiveSync(
@@ -130,15 +211,13 @@ async function extractZipToDir(zipPath: string, destDir: string): Promise<void> 
 
   const zEsc = zipPath.replace(/'/g, "''");
   const dEsc = destDir.replace(/'/g, "''");
-  await execFileAsync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-Command',
-      `Expand-Archive -LiteralPath '${zEsc}' -DestinationPath '${dEsc}' -Force`,
-    ],
-    { windowsHide: true, timeout: 45000 }
+  const encoded = encodePowerShellCommand(
+    `Expand-Archive -LiteralPath '${zEsc}' -DestinationPath '${dEsc}' -Force`
   );
+  await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+    windowsHide: true,
+    timeout: 45000,
+  });
 }
 
 async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
@@ -150,23 +229,27 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   const stampDest = path.join(vaultDir, 'ual-winmm.sha256');
   const asiDest = path.join(vaultDir, SILVERIUM_RUNTIME_ASI);
 
-  // 1. ALWAYS sync bundled SilveriumRuntime.asi independently of winmm.dll so app updates
-  // immediately upgrade %APPDATA%\Silverium\Runtime\SilveriumRuntime.asi!
   if (
     bundled &&
     path.resolve(bundled).toLowerCase() !== path.resolve(vaultDir).toLowerCase()
   ) {
     const bundledAsi = path.join(bundled, SILVERIUM_RUNTIME_ASI);
     if (fs.existsSync(bundledAsi)) {
-      const srcHash = sha256FileSync(bundledAsi);
-      const dstHash = sha256FileSync(asiDest);
+      const srcHash = sha256FileSync(bundledAsi)?.toLowerCase();
+      const dstHash = sha256FileSync(asiDest)?.toLowerCase();
       if (srcHash && srcHash !== dstHash) {
         fs.copyFileSync(bundledAsi, asiDest);
       }
     }
-    if (hasVerifiedUalWinmm(bundled) && !hasVerifiedUalWinmm(vaultDir)) {
-      fs.copyFileSync(path.join(bundled, 'winmm.dll'), winmmDest);
-      fs.copyFileSync(path.join(bundled, 'ual-winmm.sha256'), stampDest);
+
+    const bundledWinmm = path.join(bundled, 'winmm.dll');
+    if (hasVerifiedUalWinmm(bundled)) {
+      const srcWinmmHash = sha256FileSync(bundledWinmm)?.toLowerCase();
+      const dstWinmmHash = sha256FileSync(winmmDest)?.toLowerCase();
+      if (srcWinmmHash && (srcWinmmHash !== dstWinmmHash || !hasVerifiedUalWinmm(vaultDir))) {
+        fs.copyFileSync(bundledWinmm, winmmDest);
+        fs.writeFileSync(stampDest, srcWinmmHash, 'utf-8');
+      }
     }
   }
 
@@ -182,6 +265,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   }
 
   if (hasVerifiedUalWinmm(vaultDir) && fs.existsSync(asiDest)) {
+    vaultAssetCache.clear();
     return vaultDir;
   }
 
@@ -191,7 +275,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   try {
     if (!hasVerifiedUalWinmm(vaultDir)) {
       const res = await fetch(ULTIMATE_ASI_LOADER_URL, {
-        headers: { 'User-Agent': 'Silverium/1.5.1' },
+        headers: { 'User-Agent': 'Silverium/1.6.0' },
         redirect: 'follow',
         signal: AbortSignal.timeout(30000),
       });
@@ -210,7 +294,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
         throw new Error('dinput8.dll missing from Ultimate-ASI-Loader_x64.zip');
       }
       fs.copyFileSync(dinput8, winmmDest);
-      const hash = sha256FileSync(winmmDest);
+      const hash = sha256FileSync(winmmDest)?.toLowerCase();
       if (hash) fs.writeFileSync(stampDest, hash, 'utf-8');
     }
 
@@ -218,7 +302,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
       for (const candidateUrl of [SILVERIUM_RUNTIME_RAW_URL, SILVERIUM_RUNTIME_RELEASE_URL]) {
         try {
           const res = await fetch(candidateUrl, {
-            headers: { 'User-Agent': 'Silverium/1.5.1' },
+            headers: { 'User-Agent': 'Silverium/1.6.0' },
             redirect: 'follow',
             signal: AbortSignal.timeout(20000),
           });
@@ -242,50 +326,101 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
     }
   }
 
+  vaultAssetCache.clear();
   return hasVerifiedUalWinmm(vaultDir) && fs.existsSync(asiDest) ? vaultDir : null;
 }
 
-// Instant (<5ms) synchronous restore from Runtime Vault when Official Launcher's
-// "Start Game" integrity sweep or leftover Aurora deletes winmm.dll before Shipping.exe spawns.
-function restoreWin64RuntimeInstantSync(): void {
-  if (restoringShield) return;
+function clearShieldRetryTimers(): void {
+  for (const t of shieldRetryTimers) {
+    clearTimeout(t);
+  }
+  shieldRetryTimers = [];
+  shieldBurstScheduled = false;
+}
+
+function doesTargetMatchSpec(
+  targetPath: string,
+  spec: VaultAssetCacheEntry,
+  verifyHash = false
+): boolean {
+  try {
+    const st = fs.statSync(targetPath);
+    if (st.size !== spec.size) return false;
+    if (!verifyHash) return true;
+    return sha256FileSync(targetPath)?.toLowerCase() === spec.sha256.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function attemptWin64RestoreOnce(verifyHash = false): boolean {
   const cfg = loadConfig();
-  if ((cfg.moddingMode || 'hybrid') !== 'hybrid') return;
+  if ((cfg.moddingMode || 'hybrid') !== 'hybrid') return true;
+  if (cachedStatus?.running && lastInMemoryAsiVerified) return true;
 
   const win64Dir = cfg.win64PluginsPath;
   if (!win64Dir || !fs.existsSync(path.join(win64Dir, `${SHIPPING_PROCESS_NAME}.exe`))) {
-    return;
+    return true;
   }
 
   const vaultDir = getRuntimeVaultDir();
   const winmmSrc = path.join(vaultDir, 'winmm.dll');
   const asiSrc = path.join(vaultDir, SILVERIUM_RUNTIME_ASI);
-  if (!fs.existsSync(winmmSrc) || !fs.existsSync(asiSrc)) return;
+  const winmmSpec = getCachedVaultAssetSpec(winmmSrc);
+  const asiSpec = getCachedVaultAssetSpec(asiSrc);
+  if (!winmmSpec || !asiSpec) return true;
 
   const winmmDst = path.join(win64Dir, 'winmm.dll');
   const asiDst = path.join(win64Dir, SILVERIUM_RUNTIME_ASI);
 
-  const needWinmm =
-    !fs.existsSync(winmmDst) || sha256FileSync(winmmDst) !== sha256FileSync(winmmSrc);
-  const needAsi =
-    !fs.existsSync(asiDst) || sha256FileSync(asiDst) !== sha256FileSync(asiSrc);
+  const needWinmm = !doesTargetMatchSpec(winmmDst, winmmSpec, verifyHash);
+  const needAsi = !doesTargetMatchSpec(asiDst, asiSpec, verifyHash);
+  if (!needWinmm && !needAsi) return true;
 
-  if (!needWinmm && !needAsi) return;
+  let allRestored = true;
+  if (needWinmm) {
+    try {
+      fs.copyFileSync(winmmSrc, winmmDst);
+    } catch {
+      allRestored = false;
+    }
+  }
+  if (needAsi) {
+    try {
+      fs.copyFileSync(asiSrc, asiDst);
+    } catch {
+      allRestored = false;
+    }
+  }
+  return allRestored;
+}
 
-  restoringShield = true;
-  try {
-    if (needWinmm) fs.copyFileSync(winmmSrc, winmmDst);
-    if (needAsi) fs.copyFileSync(asiSrc, asiDst);
-  } catch {
-    // Locked by running game or permission pending — async guardian handles fallback
-  } finally {
-    setTimeout(() => {
-      restoringShield = false;
-    }, 120);
+function scheduleShieldRetryBurst(): void {
+  if (shieldBurstScheduled) return;
+  shieldBurstScheduled = true;
+
+  for (let i = 0; i < SHIELD_RETRY_DELAYS_MS.length; i++) {
+    const isLast = i === SHIELD_RETRY_DELAYS_MS.length - 1;
+    const timer = setTimeout(() => {
+      const ok = attemptWin64RestoreOnce(true);
+      if (ok || isLast) {
+        if (ok) clearShieldRetryTimers();
+        else shieldBurstScheduled = false;
+      }
+    }, SHIELD_RETRY_DELAYS_MS[i]);
+    shieldRetryTimers.push(timer);
+  }
+}
+
+function restoreWin64RuntimeInstantSync(verifyHash = false): void {
+  const ok = attemptWin64RestoreOnce(verifyHash);
+  if (!ok) {
+    scheduleShieldRetryBurst();
   }
 }
 
 function stopWin64Watcher(): void {
+  clearShieldRetryTimers();
   if (win64DirWatcher) {
     try {
       win64DirWatcher.close();
@@ -319,17 +454,85 @@ export function ensureWin64RuntimeWatcher(cfgInput?: SilveriumConfig): void {
     watchedWin64Path = path.resolve(win64Dir);
     win64DirWatcher = fs.watch(win64Dir, (_eventType, filename) => {
       if (!filename) {
-        restoreWin64RuntimeInstantSync();
+        restoreWin64RuntimeInstantSync(true);
         return;
       }
       const lower = filename.toLowerCase();
       if (lower === 'winmm.dll' || lower === SILVERIUM_RUNTIME_ASI.toLowerCase()) {
-        restoreWin64RuntimeInstantSync();
+        restoreWin64RuntimeInstantSync(true);
       }
     });
   } catch {
     // ignore watcher errors
   }
+}
+
+async function deployWin64FilesAndGrantAcl(
+  win64Dir: string,
+  pakModsDir: string | undefined,
+  filesToCopy: Array<{ src: string; dst: string }>,
+  obsoletePaths: string[]
+): Promise<{ ok: boolean; error?: string }> {
+  const win64Writable = isDirectoryWritableSync(win64Dir);
+  const pakModsTarget = pakModsDir || path.join(win64Dir, 'SilveriumMods');
+  let pakModsWritable = false;
+  if (win64Writable) {
+    try {
+      ensureDirSync(pakModsTarget);
+      pakModsWritable = isDirectoryWritableSync(pakModsTarget);
+    } catch {
+      pakModsWritable = false;
+    }
+  }
+
+  if (win64Writable && pakModsWritable) {
+    try {
+      for (const obs of obsoletePaths) {
+        if (fs.existsSync(obs)) {
+          fs.rmSync(obs, { recursive: true, force: true });
+        }
+      }
+      for (const { src, dst } of filesToCopy) {
+        fs.copyFileSync(src, dst);
+      }
+      return { ok: true };
+    } catch {
+      // fall through to elevated deploy
+    }
+  }
+
+  const esc = (p: string) => p.replace(/'/g, "''");
+  const psLines: string[] = [
+    `[System.IO.Directory]::CreateDirectory('${esc(win64Dir)}') | Out-Null`,
+    `[System.IO.Directory]::CreateDirectory('${esc(pakModsTarget)}') | Out-Null`,
+    `& icacls.exe '${esc(win64Dir)}' /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null`,
+    `& icacls.exe '${esc(pakModsTarget)}' /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null`,
+  ];
+
+  for (const obs of obsoletePaths) {
+    psLines.push(
+      `if (Test-Path -LiteralPath '${esc(obs)}') { Remove-Item -LiteralPath '${esc(obs)}' -Recurse -Force }`
+    );
+  }
+  for (const { src, dst } of filesToCopy) {
+    psLines.push(`Copy-Item -LiteralPath '${esc(src)}' -Destination '${esc(dst)}' -Force`);
+  }
+
+  const elevatedRes = await runElevatedPowerShell(psLines.join('\n'));
+  if (!elevatedRes.ok) {
+    for (const obs of obsoletePaths) {
+      if (fs.existsSync(obs)) {
+        await removePathWithElevation(obs);
+      }
+    }
+    for (const { src, dst } of filesToCopy) {
+      const copyRes = await copyFileWithElevation(src, dst);
+      if (!copyRes.ok) {
+        return { ok: false, error: copyRes.error || elevatedRes.error };
+      }
+    }
+  }
+  return { ok: true };
 }
 
 export async function ensureUalLoaderDeployed(
@@ -347,17 +550,6 @@ export async function ensureUalLoaderDeployed(
     };
   }
 
-  for (const obsolete of BLOCKED_OR_LEGACY_WIN64_FILES) {
-    for (const candidate of [
-      path.join(cfg.win64PluginsPath, obsolete),
-      path.join(cfg.win64PluginsPath, 'Plugins', obsolete),
-    ]) {
-      if (fs.existsSync(candidate)) {
-        await removePathWithElevation(candidate);
-      }
-    }
-  }
-
   let runtimeDir: string | null = null;
   try {
     runtimeDir = await fetchRuntimeIntoVaultIfMissing();
@@ -373,15 +565,23 @@ export async function ensureUalLoaderDeployed(
     return { ok: false, error: 'winmm.dll missing from Silverium Runtime Vault.' };
   }
 
-  const dst = path.join(cfg.win64PluginsPath, 'winmm.dll');
-  const expectedHash = sha256FileSync(winmmSrc);
-  const currentHash = sha256FileSync(dst);
-  if (expectedHash && currentHash === expectedHash) {
-    return { ok: true };
+  const obsoletePaths: string[] = [];
+  for (const obsolete of BLOCKED_OR_LEGACY_WIN64_FILES) {
+    for (const candidate of [
+      path.join(cfg.win64PluginsPath, obsolete),
+      path.join(cfg.win64PluginsPath, 'Plugins', obsolete),
+    ]) {
+      if (fs.existsSync(candidate)) obsoletePaths.push(candidate);
+    }
   }
 
-  const res = await copyFileWithElevation(winmmSrc, dst);
-  return { ok: res.ok, error: res.error };
+  const dst = path.join(cfg.win64PluginsPath, 'winmm.dll');
+  return deployWin64FilesAndGrantAcl(
+    cfg.win64PluginsPath,
+    cfg.ue5PakModsPath,
+    [{ src: winmmSrc, dst }],
+    obsoletePaths
+  );
 }
 
 export function isXxmiSpmiInstalled(cfg: SilveriumConfig): boolean {
@@ -419,20 +619,26 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
     try {
       const rootFiles = fs.readdirSync(cfg.win64PluginsPath);
       hasBlockedProxyDll = rootFiles.some((f) =>
-        ['version.dll', 'dxgi.dll', 'everlight.asi', 'everlight.dll', 'aurora.asi', 'aurora.dll'].includes(
-          f.toLowerCase()
-        )
+        [
+          'version.dll',
+          'dxgi.dll',
+          'everlight.asi',
+          'everlight.dll',
+          'aurora.asi',
+          'aurora.dll',
+        ].includes(f.toLowerCase())
       );
       hasLegacyBypassAsi = rootFiles.some(
         (f) => f.toLowerCase() === 'universalsigbypasser.asi'
       );
 
-      // Strictly verify winmm.dll (never let dsound.dll / dinput8.dll mask a missing winmm.dll)
       asiLoaderFile = rootFiles.find((f) => f.toLowerCase() === 'winmm.dll');
       if (asiLoaderFile) {
-        const expectedHash = getExpectedUalWinmmHash();
-        const deployedHash = sha256FileSync(path.join(cfg.win64PluginsPath, asiLoaderFile));
-        if (expectedHash && deployedHash !== expectedHash) {
+        const trustedHashes = getTrustedUalWinmmHashes();
+        const deployedHash = sha256FileSync(
+          path.join(cfg.win64PluginsPath, asiLoaderFile)
+        )?.toLowerCase();
+        if (trustedHashes.size > 0 && (!deployedHash || !trustedHashes.has(deployedHash))) {
           hasStaleWinmmDll = true;
         }
       }
@@ -443,15 +649,21 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
       if (sigBypassPluginFile) {
         const vaultAsi = path.join(getRuntimeVaultDir(), SILVERIUM_RUNTIME_ASI);
         const bundledDir = getBundledRuntimeDir();
-        const refAsi =
-          bundledDir && fs.existsSync(path.join(bundledDir, SILVERIUM_RUNTIME_ASI))
-            ? path.join(bundledDir, SILVERIUM_RUNTIME_ASI)
-            : vaultAsi;
-        const expectedAsiHash = sha256FileSync(refAsi);
+        const bundledAsi = bundledDir ? path.join(bundledDir, SILVERIUM_RUNTIME_ASI) : '';
+        const trustedAsiHashes = new Set<string>();
+        const bHash = bundledAsi ? sha256FileSync(bundledAsi) : null;
+        const vHash = sha256FileSync(vaultAsi);
+        if (bHash) trustedAsiHashes.add(bHash.toLowerCase());
+        else if (vHash) trustedAsiHashes.add(vHash.toLowerCase());
+
         const deployedAsiHash = sha256FileSync(
           path.join(cfg.win64PluginsPath, sigBypassPluginFile)
-        );
-        if (expectedAsiHash && deployedAsiHash && expectedAsiHash !== deployedAsiHash) {
+        )?.toLowerCase();
+        if (
+          trustedAsiHashes.size > 0 &&
+          deployedAsiHash &&
+          !trustedAsiHashes.has(deployedAsiHash)
+        ) {
           hasStaleAsiBinary = true;
         }
       }
@@ -460,12 +672,15 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
     }
   }
 
-  const telemetry = readRuntimeTelemetry(cfg.win64PluginsPath);
   const runningPid = cachedStatus?.running ? cachedStatus.pid : undefined;
+  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, runningPid);
   const telemetryMatchesRunningPid = Boolean(
     runningPid && telemetry && telemetry.pid === runningPid
   );
-  const inMemoryActive = Boolean(lastInMemoryAsiVerified || telemetryMatchesRunningPid);
+  const inMemoryActive = Boolean(
+    runningPid &&
+      (lastVerifiedPid === runningPid || lastInMemoryAsiVerified || telemetryMatchesRunningPid)
+  );
 
   const fpakPatched = telemetry?.fpakPatched;
   const iostorePatched = telemetry?.iostorePatched;
@@ -479,38 +694,49 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
 
   const asiLoaderPresent = Boolean(asiLoaderFile);
   const sigBypassPluginPresent = Boolean(sigBypassPluginFile);
-  const gameRunningWithoutAsi = Boolean(cachedStatus?.running) && !inMemoryActive;
-
-  const filesDeployedCleanly =
+  const cleanOnDisk =
     asiLoaderPresent &&
     sigBypassPluginPresent &&
     !hasBlockedProxyDll &&
     !hasLegacyBypassAsi &&
     !hasStaleWinmmDll &&
     !hasStaleAsiBinary &&
-    !runningProcessMismatchPath &&
-    !gameRunningWithoutAsi;
+    !runningProcessMismatchPath;
 
+  const startupAttaching = Boolean(
+    runningPid &&
+      !inMemoryActive &&
+      cleanOnDisk &&
+      ((!activeProcessHasWindow && activeProcessAgeMs < HEADLESS_STARTUP_GRACE_MS) ||
+        activeProcessAgeMs < MIN_STARTUP_GRACE_MS)
+  );
+
+  const gameRunningWithoutAsi = Boolean(runningPid) && !inMemoryActive && !startupAttaching;
+  const filesDeployedCleanly = cleanOnDisk && !gameRunningWithoutAsi;
   const canLoadUnsignedPaks = filesDeployedCleanly;
 
   let advice =
     inMemoryActive && !patternMismatch
-      ? `Active in game memory (PID ${runningPid}) — ${telemetry?.mountedPaks ?? pakModsEnabled} .pak container(s) mounted.`
-      : `winmm.dll + ${SILVERIUM_RUNTIME_ASI} staged & shielded in Binaries\\Win64 — launch via Play so mods mount automatically.`;
+      ? `Active in game memory (PID ${runningPid}) - ${telemetry?.mountedPaks ?? pakModsEnabled} .pak container(s) mounted.`
+      : startupAttaching
+        ? `Silver Palace starting (PID ${runningPid}), waiting for engine to load ${SILVERIUM_RUNTIME_ASI}...`
+        : `winmm.dll + ${SILVERIUM_RUNTIME_ASI} staged & shielded in Binaries\\Win64 - launch via Play so mods mount automatically.`;
 
   if (runningProcessMismatchPath) {
-    advice = `Game is running from "${runningProcessMismatchPath}" instead of your Settings path! Click "Locate Game Folder" in Settings and pick that folder.`;
+    advice = autoHealedFromGhostPath
+      ? `Auto-detected your real game folder at "${runningProcessMismatchPath}". Restart Silver Palace once via Play so mods mount.`
+      : `Game is running from "${runningProcessMismatchPath}" instead of your Settings path! Click "Locate Game Folder" in Settings and pick that folder.`;
   } else if (patternMismatch && telemetry) {
-    advice = `SilveriumRuntime v${telemetry.runtimeVersion} attached (PID ${telemetry.pid}) — unmatched hooks: [${telemetry.unmatchedTargets.join(', ')}]. Click Updates in the sidebar.`;
+    advice = `SilveriumRuntime v${telemetry.runtimeVersion} attached (PID ${telemetry.pid}), unmatched hooks: [${telemetry.unmatchedTargets.join(', ')}]. Click Updates in the sidebar.`;
   } else if (hasLegacyBypassAsi || hasBlockedProxyDll) {
     advice =
-      'Conflicting proxy/Aurora file detected in Binaries\\Win64 — close game & Aurora, then click "Verify Pak Loader".';
+      'Conflicting proxy/Aurora file detected in Binaries\\Win64. Close the game & Aurora, then click "Verify Pak Loader".';
   } else if (hasStaleWinmmDll || hasStaleAsiBinary) {
     advice =
-      'Outdated runtime DLL/ASI detected in Binaries\\Win64 — close Silver Palace and click "Verify Pak Loader" to update.';
+      'Outdated runtime DLL/ASI detected in Binaries\\Win64. Close Silver Palace and click "Install / Verify Pak Loader" to update.';
   } else if (gameRunningWithoutAsi) {
     advice =
-      'Silver Palace launched without winmm.dll attached (Official Launcher or Aurora may have removed it at startup). Close the game & Aurora, click "Verify Pak Loader", and launch using Silverium\'s Play button.';
+      'Silver Palace launched without SilveriumRuntime attached. Close the game, click "Verify Pak Loader" once, and add Binaries\\Win64 to Windows Security exclusions if Antivirus blocked .asi loading.';
   } else if (!filesDeployedCleanly) {
     advice =
       'Click "Install Pak Loader" (or Play in Modded mode) to deploy winmm.dll + SilveriumRuntime.asi into Binaries\\Win64.';
@@ -522,13 +748,13 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
     asiLoaderFile: hasBlockedProxyDll
       ? 'Conflicting Proxy DLL (click Verify)'
       : hasStaleWinmmDll
-        ? 'winmm.dll (Modified — click Verify)'
+        ? 'winmm.dll (Update Ready - click Verify)'
         : asiLoaderFile,
     sigBypassPluginPresent,
     sigBypassPluginFile: hasLegacyBypassAsi
       ? 'UniversalSigBypasser.asi (Outdated)'
       : hasStaleAsiBinary
-        ? `${SILVERIUM_RUNTIME_ASI} (Update Ready — click Verify)`
+        ? `${SILVERIUM_RUNTIME_ASI} (Update Ready - click Verify)`
         : sigBypassPluginFile,
     pakModsEnabled,
     canLoadUnsignedPaks,
@@ -568,17 +794,6 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
     };
   }
 
-  for (const obsolete of BLOCKED_OR_LEGACY_WIN64_FILES) {
-    for (const candidate of [
-      path.join(cfg.win64PluginsPath, obsolete),
-      path.join(cfg.win64PluginsPath, 'Plugins', obsolete),
-    ]) {
-      if (fs.existsSync(candidate)) {
-        await removePathWithElevation(candidate);
-      }
-    }
-  }
-
   let runtimeDir: string | null = null;
   try {
     runtimeDir = await fetchRuntimeIntoVaultIfMissing();
@@ -600,34 +815,57 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
     };
   }
 
+  const obsoletePaths: string[] = [];
+  for (const obsolete of BLOCKED_OR_LEGACY_WIN64_FILES) {
+    for (const candidate of [
+      path.join(cfg.win64PluginsPath, obsolete),
+      path.join(cfg.win64PluginsPath, 'Plugins', obsolete),
+    ]) {
+      if (fs.existsSync(candidate)) obsoletePaths.push(candidate);
+    }
+  }
+
+  const filesToCopy: Array<{ src: string; dst: string }> = [];
   const deployedFiles: string[] = [];
   for (const fileName of ['winmm.dll', SILVERIUM_RUNTIME_ASI]) {
     const src = path.join(runtimeDir, fileName);
     if (!fs.existsSync(src)) continue;
     const dst = path.join(cfg.win64PluginsPath, fileName);
-    const res = await copyFileWithElevation(src, dst);
-    if (!res.ok) {
-      return {
-        ok: false,
-        deployedFiles,
-        status: getPakLoaderStatus(cfg),
-        error: res.error || `Failed to deploy ${fileName}`,
-      };
-    }
+    filesToCopy.push({ src, dst });
     deployedFiles.push(dst);
   }
 
+  const deployRes = await deployWin64FilesAndGrantAcl(
+    cfg.win64PluginsPath,
+    cfg.ue5PakModsPath,
+    filesToCopy,
+    obsoletePaths
+  );
+  if (!deployRes.ok) {
+    return {
+      ok: false,
+      deployedFiles: [],
+      status: getPakLoaderStatus(cfg),
+      error: deployRes.error || 'Failed to deploy Silverium Pak Runtime.',
+    };
+  }
+
+  vaultAssetCache.clear();
   await syncPatternsToDisk(cfg);
   deployedFiles.push(path.join(cfg.win64PluginsPath, SILVERIUM_PATTERNS_FILENAME));
 
-  // Activate instant fs.watch shield so clicking "Start Game" in Official Launcher cannot wipe winmm.dll!
   ensureWin64RuntimeWatcher(cfg);
   startLaunchRuntimeGuardian();
+
+  const freshStatus = getPakLoaderStatus(cfg);
+  if (cachedStatus) {
+    cachedStatus.pakLoader = freshStatus;
+  }
 
   return {
     ok: true,
     deployedFiles,
-    status: getPakLoaderStatus(cfg),
+    status: freshStatus,
   };
 }
 
@@ -686,88 +924,117 @@ export async function withdrawBundledPakRuntime(cfgInput?: SilveriumConfig): Pro
 }
 
 function startLaunchRuntimeGuardian(): void {
-  if (launchGuardianTimer) {
-    clearInterval(launchGuardianTimer);
-    launchGuardianTimer = null;
-  }
-  let ticks = 0;
-  // High-frequency 300ms burst for 3 minutes so even if fs.watch misses a rename,
-  // winmm.dll + SilveriumRuntime.asi are restored before Shipping.exe spawns!
+  if (launchGuardianTimer) return;
   launchGuardianTimer = setInterval(() => {
-    ticks += 1;
     const currentCfg = loadConfig();
-    if (ticks > 600 || (currentCfg.moddingMode || 'hybrid') !== 'hybrid') {
-      if (launchGuardianTimer) clearInterval(launchGuardianTimer);
-      launchGuardianTimer = null;
+    if ((currentCfg.moddingMode || 'hybrid') !== 'hybrid') {
+      if (launchGuardianTimer) {
+        clearInterval(launchGuardianTimer);
+        launchGuardianTimer = null;
+      }
       return;
     }
-    if (!cachedStatus?.running) {
-      restoreWin64RuntimeInstantSync();
+    if (!cachedStatus?.running || !lastInMemoryAsiVerified) {
+      restoreWin64RuntimeInstantSync(false);
     }
-  }, 300);
+  }, 250);
 }
 
 function buildPathsDetected(cfg: SilveriumConfig) {
+  const win64HasShippingExe = Boolean(
+    cfg.win64PluginsPath &&
+      fs.existsSync(path.join(cfg.win64PluginsPath, `${SHIPPING_PROCESS_NAME}.exe`))
+  );
   return {
     launcher: Boolean(cfg.launcherPath && fs.existsSync(cfg.launcherPath)),
     shippingExe: Boolean(cfg.shippingExePath && fs.existsSync(cfg.shippingExePath)),
     xxmiMods: Boolean(cfg.xxmiModsPath && fs.existsSync(cfg.xxmiModsPath)),
-    ue5Paks: Boolean(
-      cfg.ue5PakModsPath &&
-        (fs.existsSync(cfg.ue5PakModsPath) || fs.existsSync(path.dirname(cfg.ue5PakModsPath)))
-    ),
+    ue5Paks: Boolean(cfg.ue5PakModsPath && win64HasShippingExe),
     ue5Config: Boolean(cfg.ue5ConfigDir && fs.existsSync(cfg.ue5ConfigDir)),
+    win64Plugins: win64HasShippingExe,
+    gameClientExe: Boolean(cfg.gameClientExePath && fs.existsSync(cfg.gameClientExePath)),
+    xxmiLauncherExe: Boolean(cfg.xxmiLauncherExePath && fs.existsSync(cfg.xxmiLauncherExePath)),
+    managedLibrary: Boolean(cfg.managedLibraryPath && fs.existsSync(cfg.managedLibraryPath)),
   };
 }
 
 export async function queryGameStatus(): Promise<GameLiveStatus> {
-  const cfg = loadConfig();
+  let cfg = loadConfig();
   ensureWin64RuntimeWatcher(cfg);
+  if ((cfg.moddingMode || 'hybrid') === 'hybrid') {
+    startLaunchRuntimeGuardian();
+  }
 
   let running = false;
   let pid: number | undefined;
   let asiLoadedInProcess = false;
   let detectedExePath = '';
+  let processHasWindow = false;
+  let psAgeMs = 0;
   const zombiePids: number[] = [];
 
   try {
     const psCmd = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $procs = @(Get-Process -Name '${SHIPPING_PROCESS_NAME}' -ErrorAction SilentlyContinue)
 if ($procs.Count -gt 0) {
   $now = Get-Date
+  $cimMap = @{}
+  try {
+    Get-CimInstance Win32_Process -Filter "Name='${SHIPPING_PROCESS_NAME}.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+      $cimMap[[int]$_.ProcessId] = $_
+    }
+  } catch {}
+
+  $getAgeSec = {
+    param($p)
+    try { return ($now - $p.StartTime).TotalSeconds } catch {}
+    $cim = $cimMap[[int]$p.Id]
+    if ($cim -and $cim.CreationDate) {
+      try { return ($now - $cim.CreationDate).TotalSeconds } catch {}
+    }
+    return 0
+  }
+
   $active = $procs | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
   if (-not $active) {
-    $active = $procs | Where-Object {
-      try { ($now - $_.StartTime).TotalSeconds -lt 30 } catch { $false }
-    } | Select-Object -First 1
+    $active = $procs | Where-Object { (& $getAgeSec $_) -lt 120 } | Select-Object -First 1
   }
+  if (-not $active -and $procs.Count -eq 1 -and (& $getAgeSec $procs[0]) -lt 120) {
+    $active = $procs[0]
+  }
+
   $zombies = $procs | Where-Object {
     $_.MainWindowHandle -eq 0 -and (-not $active -or $_.Id -ne $active.Id)
   } | ForEach-Object { $_.Id }
   $zList = ($zombies -join ',')
+
   if ($active) {
     $hasAsi = $false
     $exePath = ''
-    try { $exePath = $active.Path } catch {}
+    try { $exePath = [string]$active.Path } catch {}
+    if (-not $exePath -and $cimMap[[int]$active.Id] -and $cimMap[[int]$active.Id].ExecutablePath) {
+      $exePath = [string]$cimMap[[int]$active.Id].ExecutablePath
+    }
     try {
       $mods = $active.Modules | ForEach-Object { $_.ModuleName.ToLower() }
-      if ($mods -contains 'silveriumruntime.asi') {
-        $hasAsi = $true
-      }
+      if ($mods -contains 'silveriumruntime.asi') { $hasAsi = $true }
     } catch {}
-    Write-Output "$($active.Id)|$hasAsi|$zList|$exePath"
+    $hasWin = ($active.MainWindowHandle -ne 0)
+    $ageMs = [int][Math]::Max(0, [Math]::Round((& $getAgeSec $active) * 1000))
+    Write-Output "$($active.Id)|$hasAsi|$zList|$exePath|$hasWin|$ageMs"
   } else {
-    Write-Output "0|false|$zList|"
+    Write-Output "0|false|$zList||false|0"
   }
 }`;
     const { stdout } = await execFileAsync(
       'powershell.exe',
-      ['-NoProfile', '-Command', psCmd],
-      { windowsHide: true, timeout: 3500 }
+      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psCmd)],
+      { windowsHide: true, timeout: 4500 }
     );
     const trimmed = stdout.trim();
     if (trimmed) {
-      const [pidPart, asiPart, zombiePart, exePart] = trimmed.split('|');
+      const [pidPart, asiPart, zombiePart, exePart, hasWinPart, ageMsPart] = trimmed.split('|');
       if (zombiePart) {
         for (const z of zombiePart.split(',')) {
           const parsed = Number.parseInt(z.trim(), 10);
@@ -780,33 +1047,68 @@ if ($procs.Count -gt 0) {
         pid = parsedPid;
         asiLoadedInProcess = asiPart?.trim().toLowerCase() === 'true';
         detectedExePath = (exePart || '').trim();
+        processHasWindow = hasWinPart?.trim().toLowerCase() === 'true';
+        psAgeMs = Number.parseInt(ageMsPart || '0', 10) || 0;
       }
     }
   } catch {
     // Process not running or PowerShell check timed out
   }
 
+  if (!running) {
+    lastVerifiedPid = undefined;
+    lastInMemoryAsiVerified = false;
+    activeProcessHasWindow = false;
+    activeProcessAgeMs = 0;
+    observedPidFirstSeenMs.clear();
+  } else if (pid) {
+    if (!observedPidFirstSeenMs.has(pid)) {
+      observedPidFirstSeenMs.set(pid, Date.now());
+    }
+    const firstSeenMs = observedPidFirstSeenMs.get(pid) || Date.now();
+    activeProcessHasWindow = processHasWindow;
+    activeProcessAgeMs = Math.max(psAgeMs, Date.now() - firstSeenMs);
+  }
+
   runningProcessMismatchPath = null;
+  autoHealedFromGhostPath = false;
   if (running && detectedExePath && cfg.win64PluginsPath) {
-    const actualWin64 = path.resolve(path.dirname(detectedExePath)).toLowerCase();
-    const configuredWin64 = path.resolve(cfg.win64PluginsPath).toLowerCase();
-    if (actualWin64 !== configuredWin64) {
-      runningProcessMismatchPath = path.dirname(detectedExePath);
+    const actualWin64 = path.dirname(detectedExePath);
+    const actualLower = path.resolve(actualWin64).toLowerCase();
+    const configuredLower = path.resolve(cfg.win64PluginsPath).toLowerCase();
+    if (actualLower !== configuredLower) {
+      runningProcessMismatchPath = actualWin64;
+      const configuredHasExe = fs.existsSync(
+        path.join(cfg.win64PluginsPath, `${SHIPPING_PROCESS_NAME}.exe`)
+      );
+      if (!configuredHasExe) {
+        cfg = locateGameRoot(actualWin64);
+        await syncPatternsToDisk(cfg);
+        autoHealedFromGhostPath = true;
+      }
     }
   }
 
-  const telemetry = readRuntimeTelemetry(cfg.win64PluginsPath);
+  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, pid);
   const verifiedByTelemetry = Boolean(running && pid && telemetry && telemetry.pid === pid);
 
   let verifiedByPipe = false;
-  if (running && pid && !asiLoadedInProcess && !verifiedByTelemetry) {
+  if (running && pid && !asiLoadedInProcess && !verifiedByTelemetry && lastVerifiedPid !== pid) {
     const pipeSt = await getStudioPipeStatus();
     if (pipeSt?.ok && (!pipeSt.pid || pipeSt.pid === pid)) {
       verifiedByPipe = true;
     }
   }
 
-  lastInMemoryAsiVerified = running && (asiLoadedInProcess || verifiedByTelemetry || verifiedByPipe);
+  if (running && pid && (asiLoadedInProcess || verifiedByTelemetry || verifiedByPipe)) {
+    lastVerifiedPid = pid;
+  }
+
+  lastInMemoryAsiVerified = Boolean(
+    running &&
+      pid &&
+      (lastVerifiedPid === pid || asiLoadedInProcess || verifiedByTelemetry || verifiedByPipe)
+  );
 
   cachedStatus = {
     running,
@@ -832,6 +1134,7 @@ export async function killZombieProcesses(): Promise<{
 }> {
   try {
     const psCmd = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $killed = 0
 Get-Process -Name '${SHIPPING_PROCESS_NAME}' -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowHandle -eq 0 } |
@@ -843,7 +1146,7 @@ Write-Output $killed
 `;
     const { stdout } = await execFileAsync(
       'powershell.exe',
-      ['-NoProfile', '-Command', psCmd],
+      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psCmd)],
       { windowsHide: true, timeout: 5000 }
     );
     const killed = Number.parseInt(stdout.trim(), 10) || 0;
@@ -881,6 +1184,7 @@ export function startGameStatusPolling(
   intervalMs = 4000
 ): void {
   stopGameStatusPolling();
+  startLaunchRuntimeGuardian();
   let lastKey = '';
   const tick = async () => {
     const status = await queryGameStatus();
@@ -945,6 +1249,7 @@ export async function triggerF10Reload(
   const psScript =
     effectiveMode === 'sendinput'
       ? `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -968,6 +1273,7 @@ Start-Sleep -Milliseconds 45
 Write-Output 'OK'
 `
       : `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -998,8 +1304,8 @@ Write-Output 'OK'
   try {
     const { stdout } = await execFileAsync(
       'powershell.exe',
-      ['-NoProfile', '-Command', psScript],
-      { windowsHide: true, timeout: 5000 }
+      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psScript)],
+      { windowsHide: true, timeout: 6000 }
     );
     const out = stdout.trim();
     if (out.includes('NOT_RUNNING')) {
@@ -1022,11 +1328,11 @@ Write-Output 'OK'
       onStatusChange(getCachedGameStatus());
     }
     return { ok: true, method: effectiveMode };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       method: effectiveMode,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'Could not send F10 reload signal to Silver Palace.',
     };
   }
 }
@@ -1071,14 +1377,30 @@ export async function launchGame(target?: LaunchTarget): Promise<{
   const customArgs = (cfg.customLaunchArgs || '').trim();
 
   if (mode === 'hybrid') {
-    await deployBundledPakRuntime(cfg);
+    const deployRes = await deployBundledPakRuntime(cfg);
+    if (!deployRes.ok) {
+      return {
+        ok: false,
+        error:
+          deployRes.error ||
+          'Could not deploy Pak Loader to Binaries\\Win64. Verify your game folder in Settings.',
+      };
+    }
     ensureWin64RuntimeWatcher(cfg);
     startLaunchRuntimeGuardian();
   } else if (
     mode === 'xxmi-only' &&
     Boolean(cfg.graphics?.optiscalerEnabled || cfg.graphics?.reshadeEnabled)
   ) {
-    await ensureUalLoaderDeployed(cfg);
+    const ualRes = await ensureUalLoaderDeployed(cfg);
+    if (!ualRes.ok) {
+      return {
+        ok: false,
+        error:
+          ualRes.error ||
+          'Could not deploy winmm.dll to Binaries\\Win64. Verify your game folder in Settings.',
+      };
+    }
   }
 
   let usedTarget: LaunchTarget = requested;
@@ -1097,7 +1419,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       args = customArgs || '--from-shortcut';
       note =
         mode === 'safe'
-          ? 'Opened Official Launcher (Safe Mode — 0 mod files on disk).'
+          ? 'Opened Official Launcher (Safe Mode, 0 mod files on disk).'
           : 'Pak Loader shielded & active! Keep Silverium open and click Start Game in the Official Launcher.';
     } else if (clientExe) {
       return {
@@ -1124,7 +1446,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       if (spmiReady && !customArgs) {
         args = '--nogui --xxmi SPMI';
       } else if (!spmiReady) {
-        note = 'Opened XXMI Launcher — SPMI importer is not installed yet.';
+        note = 'Opened XXMI Launcher, SPMI importer is not installed yet.';
       }
     } else {
       return {
@@ -1137,7 +1459,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       usedTarget = 'client';
       exePath = clientExe;
       note =
-        'Launched SilverPalaceClient.exe directly — note: client closes unless passed an active Launcher session token.';
+        'Launched SilverPalaceClient.exe directly. Note: client closes unless passed an active Launcher session token.';
     }
   }
 
@@ -1151,9 +1473,14 @@ export async function launchGame(target?: LaunchTarget): Promise<{
   const esc = (s: string) => s.replace(/'/g, "''");
   const workDir = path.dirname(exePath);
   const procStem = path.basename(exePath, path.extname(exePath));
+  const exeBase = path.basename(exePath);
 
-  const psCmd = `
-Add-Type -TypeDefinition @"
+  const psScript = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
+try {
+  try {
+    Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public class SilveriumWindowWake {
@@ -1180,44 +1507,65 @@ public class SilveriumWindowWake {
   }
 }
 "@
-$existing = Get-Process -Name '${esc(procStem)}' -ErrorAction SilentlyContinue
-foreach ($p in $existing) {
-  if ($p.MainWindowHandle -ne 0) {
-    [SilveriumWindowWake]::ShowWindowAsync($p.MainWindowHandle, 9) | Out-Null
-    [SilveriumWindowWake]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-  } else {
-    [SilveriumWindowWake]::WakeProcessWindows([uint32]$p.Id) | Out-Null
+    $existing = Get-Process -Name '${esc(procStem)}' -ErrorAction SilentlyContinue
+    foreach ($p in $existing) {
+      if ($p.MainWindowHandle -ne 0) {
+        [SilveriumWindowWake]::ShowWindowAsync($p.MainWindowHandle, 9) | Out-Null
+        [SilveriumWindowWake]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+      } else {
+        [SilveriumWindowWake]::WakeProcessWindows([uint32]$p.Id) | Out-Null
+      }
+    }
+  } catch {}
+  ${
+    args
+      ? `Start-Process -FilePath '${esc(exePath)}' -WorkingDirectory '${esc(workDir)}' -ArgumentList '${esc(args)}'`
+      : `Start-Process -FilePath '${esc(exePath)}' -WorkingDirectory '${esc(workDir)}'`
   }
-}
-${
-  args
-    ? `Start-Process -FilePath '${esc(exePath)}' -WorkingDirectory '${esc(workDir)}' -ArgumentList '${esc(args)}'`
-    : `Start-Process -FilePath '${esc(exePath)}' -WorkingDirectory '${esc(workDir)}'`
+  Write-Output 'LAUNCH_OK'
+} catch {
+  Write-Output ('LAUNCH_ERR:' + $_.Exception.Message)
 }
 `;
 
   try {
-    await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psCmd], {
-      windowsHide: true,
-      timeout: 15000,
-    });
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psScript)],
+      { windowsHide: true, timeout: 60000 }
+    );
+    const out = stdout.trim();
+    if (out.startsWith('LAUNCH_ERR:')) {
+      const detail = out.slice('LAUNCH_ERR:'.length).trim();
+      if (/cancel|elevation|1223|740|access is denied/i.test(detail)) {
+        return {
+          ok: false,
+          error: `UAC prompt for ${exeBase} was cancelled or blocked. If Official Launcher is already open in your system tray, open it there and click Start Game.`,
+        };
+      }
+      return {
+        ok: false,
+        error: `Could not launch ${exeBase}: ${detail}`,
+      };
+    }
+
     return {
       ok: true,
-      launchedExe: path.basename(exePath),
+      launchedExe: exeBase,
       usedTarget,
       note,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/cancel|elevation|740|access is denied/i.test(msg)) {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (/timed out|etimedout/i.test(raw)) {
       return {
         ok: false,
-        error: 'Launch cancelled or blocked by UAC.',
+        error: `Timed out waiting for Windows UAC confirmation to open ${exeBase}.`,
       };
     }
     return {
       ok: false,
-      error: msg,
+      error: `Failed to start ${exeBase}. Check if it is already open in your system tray.`,
     };
   }
 }

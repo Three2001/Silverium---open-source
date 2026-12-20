@@ -666,12 +666,19 @@ export function LibraryView() {
             gameStatus.pakLoader.pakModsEnabled > 0 &&
             !gameStatus.pakLoader.canLoadUnsignedPaks && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#D4AF6A]/40 bg-[#161820] px-4 py-3 text-xs">
-                <div className="flex items-center gap-3 min-w-0">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#D4AF6A]" />
-                  <span className="text-[#ECEFF6]">
-                    <strong>{t('pakLoaderTitle')}:</strong> {gameStatus.pakLoader.pakModsEnabled}{' '}
-                    <code className="text-[#D4AF6A]">.pak</code>
-                  </span>
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF6A]" />
+                  <div className="min-w-0">
+                    <div className="text-[#ECEFF6]">
+                      <strong>{t('pakLoaderTitle')}:</strong> {gameStatus.pakLoader.pakModsEnabled}{' '}
+                      <code className="text-[#D4AF6A]">.pak</code>
+                    </div>
+                    {gameStatus.pakLoader.advice && (
+                      <p className="mt-0.5 text-[11px] leading-snug text-[#9BA3B5]">
+                        {gameStatus.pakLoader.advice}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button

@@ -20,13 +20,14 @@ const runtimeDir = resolve(rootDir, 'resources', 'runtime');
 mkdirSync(outDir, { recursive: true });
 mkdirSync(runtimeDir, { recursive: true });
 
-// Remove legacy blocked version.dll if present in resources/runtime
-const staleVersionDll = join(runtimeDir, 'version.dll');
-if (existsSync(staleVersionDll)) {
-  try {
-    unlinkSync(staleVersionDll);
-  } catch {
-    // ignore
+for (const staleName of ['version.dll', 'UniversalSigBypasser.asi']) {
+  const stalePath = join(runtimeDir, staleName);
+  if (existsSync(stalePath)) {
+    try {
+      unlinkSync(stalePath);
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -46,7 +47,7 @@ function findFileRecursive(dir, predicate) {
 
 async function downloadAndExtractZip(url, destDir) {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'Silverium-Builder/1.2.0' },
+    headers: { 'User-Agent': 'Silverium-Builder/1.6.0' },
     redirect: 'follow',
   });
   if (!res.ok) {
@@ -60,78 +61,87 @@ async function downloadAndExtractZip(url, destDir) {
   if (process.platform === 'win32') {
     const zEsc = zipPath.replace(/'/g, "''");
     const dEsc = destDir.replace(/'/g, "''");
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-Command',
-        `Expand-Archive -LiteralPath '${zEsc}' -DestinationPath '${dEsc}' -Force`,
-      ],
-      { windowsHide: true }
-    );
+    const encoded = Buffer.from(
+      `Expand-Archive -LiteralPath '${zEsc}' -DestinationPath '${dEsc}' -Force`,
+      'utf16le'
+    ).toString('base64');
+    execFileSync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+      windowsHide: true,
+    });
   }
 }
 
 function sha256File(filePath) {
-  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex').toLowerCase();
 }
 
 async function ensureNativePakRuntime() {
   const winmmPath = join(runtimeDir, 'winmm.dll');
   const stampPath = join(runtimeDir, 'ual-winmm.sha256');
-  const asiPath = join(runtimeDir, 'UniversalSigBypasser.asi');
+  const asiPath = join(runtimeDir, 'SilveriumRuntime.asi');
 
   const validStamp =
     existsSync(winmmPath) &&
     existsSync(stampPath) &&
-    readFileSync(stampPath, 'utf-8').trim() === sha256File(winmmPath);
+    readFileSync(stampPath, 'utf-8').trim().toLowerCase() === sha256File(winmmPath);
 
   if (validStamp && existsSync(asiPath)) {
     console.log(
-      '[build-electron] Official ThirteenAG winmm.dll + UniversalSigBypasser.asi verified in resources/runtime/'
+      '[build-electron] Official ThirteenAG winmm.dll + SilveriumRuntime.asi verified in resources/runtime/'
     );
     return;
   }
 
   console.log(
-    '[build-electron] Fetching official ThirteenAG Ultimate-ASI-Loader_x64.zip (dinput8.dll -> winmm.dll) + UniversalSigBypasser.asi...'
+    '[build-electron] Ensuring official ThirteenAG winmm.dll + SilveriumRuntime.asi...'
   );
   const tmpDir = resolve(rootDir, '.tmp-runtime-fetch');
   try {
     rmSync(tmpDir, { recursive: true, force: true });
 
-    // 1. Official ThirteenAG x64 Ultimate ASI Loader: dinput8.dll -> winmm.dll
-    const loaderTmp = join(tmpDir, 'loader');
-    await downloadAndExtractZip(
-      'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip',
-      loaderTmp
-    );
-    const officialDinput8 = findFileRecursive(
-      loaderTmp,
-      (n) => n.toLowerCase() === 'dinput8.dll'
-    );
-    if (!officialDinput8) {
-      throw new Error('dinput8.dll not found inside Ultimate-ASI-Loader_x64.zip');
+    if (!validStamp) {
+      const loaderTmp = join(tmpDir, 'loader');
+      await downloadAndExtractZip(
+        'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip',
+        loaderTmp
+      );
+      const officialDinput8 = findFileRecursive(
+        loaderTmp,
+        (n) => n.toLowerCase() === 'dinput8.dll'
+      );
+      if (!officialDinput8) {
+        throw new Error('dinput8.dll not found inside Ultimate-ASI-Loader_x64.zip');
+      }
+      copyFileSync(officialDinput8, winmmPath);
+      writeFileSync(stampPath, sha256File(winmmPath), 'utf-8');
     }
-    copyFileSync(officialDinput8, winmmPath);
-    writeFileSync(stampPath, sha256File(winmmPath), 'utf-8');
 
-    // 2. Extract ONLY UniversalSigBypasser.asi from SigBypasser_v1.2.zip (do NOT touch its dsound.dll)
-    const bypassTmp = join(tmpDir, 'bypasser');
-    await downloadAndExtractZip(
-      'https://github.com/rm-NoobInCoding/UniversalSigBypasser/releases/download/v1.2/SigBypasser_v1.2.zip',
-      bypassTmp
-    );
-    const foundAsi = findFileRecursive(
-      bypassTmp,
-      (n) => n.toLowerCase() === 'universalsigbypasser.asi'
-    );
-    if (foundAsi) {
-      copyFileSync(foundAsi, asiPath);
+    if (!existsSync(asiPath)) {
+      const candidateUrls = [
+        'https://raw.githubusercontent.com/Three2001/Silverium---open-source/main/resources/runtime/SilveriumRuntime.asi',
+        'https://github.com/Three2001/Silverium---open-source/releases/latest/download/SilveriumRuntime.asi',
+      ];
+      for (const url of candidateUrls) {
+        try {
+          const res = await fetch(url, {
+            headers: { 'User-Agent': 'Silverium-Builder/1.6.0' },
+            redirect: 'follow',
+          });
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length > 4096 && buf[0] === 0x4d && buf[1] === 0x5a) {
+              writeFileSync(asiPath, buf);
+              break;
+            }
+          }
+        } catch {
+          // try next candidate
+        }
+      }
     }
 
     console.log(
-      `[build-electron] Bundled official winmm.dll (${existsSync(winmmPath)}) + UniversalSigBypasser.asi (${existsSync(asiPath)})`
+      `[build-electron] Bundled official winmm.dll (${existsSync(winmmPath)}) + SilveriumRuntime.asi (${existsSync(asiPath)})`
     );
   } catch (err) {
     console.warn(

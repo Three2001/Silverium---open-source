@@ -205,6 +205,152 @@ function getExistingWindowsDrives(): string[] {
   return letters.length > 0 ? letters : ['C:', 'D:', 'E:', 'F:'];
 }
 
+function isValidGameRoot(dirPath: string): boolean {
+  if (!dirPath) return false;
+  try {
+    return (
+      fs.existsSync(path.join(dirPath, 'SilverPalaceClient.exe')) ||
+      fs.existsSync(
+        path.join(dirPath, 'SilverPalace', 'Binaries', 'Win64', 'SilverPalaceClient-Win64-Shipping.exe')
+      ) ||
+      fs.existsSync(path.join(dirPath, 'SilverPalace', 'Content', 'Paks'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function extractGameRootFromSavedSubdir(savedPath: string): string | null {
+  if (!savedPath) return null;
+  const normalized = path.normalize(savedPath.trim());
+  const match = normalized.match(/^(.*?)[\\/]SilverPalace[\\/]Saved(?:[\\/]|$)/i);
+  if (match && match[1]) {
+    return path.resolve(match[1]);
+  }
+  return null;
+}
+
+function parseBindingGameRoot(confPath: string): string | null {
+  try {
+    if (!fs.existsSync(confPath)) return null;
+    const raw = fs.readFileSync(confPath, 'utf-8').replace(/^\uFEFF/, '');
+    const firstLine = raw.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim();
+    if (!firstLine) return null;
+    try {
+      const parsed = JSON.parse(firstLine) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of items) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const candidate =
+            rec.SilverPalacerPath ?? rec.SilverPalacePath ?? rec.installPath ?? rec.gamePath;
+          if (typeof candidate === 'string' && candidate.trim()) {
+            return path.resolve(candidate.trim());
+          }
+        }
+      }
+    } catch {
+      const m = firstLine.match(
+        /"(?:SilverPalacerPath|SilverPalacePath|installPath|gamePath)"\s*:\s*"([^"]+)"/i
+      );
+      if (m && m[1]) {
+        return path.resolve(m[1].replace(/\\\\/g, '\\'));
+      }
+    }
+  } catch {
+    // ignore unreadable binding file
+  }
+  return null;
+}
+
+function readMonitorMetaGameRoots(launcherDir: string): string[] {
+  const roots: string[] = [];
+  const metaFiles: string[] = [];
+  try {
+    const direct = path.join(launcherDir, 'hesdk_monitor_meta.json');
+    if (fs.existsSync(direct)) metaFiles.push(direct);
+    if (fs.existsSync(launcherDir)) {
+      for (const entry of fs.readdirSync(launcherDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const nested = path.join(launcherDir, entry.name, 'hesdk_monitor_meta.json');
+        if (fs.existsSync(nested)) metaFiles.push(nested);
+      }
+    }
+  } catch {
+    // ignore unreadable launcher dir
+  }
+
+  for (const metaFile of metaFiles) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(metaFile, 'utf-8')) as {
+        scan_dir?: string;
+        log_dir?: string;
+      };
+      for (const p of [parsed.scan_dir, parsed.log_dir]) {
+        if (typeof p === 'string' && p.trim()) {
+          const root = extractGameRootFromSavedSubdir(p);
+          if (root) roots.push(root);
+        }
+      }
+    } catch {
+      // ignore invalid json
+    }
+  }
+  return roots;
+}
+
+export function discoverBoundSilverPalaceGameRoots(launcherCandidates: string[] = []): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const push = (dirPath: string | null | undefined) => {
+    if (!dirPath) return;
+    try {
+      const resolved = path.resolve(dirPath);
+      const key = resolved.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        ordered.push(resolved);
+      }
+    } catch {
+      // ignore invalid path
+    }
+  };
+
+  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  for (const base of [appData, localAppData]) {
+    if (!base) continue;
+    push(parseBindingGameRoot(path.join(base, 'SilverPalaceLauncherGlobal', 'game_install_binding.conf.dat')));
+  }
+
+  const launcherDirs = new Set<string>();
+  for (const item of launcherCandidates) {
+    if (!item) continue;
+    try {
+      const resolved = path.resolve(item);
+      const dir =
+        fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+          ? path.dirname(resolved)
+          : resolved;
+      launcherDirs.add(dir);
+      const parent = path.dirname(dir);
+      if (parent && parent !== dir && /silverpalacelauncherglobal/i.test(path.basename(parent))) {
+        launcherDirs.add(parent);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  for (const lDir of launcherDirs) {
+    for (const root of readMonitorMetaGameRoots(lDir)) {
+      push(root);
+    }
+  }
+
+  return ordered;
+}
+
 function deriveSiblingGamePaths(
   inputPath: string
 ): Partial<
@@ -241,16 +387,21 @@ function deriveSiblingGamePaths(
       const foundLauncher = findLauncherExeInRoot(dir);
       if (foundLauncher) launcherExe = foundLauncher;
     }
-    if (
-      !gameRoot &&
-      (fs.existsSync(path.join(dir, 'SilverPalaceClient.exe')) ||
-        fs.existsSync(
-          path.join(dir, 'SilverPalace', 'Binaries', 'Win64', 'SilverPalaceClient-Win64-Shipping.exe')
-        ) ||
-        fs.existsSync(path.join(dir, 'SilverPalace', 'Content', 'Paks')))
-    ) {
+    if (!gameRoot && isValidGameRoot(dir)) {
       gameRoot = dir;
     }
+  }
+
+  if (!gameRoot && launcherExe) {
+    const boundRoots = discoverBoundSilverPalaceGameRoots([path.dirname(launcherExe)]);
+    gameRoot =
+      boundRoots.find((r) =>
+        fs.existsSync(
+          path.join(r, 'SilverPalace', 'Binaries', 'Win64', 'SilverPalaceClient-Win64-Shipping.exe')
+        )
+      ) ||
+      boundRoots.find((r) => isValidGameRoot(r)) ||
+      null;
   }
 
   if (!gameRoot && !launcherExe) return {};
@@ -342,6 +493,15 @@ export function detectSilverPalacePaths(
     launcherCandidates.push(path.join(lRoot, 'Launcher.exe'));
   }
 
+  const boundLauncherInputs = [
+    ...(existing?.launcherPath ? [existing.launcherPath] : []),
+    ...launcherCandidates,
+  ];
+  const boundGameRoots = discoverBoundSilverPalaceGameRoots(boundLauncherInputs);
+  if (boundGameRoots.length > 0) {
+    gameBases.unshift(...boundGameRoots);
+  }
+
   const clientCandidates = gameBases.map((b) => path.join(b, 'SilverPalaceClient.exe'));
   const shippingCandidates = gameBases.map((b) =>
     path.join(b, 'SilverPalace', 'Binaries', 'Win64', 'SilverPalaceClient-Win64-Shipping.exe')
@@ -412,6 +572,19 @@ export function detectSilverPalacePaths(
     win64PluginsCandidates[0]
   );
 
+  const resolvedWin64HasExe = fs.existsSync(
+    path.join(resolvedWin64, 'SilverPalaceClient-Win64-Shipping.exe')
+  );
+  const resolvedGameRoot = resolvedWin64HasExe
+    ? path.resolve(resolvedWin64, '..', '..', '..')
+    : '';
+  const siblingClientExe = resolvedGameRoot
+    ? path.join(resolvedGameRoot, 'SilverPalaceClient.exe')
+    : '';
+  const siblingUe5Config = resolvedGameRoot
+    ? path.join(resolvedGameRoot, 'SilverPalace', 'Saved', 'Config', 'WindowsClient')
+    : '';
+
   // Keep ue5PakModsPath locked to <resolvedWin64>\SilveriumMods unless user explicitly set a custom subfolder inside resolvedWin64
   let resolvedPakMods = path.join(resolvedWin64, 'SilveriumMods');
   if (
@@ -455,15 +628,19 @@ export function detectSilverPalacePaths(
       launcherCandidates[0] || path.join(DEFAULT_LAUNCHER_ROOT, 'Launcher.exe')
     ),
     gameClientExePath: findFirstExisting(
-      existing?.gameClientExePath
-        ? [existing.gameClientExePath, ...clientCandidates]
-        : clientCandidates,
-      clientCandidates[0]
+      [
+        ...(existing?.gameClientExePath ? [existing.gameClientExePath] : []),
+        ...(siblingClientExe ? [siblingClientExe] : []),
+        ...clientCandidates,
+      ],
+      siblingClientExe || clientCandidates[0]
     ),
     shippingExePath: findFirstExisting(
-      existing?.shippingExePath
-        ? [existing.shippingExePath, ...shippingCandidates]
-        : [path.join(resolvedWin64, 'SilverPalaceClient-Win64-Shipping.exe'), ...shippingCandidates],
+      [
+        ...(existing?.shippingExePath ? [existing.shippingExePath] : []),
+        path.join(resolvedWin64, 'SilverPalaceClient-Win64-Shipping.exe'),
+        ...shippingCandidates,
+      ],
       path.join(resolvedWin64, 'SilverPalaceClient-Win64-Shipping.exe')
     ),
     xxmiLauncherExePath: detectedXxmiLauncherExe,
@@ -476,10 +653,12 @@ export function detectSilverPalacePaths(
     ue5PakModsPath: resolvedPakMods,
     win64PluginsPath: resolvedWin64,
     ue5ConfigDir: findFirstExisting(
-      existing?.ue5ConfigDir
-        ? [existing.ue5ConfigDir, ...ue5ConfigCandidates]
-        : ue5ConfigCandidates,
-      ue5ConfigCandidates[0]
+      [
+        ...(existing?.ue5ConfigDir ? [existing.ue5ConfigDir] : []),
+        ...(siblingUe5Config ? [siblingUe5Config] : []),
+        ...ue5ConfigCandidates,
+      ],
+      siblingUe5Config || ue5ConfigCandidates[0]
     ),
     managedLibraryPath: existing?.managedLibraryPath || defaultManagedLibrary,
     deployMethod: existing?.deployMethod || 'junction',
@@ -553,7 +732,23 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
     delete next.discordClientId;
   }
 
+  const pathChanged = (a?: string, b?: string) => {
+    if (b === undefined) return false;
+    if (!a || !b) return (a || '') !== (b || '');
+    return path.resolve(a).toLowerCase() !== path.resolve(b).toLowerCase();
+  };
+
+  const changedShipping = pathChanged(current.shippingExePath, partial.shippingExePath);
+  const changedWin64 = pathChanged(current.win64PluginsPath, partial.win64PluginsPath);
+  const changedClient = pathChanged(current.gameClientExePath, partial.gameClientExePath);
+  const changedLauncher = pathChanged(current.launcherPath, partial.launcherPath);
+  const changedPakMods = pathChanged(current.ue5PakModsPath, partial.ue5PakModsPath);
+
   const triggerPath =
+    (changedShipping ? partial.shippingExePath : '') ||
+    (changedWin64 ? partial.win64PluginsPath : '') ||
+    (changedClient ? partial.gameClientExePath : '') ||
+    (changedLauncher ? partial.launcherPath : '') ||
     partial.shippingExePath ||
     partial.win64PluginsPath ||
     partial.gameClientExePath ||
@@ -566,25 +761,42 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
       path.resolve(derived.win64PluginsPath!).toLowerCase() !==
         path.resolve(current.win64PluginsPath || '').toLowerCase();
 
-    const shouldCascade = (currentVal: string | undefined, incomingVal: string | undefined) =>
-      Boolean(incomingVal) && (win64Changed || !currentVal || !fs.existsSync(currentVal));
+    const shouldCascade = (
+      currentVal: string | undefined,
+      incomingVal: string | undefined,
+      fieldEditedByUser: boolean
+    ) => {
+      if (!incomingVal) return false;
+      if (fieldEditedByUser && currentVal && fs.existsSync(currentVal)) return false;
+      return win64Changed || !currentVal || !fs.existsSync(currentVal);
+    };
 
-    if (!partial.gameClientExePath && shouldCascade(next.gameClientExePath, derived.gameClientExePath)) {
+    if (shouldCascade(next.gameClientExePath, derived.gameClientExePath, changedClient)) {
       next.gameClientExePath = derived.gameClientExePath!;
     }
-    if (!partial.shippingExePath && shouldCascade(next.shippingExePath, derived.shippingExePath)) {
+    if (shouldCascade(next.shippingExePath, derived.shippingExePath, changedShipping)) {
       next.shippingExePath = derived.shippingExePath!;
     }
-    if (!partial.win64PluginsPath && shouldCascade(next.win64PluginsPath, derived.win64PluginsPath)) {
+    if (shouldCascade(next.win64PluginsPath, derived.win64PluginsPath, changedWin64)) {
       next.win64PluginsPath = derived.win64PluginsPath!;
     }
-    if (!partial.ue5PakModsPath && next.win64PluginsPath) {
+    if (
+      next.win64PluginsPath &&
+      (!changedPakMods || !next.ue5PakModsPath || !fs.existsSync(next.ue5PakModsPath)) &&
+      (win64Changed || !next.ue5PakModsPath || /[\\/]content[\\/]paks[\\/]~?mods$/i.test(next.ue5PakModsPath))
+    ) {
       next.ue5PakModsPath = path.join(next.win64PluginsPath, 'SilveriumMods');
     }
-    if (!partial.ue5ConfigDir && shouldCascade(next.ue5ConfigDir, derived.ue5ConfigDir)) {
+    if (
+      shouldCascade(
+        next.ue5ConfigDir,
+        derived.ue5ConfigDir,
+        pathChanged(current.ue5ConfigDir, partial.ue5ConfigDir)
+      )
+    ) {
       next.ue5ConfigDir = derived.ue5ConfigDir!;
     }
-    if (!partial.launcherPath && shouldCascade(next.launcherPath, derived.launcherPath)) {
+    if (shouldCascade(next.launcherPath, derived.launcherPath, changedLauncher)) {
       next.launcherPath = derived.launcherPath!;
     }
   }
@@ -697,18 +909,19 @@ export async function runElevatedPowerShell(
 $ErrorActionPreference = 'Stop'
 try {
 ${psScriptBody}
-  Set-Content -Path '${statusPath.replace(/'/g, "''")}' -Value 'OK' -Encoding UTF8
+  Set-Content -LiteralPath '${statusPath.replace(/'/g, "''")}' -Value 'OK' -Encoding UTF8
 } catch {
-  Set-Content -Path '${statusPath.replace(/'/g, "''")}' -Value ("ERR:" + $_.Exception.Message) -Encoding UTF8
+  Set-Content -LiteralPath '${statusPath.replace(/'/g, "''")}' -Value ("ERR:" + $_.Exception.Message) -Encoding UTF8
   exit 1
 }
 `;
 
-  fs.writeFileSync(scriptPath, wrapped, 'utf-8');
+  fs.writeFileSync(scriptPath, `\uFEFF${wrapped}`, 'utf-8');
   try {
     const escapedScript = scriptPath.replace(/'/g, "''");
     const cmd = `Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','${escapedScript}' -Verb RunAs -Wait`;
-    await execFileAsync('powershell.exe', ['-NoProfile', '-Command', cmd], {
+    const encoded = Buffer.from(cmd, 'utf16le').toString('base64');
+    await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
       windowsHide: true,
     });
 
@@ -757,8 +970,8 @@ export async function writeFileWithElevation(
     const srcEsc = stagingPath.replace(/'/g, "''");
     const dstEsc = targetPath.replace(/'/g, "''");
     const res = await runElevatedPowerShell(`
-      New-Item -ItemType Directory -Path '${dirEsc}' -Force | Out-Null
-      Copy-Item -Path '${srcEsc}' -Destination '${dstEsc}' -Force
+      [System.IO.Directory]::CreateDirectory('${dirEsc}') | Out-Null
+      Copy-Item -LiteralPath '${srcEsc}' -Destination '${dstEsc}' -Force
     `);
     try {
       fs.unlinkSync(stagingPath);
@@ -789,8 +1002,8 @@ export async function copyFileWithElevation(
     const srcEsc = srcPath.replace(/'/g, "''");
     const dstEsc = destPath.replace(/'/g, "''");
     const res = await runElevatedPowerShell(`
-      New-Item -ItemType Directory -Path '${dirEsc}' -Force | Out-Null
-      Copy-Item -Path '${srcEsc}' -Destination '${dstEsc}' -Force
+      [System.IO.Directory]::CreateDirectory('${dirEsc}') | Out-Null
+      Copy-Item -LiteralPath '${srcEsc}' -Destination '${dstEsc}' -Force
     `);
     return { ok: res.ok, elevated: true, error: res.error };
   }
