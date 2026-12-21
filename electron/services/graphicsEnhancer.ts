@@ -1127,6 +1127,29 @@ export async function syncGraphicsStackForMode(
   };
 
   if (mode === 'safe' || (!settings.optiscalerEnabled && !settings.reshadeEnabled)) {
+    // Persist user in-game tweaks from OptiScaler.ini / fakenvapi.ini / active preset back to vault before cleanup
+    try {
+      const optiFiles = path.join(getOptiVaultDir(), 'files');
+      for (const iniName of ['OptiScaler.ini', 'fakenvapi.ini']) {
+        const liveIni = path.join(cfg.win64PluginsPath, iniName);
+        if (fs.existsSync(liveIni) && fs.existsSync(optiFiles)) {
+          fs.copyFileSync(liveIni, path.join(optiFiles, iniName));
+        }
+      }
+      if (settings.activePresetFile) {
+        const livePreset = path.join(
+          cfg.win64PluginsPath,
+          'SilveriumPresets',
+          settings.activePresetFile
+        );
+        if (fs.existsSync(livePreset)) {
+          fs.copyFileSync(livePreset, path.join(getPresetsVaultDir(), settings.activePresetFile));
+        }
+      }
+    } catch {
+      // non-fatal best-effort settings persist-back
+    }
+
     const hasAnyOnDisk = MANAGED_WIN64_GRAPHICS_PATHS.some((rel) =>
       fs.existsSync(path.join(cfg.win64PluginsPath, rel))
     );

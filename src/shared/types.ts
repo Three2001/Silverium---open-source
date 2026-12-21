@@ -109,6 +109,8 @@ export interface ModItem {
   shaderHashes: string[];
   iniKeybinds: ModIniKeybind[];
   pakToggles?: ModToggleAction[];
+  asiVariants?: string[];
+  selectedAsiVariant?: string;
   hasBackup: boolean;
   backupDate?: string;
   installedAt: string;
@@ -511,6 +513,7 @@ export interface SilveriumAPI {
         | 'characterId'
         | 'category'
         | 'pakToggles'
+        | 'selectedAsiVariant'
       >
     >
   ): Promise<LibrarySnapshot>;

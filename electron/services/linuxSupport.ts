@@ -1265,12 +1265,163 @@ export async function extractArchiveLinux(
   );
 }
 
+export const SILVER_PALACE_EPIC_APP_ID = '2a4ea9858dfc4c838604d7539c0f468a';
+
+export const WINE_OVERRIDABLE_PROXY_DLLS = new Set([
+  'winmm',
+  'dinput8',
+  'version',
+  'dxgi',
+  'dsound',
+  'dbghelp',
+  'dwmapi',
+  'winhttp',
+  'xinput1_3',
+  'xinput1_4',
+  'bink2w64',
+]);
+
+const appliedRegistryOverrides = new Set<string>();
+
+function resolveWineBinaryForPrefix(
+  winePrefix?: string | null,
+  preferredBinary?: string | null
+): string | null {
+  const candidates: string[] = [];
+
+  const pushFromProtonOrWine = (binPath?: string | null) => {
+    if (!binPath) return;
+    if (binPath.endsWith('/proton')) {
+      const dir = path.dirname(binPath);
+      candidates.push(
+        path.join(dir, 'files', 'bin', 'wine'),
+        path.join(dir, 'dist', 'bin', 'wine')
+      );
+    } else if (fs.existsSync(binPath)) {
+      candidates.push(binPath);
+    }
+  };
+
+  pushFromProtonOrWine(preferredBinary);
+
+  // Check Heroic GamesConfig for this prefix
+  if (winePrefix) {
+    const normPfx = path.resolve(winePrefix);
+    for (const hg of scanHeroicGames()) {
+      if (hg.winePrefix && path.resolve(hg.winePrefix) === normPfx && hg.wineBinary) {
+        pushFromProtonOrWine(hg.wineBinary);
+      }
+    }
+  }
+
+  for (const p of findProtonInstallations()) {
+    pushFromProtonOrWine(p.binaryPath);
+  }
+
+  const sysWine = whichSync('wine64') || whichSync('wine');
+  if (sysWine) candidates.push(sysWine);
+
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(c)) return c;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+export async function applyWinePrefixDllOverrides(
+  winePrefix: string | null | undefined,
+  dllNames: string[],
+  preferredBinary?: string | null
+): Promise<{ ok: boolean; applied: string[]; error?: string }> {
+  if (!IS_LINUX || !winePrefix || dllNames.length === 0) {
+    return { ok: true, applied: [] };
+  }
+
+  let resolvedPrefix = path.resolve(winePrefix);
+  if (fs.existsSync(path.join(resolvedPrefix, 'pfx', 'system.reg'))) {
+    resolvedPrefix = path.join(resolvedPrefix, 'pfx');
+  }
+  if (!fs.existsSync(path.join(resolvedPrefix, 'system.reg'))) {
+    return {
+      ok: false,
+      applied: [],
+      error: `Wine prefix not initialized yet at ${resolvedPrefix}`,
+    };
+  }
+
+  const normalizedDlls = Array.from(
+    new Set(
+      dllNames
+        .map((d) => d.trim().toLowerCase().replace(/\.dll$/i, ''))
+        .filter((d) => Boolean(d) && /^[a-z0-9_.-]+$/.test(d))
+    )
+  );
+  if (normalizedDlls.length === 0) return { ok: true, applied: [] };
+
+  const pending = normalizedDlls.filter(
+    (dll) => !appliedRegistryOverrides.has(`${resolvedPrefix}::${dll}`)
+  );
+  if (pending.length === 0) {
+    return { ok: true, applied: [] };
+  }
+
+  const wineBin = resolveWineBinaryForPrefix(resolvedPrefix, preferredBinary);
+  if (!wineBin) {
+    return {
+      ok: false,
+      applied: [],
+      error: 'No wine binary found to update prefix DllOverrides registry.',
+    };
+  }
+
+  const applied: string[] = [];
+  for (const dll of pending) {
+    try {
+      await execFileAsync(
+        wineBin,
+        [
+          'reg',
+          'add',
+          'HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides',
+          '/v',
+          dll,
+          '/d',
+          'native,builtin',
+          '/f',
+        ],
+        {
+          env: {
+            ...process.env,
+            WINEPREFIX: resolvedPrefix,
+            WINEDEBUG: '-all',
+          },
+          timeout: 15000,
+        }
+      );
+      appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`);
+      applied.push(dll);
+    } catch (err) {
+      return {
+        ok: false,
+        applied,
+        error: `wine reg add failed for ${dll}: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  return { ok: true, applied };
+}
+
 export async function launchGameOnLinux(params: {
   exePath: string;
   args: string;
   usedTarget: LaunchTarget;
   cfg: SilveriumConfig;
   needWinmmOverride: boolean;
+  extraDllOverrides?: string[];
   baseNote?: string;
 }): Promise<{
   ok: boolean;
@@ -1279,7 +1430,7 @@ export async function launchGameOnLinux(params: {
   note?: string;
   error?: string;
 }> {
-  const { exePath, args, usedTarget, cfg, needWinmmOverride, baseNote } = params;
+  const { exePath, args, usedTarget, cfg, needWinmmOverride, extraDllOverrides, baseNote } = params;
   const runnerCfg: LinuxRunnerConfig = cfg.linuxRunner || { runnerType: 'auto' };
   const exeBase = path.basename(exePath);
   const workDir = path.dirname(exePath);
@@ -1293,6 +1444,13 @@ export async function launchGameOnLinux(params: {
     process.env.WINEPREFIX ||
     path.join(os.homedir(), '.wine');
 
+  const requiredDllStems = Array.from(
+    new Set([
+      ...(needWinmmOverride ? ['winmm'] : []),
+      ...(extraDllOverrides || []).map((d) => d.trim().toLowerCase().replace(/\.dll$/i, '')),
+    ])
+  ).filter(Boolean);
+
   const userExtraEnv = parseEnvPairs(runnerCfg.extraEnv);
   const launchEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -1300,10 +1458,16 @@ export async function launchGameOnLinux(params: {
     WINEPREFIX: winePrefix,
   };
 
-  if (needWinmmOverride) {
+  if (requiredDllStems.length > 0) {
     launchEnv.WINEDLLOVERRIDES = mergeWineDllOverrides(
       userExtraEnv.WINEDLLOVERRIDES || process.env.WINEDLLOVERRIDES,
-      ['winmm=n,b']
+      requiredDllStems.map((d) => `${d}=n,b`)
+    );
+    // Also persist DllOverrides into the Wine prefix registry (like Aurora) so Heroic/Steam/Epic URI launches load proxy DLLs too
+    await applyWinePrefixDllOverrides(
+      winePrefix,
+      requiredDllStems,
+      runnerCfg.protonOrWineBinary
     );
   }
 
@@ -1554,8 +1718,31 @@ export async function launchGameOnLinux(params: {
     }
 
     if (chosenType === 'heroic') {
+      // If Silver Palace Epic edition is installed and registered in Heroic, prefer launching via heroic:// URI
+      // (DLL overrides were already written into the Heroic prefix registry above!)
+      const isEpicInstall = Boolean(
+        cfg.win64PluginsPath &&
+          fs.existsSync(path.join(cfg.win64PluginsPath, 'EOSSDK-Win64-Shipping.dll'))
+      );
+      const heroicGame = scanHeroicGames().find((g) =>
+        /silver.?palace/i.test(`${g.title} ${g.installPath || ''} ${g.winePrefix || ''}`)
+      );
+      const xdgOpen = whichSync('xdg-open');
+      if (isEpicInstall && xdgOpen && (heroicGame?.appName || whichSync('heroic'))) {
+        const appName = heroicGame?.appName || SILVER_PALACE_EPIC_APP_ID;
+        const uri = `heroic://launch?appName=${appName}&runner=legendary`;
+        spawnDetached(xdgOpen, [uri], launchEnv);
+        return {
+          ok: true,
+          launchedExe: exeBase,
+          usedTarget,
+          note: `Launched Silver Palace via Heroic (${appName}) with prefix Wine DLL overrides (${requiredDllStems.join(', ') || 'vanilla'}).`,
+        };
+      }
+
       const runnerBin =
         runnerCfg.protonOrWineBinary?.trim() ||
+        heroicGame?.wineBinary ||
         findProtonInstallations()[0]?.binaryPath ||
         whichSync('wine64') ||
         whichSync('wine');
@@ -1573,7 +1760,7 @@ export async function launchGameOnLinux(params: {
           ok: true,
           launchedExe: exeBase,
           usedTarget,
-          note: `Launched ${exeBase} in Heroic prefix with Proton${needWinmmOverride ? ' (WINEDLLOVERRIDES=winmm=n,b)' : ''}.`,
+          note: `Launched ${exeBase} in Heroic prefix with Proton${requiredDllStems.length ? ` (WINEDLLOVERRIDES=${requiredDllStems.join(',')}=n,b)` : ''}.`,
         };
       }
       if (runnerBin) {
@@ -1582,7 +1769,7 @@ export async function launchGameOnLinux(params: {
           ok: true,
           launchedExe: exeBase,
           usedTarget,
-          note: `Launched ${exeBase} in Heroic prefix with Wine${needWinmmOverride ? ' (WINEDLLOVERRIDES=winmm=n,b)' : ''}.`,
+          note: `Launched ${exeBase} in Heroic prefix with Wine${requiredDllStems.length ? ` (WINEDLLOVERRIDES=${requiredDllStems.join(',')}=n,b)` : ''}.`,
         };
       }
       return {

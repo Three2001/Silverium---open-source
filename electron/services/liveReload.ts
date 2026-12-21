@@ -35,15 +35,18 @@ import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
 import {
+  applyWinePrefixDllOverrides,
   detectLinuxRunners,
   ensureExecutableBit,
   extractArchiveLinux,
+  inferWinePrefixFromPath,
   IS_LINUX,
   IS_WINDOWS,
   killLinuxZombieProcesses,
   launchGameOnLinux,
   pulseLinuxKeyFallback,
   queryLinuxWineGameProcess,
+  WINE_OVERRIDABLE_PROXY_DLLS,
 } from './linuxSupport';
 import type { LinuxDetectedRunner } from '../../src/shared/types';
 
@@ -636,12 +639,20 @@ export async function ensureUalLoaderDeployed(
   }
 
   const dst = path.join(cfg.win64PluginsPath, 'winmm.dll');
-  return deployWin64FilesAndGrantAcl(
+  const deployRes = await deployWin64FilesAndGrantAcl(
     cfg.win64PluginsPath,
     cfg.ue5PakModsPath,
     [{ src: winmmSrc, dst }],
     obsoletePaths
   );
+  if (deployRes.ok && IS_LINUX) {
+    const prefix =
+      cfg.linuxRunner?.winePrefix ||
+      inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+      inferWinePrefixFromPath(cfg.launcherPath);
+    await applyWinePrefixDllOverrides(prefix, ['winmm'], cfg.linuxRunner?.protonOrWineBinary);
+  }
+  return deployRes;
 }
 
 export function isXxmiSpmiInstalled(cfg: SilveriumConfig): boolean {
@@ -916,6 +927,14 @@ export async function deployBundledPakRuntime(cfgInput?: SilveriumConfig): Promi
   vaultAssetCache.clear();
   await syncPatternsToDisk(cfg);
   deployedFiles.push(path.join(cfg.win64PluginsPath, SILVERIUM_PATTERNS_FILENAME));
+
+  if (IS_LINUX) {
+    const prefix =
+      cfg.linuxRunner?.winePrefix ||
+      inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+      inferWinePrefixFromPath(cfg.launcherPath);
+    await applyWinePrefixDllOverrides(prefix, ['winmm'], cfg.linuxRunner?.protonOrWineBinary);
+  }
 
   ensureWin64RuntimeWatcher(cfg);
   startLaunchRuntimeGuardian();
@@ -1754,14 +1773,34 @@ export async function launchGame(target?: LaunchTarget): Promise<{
   }
 
   if (IS_LINUX) {
+    const db = loadLibraryDb(cfg);
+    const activeAsiMods = db.mods.filter(
+      (m) => m.enabled && !m.suspendedByMode && m.format === 'win64-asi'
+    );
+    const extraDllOverrides: string[] = [];
+    for (const m of activeAsiMods) {
+      for (const f of m.deployedFiles || []) {
+        const base = path.basename(f).toLowerCase();
+        if (base.endsWith('.dll')) {
+          const stem = base.slice(0, -4);
+          if (WINE_OVERRIDABLE_PROXY_DLLS.has(stem)) {
+            extraDllOverrides.push(stem);
+          }
+        }
+      }
+    }
     const needWinmmOverride =
       mode === 'hybrid' ||
+      activeAsiMods.length > 0 ||
       (mode === 'xxmi-only' &&
         Boolean(cfg.graphics?.optiscalerEnabled || cfg.graphics?.reshadeEnabled));
     const runnerCfg = cfg.linuxRunner;
     const canLaunchWithoutLocalExe = Boolean(
       (runnerCfg?.runnerType === 'steam' && runnerCfg.steamAppId?.trim()) ||
         (runnerCfg?.runnerType === 'lutris' && runnerCfg.lutrisSlug?.trim()) ||
+        (runnerCfg?.runnerType === 'heroic' &&
+          cfg.win64PluginsPath &&
+          fs.existsSync(path.join(cfg.win64PluginsPath, 'EOSSDK-Win64-Shipping.dll'))) ||
         (runnerCfg?.runnerType === 'custom' &&
           runnerCfg.customLaunchCommand?.trim() &&
           !runnerCfg.customLaunchCommand.includes('{exe}'))
@@ -1778,6 +1817,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       usedTarget,
       cfg,
       needWinmmOverride,
+      extraDllOverrides,
       baseNote: note,
     });
   }

@@ -226,6 +226,20 @@ export function ModIniDrawer({
     }
   };
 
+  const handleSelectAsiVariant = async (variant: string) => {
+    if (variant === mod.selectedAsiVariant) return;
+    setBusy(true);
+    try {
+      await window.silverium.updateModMeta(mod.id, { selectedAsiVariant: variant });
+      await refreshLibrary();
+      notify(`Switched ${mod.name} variant to "${variant}".`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to switch plugin variant', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleToggleLock = async () => {
     await window.silverium.updateModMeta(mod.id, { locked: !mod.locked });
     await refreshLibrary();
@@ -427,6 +441,62 @@ export function ModIniDrawer({
                     ))}
                 </select>
               </label>
+            )}
+
+            {mod.format === 'win64-asi' && (
+              <div className="pt-2 border-t border-[rgba(215,224,242,0.06)] space-y-2">
+                {mod.asiVariants && mod.asiVariants.length > 1 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#D4AF6A]">
+                      ASI / DLL Variant
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {mod.asiVariants.map((variant) => {
+                        const active =
+                          (mod.selectedAsiVariant || mod.asiVariants![0]) === variant;
+                        return (
+                          <button
+                            key={variant}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleSelectAsiVariant(variant)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                              active
+                                ? 'border-[#D4AF6A]/60 bg-[#D4AF6A]/18 text-[#f3d999]'
+                                : 'border-[rgba(215,224,242,0.1)] bg-[#0D0E12] text-[#9BA3B5] hover:border-[#D4AF6A]/35 hover:text-[#ECEFF6]'
+                            }`}
+                          >
+                            {variant}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {mod.deployedFiles && mod.deployedFiles.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5E6576]">
+                      Staged Plugin Files ({mod.deployedFiles.length})
+                    </span>
+                    <div className="rounded-lg border border-[rgba(215,224,242,0.06)] bg-[#0D0E12] px-2.5 py-1.5 space-y-0.5">
+                      {mod.deployedFiles.map((filePath) => {
+                        const parts = filePath.split(/[\\/]/);
+                        const shortPath = parts.slice(-2).join('/');
+                        return (
+                          <div
+                            key={filePath}
+                            title={filePath}
+                            className="truncate font-mono text-[10px] text-[#9BA3B5]"
+                          >
+                            {shortPath}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

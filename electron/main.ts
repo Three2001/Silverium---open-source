@@ -353,6 +353,7 @@ function registerIpcHandlers(): void {
           | 'characterId'
           | 'category'
           | 'pakToggles'
+          | 'selectedAsiVariant'
         >
       >
     ) => updateModMeta(modId, patch)
@@ -663,6 +664,7 @@ function createMainWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    closeOverlayWindow();
   });
 }
 
@@ -671,7 +673,7 @@ if (process.platform === 'win32') {
 }
 
 try {
-  if (!process.defaultApp) {
+  if (!process.defaultApp && !(process.platform === 'linux' && process.env.APPIMAGE)) {
     app.setAsDefaultProtocolClient('silverium');
   }
 } catch {
@@ -689,11 +691,13 @@ if (isVerifyScreenshotRun) {
     app.quit();
   } else {
     app.on('second-instance', () => {
-      if (mainWindow) {
-        if (!mainWindow.isVisible()) mainWindow.show();
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.focus();
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        createMainWindow();
+        return;
       }
+      if (!mainWindow.isVisible()) mainWindow.show();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     });
   }
 }
