@@ -32,7 +32,7 @@ import {
 } from './runtimePatterns';
 import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
-import { getStudioPipeStatus } from './studioPipe';
+import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
 
 const execFileAsync = promisify(execFile);
 
@@ -275,7 +275,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
   try {
     if (!hasVerifiedUalWinmm(vaultDir)) {
       const res = await fetch(ULTIMATE_ASI_LOADER_URL, {
-        headers: { 'User-Agent': 'Silverium/1.6.0' },
+        headers: { 'User-Agent': 'Silverium/1.7.0' },
         redirect: 'follow',
         signal: AbortSignal.timeout(30000),
       });
@@ -302,7 +302,7 @@ async function fetchRuntimeIntoVaultIfMissing(): Promise<string | null> {
       for (const candidateUrl of [SILVERIUM_RUNTIME_RAW_URL, SILVERIUM_RUNTIME_RELEASE_URL]) {
         try {
           const res = await fetch(candidateUrl, {
-            headers: { 'User-Agent': 'Silverium/1.6.0' },
+            headers: { 'User-Agent': 'Silverium/1.7.0' },
             redirect: 'follow',
             signal: AbortSignal.timeout(20000),
           });
@@ -958,7 +958,25 @@ function buildPathsDetected(cfg: SilveriumConfig) {
   };
 }
 
-export async function queryGameStatus(): Promise<GameLiveStatus> {
+let pendingStatusQuery: Promise<GameLiveStatus> | null = null;
+
+export function queryGameStatus(forceFresh = false): Promise<GameLiveStatus> {
+  if (pendingStatusQuery) {
+    if (forceFresh) {
+      return pendingStatusQuery.catch(() => {}).then(() => queryGameStatusInternal());
+    }
+    return pendingStatusQuery;
+  }
+  const req = queryGameStatusInternal();
+  pendingStatusQuery = req;
+  const clear = () => {
+    if (pendingStatusQuery === req) pendingStatusQuery = null;
+  };
+  void req.then(clear, clear);
+  return req;
+}
+
+async function queryGameStatusInternal(): Promise<GameLiveStatus> {
   let cfg = loadConfig();
   ensureWin64RuntimeWatcher(cfg);
   if ((cfg.moddingMode || 'hybrid') === 'hybrid') {
@@ -1150,7 +1168,7 @@ Write-Output $killed
       { windowsHide: true, timeout: 5000 }
     );
     const killed = Number.parseInt(stdout.trim(), 10) || 0;
-    await queryGameStatus();
+    await queryGameStatus(true);
     return { ok: true, killed };
   } catch (err) {
     return {
@@ -1186,24 +1204,33 @@ export function startGameStatusPolling(
   stopGameStatusPolling();
   startLaunchRuntimeGuardian();
   let lastKey = '';
+  let tickInProgress = false;
   const tick = async () => {
-    const status = await queryGameStatus();
-    const key = JSON.stringify({
-      running: status.running,
-      pid: status.pid,
-      zombiePids: status.zombiePids,
-      pathsDetected: status.pathsDetected,
-      lastReloadAt: status.lastReloadAt,
-      spmiReady: status.spmiReady,
-      overlayOpen: status.overlayOpen,
-      rpcConnected: status.rpcConnected,
-      rpcError: status.rpcError,
-      moddingMode: status.moddingMode,
-      pakLoader: status.pakLoader,
-    });
-    if (key !== lastKey) {
-      lastKey = key;
-      onUpdate(status);
+    if (tickInProgress) return;
+    tickInProgress = true;
+    try {
+      const status = await queryGameStatus();
+      const key = JSON.stringify({
+        running: status.running,
+        pid: status.pid,
+        zombiePids: status.zombiePids,
+        pathsDetected: status.pathsDetected,
+        lastReloadAt: status.lastReloadAt,
+        spmiReady: status.spmiReady,
+        overlayOpen: status.overlayOpen,
+        rpcConnected: status.rpcConnected,
+        rpcError: status.rpcError,
+        moddingMode: status.moddingMode,
+        pakLoader: status.pakLoader,
+      });
+      if (key !== lastKey) {
+        lastKey = key;
+        onUpdate(status);
+      }
+    } catch {
+      // ignore transient polling errors
+    } finally {
+      tickInProgress = false;
     }
   };
   void tick();
@@ -1222,6 +1249,154 @@ export function stopGameStatusPolling(): void {
     launchGuardianTimer = null;
   }
   stopWin64Watcher();
+}
+
+const VK_LOOKUP: Record<string, { vk: number; scan: number }> = {
+  f1: { vk: 0x70, scan: 0x3b },
+  f2: { vk: 0x71, scan: 0x3c },
+  f3: { vk: 0x72, scan: 0x3d },
+  f4: { vk: 0x73, scan: 0x3e },
+  f5: { vk: 0x74, scan: 0x3f },
+  f6: { vk: 0x75, scan: 0x40 },
+  f7: { vk: 0x76, scan: 0x41 },
+  f8: { vk: 0x77, scan: 0x42 },
+  f9: { vk: 0x78, scan: 0x43 },
+  f10: { vk: 0x79, scan: 0x44 },
+  f11: { vk: 0x7a, scan: 0x57 },
+  f12: { vk: 0x7b, scan: 0x58 },
+  up: { vk: 0x26, scan: 0x48 },
+  down: { vk: 0x28, scan: 0x50 },
+  left: { vk: 0x25, scan: 0x4b },
+  right: { vk: 0x27, scan: 0x4d },
+  home: { vk: 0x24, scan: 0x47 },
+  end: { vk: 0x23, scan: 0x4f },
+  insert: { vk: 0x2d, scan: 0x52 },
+  delete: { vk: 0x2e, scan: 0x53 },
+  pageup: { vk: 0x21, scan: 0x49 },
+  pagedown: { vk: 0x22, scan: 0x51 },
+  tab: { vk: 0x09, scan: 0x0f },
+  space: { vk: 0x20, scan: 0x39 },
+  enter: { vk: 0x0d, scan: 0x1c },
+  esc: { vk: 0x1b, scan: 0x01 },
+  '/': { vk: 0xbf, scan: 0x35 },
+  '\\': { vk: 0xdc, scan: 0x2b },
+  '[': { vk: 0xdb, scan: 0x1a },
+  ']': { vk: 0xdd, scan: 0x1b },
+  ';': { vk: 0xba, scan: 0x27 },
+  "'": { vk: 0xde, scan: 0x28 },
+  '`': { vk: 0xc0, scan: 0x29 },
+  '-': { vk: 0xbd, scan: 0x0c },
+  '=': { vk: 0xbb, scan: 0x0d },
+  ',': { vk: 0xbc, scan: 0x33 },
+  '.': { vk: 0xbe, scan: 0x34 },
+  '0': { vk: 0x30, scan: 0x0b },
+  '1': { vk: 0x31, scan: 0x02 },
+  '2': { vk: 0x32, scan: 0x03 },
+  '3': { vk: 0x33, scan: 0x04 },
+  '4': { vk: 0x34, scan: 0x05 },
+  '5': { vk: 0x35, scan: 0x06 },
+  '6': { vk: 0x36, scan: 0x07 },
+  '7': { vk: 0x37, scan: 0x08 },
+  '8': { vk: 0x38, scan: 0x09 },
+  '9': { vk: 0x39, scan: 0x0a },
+};
+
+function resolveWin32Key(keyToken: string): { vk: number; scan: number; mods: number[] } | null {
+  const parts = keyToken
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+  const mods: number[] = [];
+  let mainTok = parts[parts.length - 1];
+  for (let i = 0; i < parts.length - 1; i++) {
+    const m = parts[i].toLowerCase();
+    if (m === 'ctrl' || m === 'control' || m === 'commandorcontrol') mods.push(0x11);
+    else if (m === 'alt') mods.push(0x12);
+    else if (m === 'shift') mods.push(0x10);
+  }
+  const low = mainTok.toLowerCase();
+  if (VK_LOOKUP[low]) return { ...VK_LOOKUP[low], mods };
+  if (/^[a-z]$/i.test(mainTok)) {
+    const code = mainTok.toUpperCase().charCodeAt(0);
+    return { vk: code, scan: 0, mods };
+  }
+  return null;
+}
+
+export async function pulseGameKey(
+  rawKey: string
+): Promise<{ ok: boolean; error?: string }> {
+  const spec = resolveWin32Key(rawKey);
+  if (!spec) {
+    return { ok: false, error: `Unsupported key name: "${rawKey}"` };
+  }
+
+  // Fast path: if upgraded SilveriumRuntime.asi accepts send_key and there are no modifier keys
+  if (spec.mods.length === 0) {
+    const pipeRes = await sendStudioKeyPulse(spec.vk, spec.scan);
+    if (pipeRes.ok) {
+      return { ok: true };
+    }
+  }
+
+  // Universal fallback: focus Silver Palace and send hardware scan-code + VK keystroke via SendInput
+  const modDownLines = spec.mods.map((m) => `  [SilveriumKeyPulse]::TapVk(${m}, 0, $false)`).join('\n');
+  const modUpLines = [...spec.mods]
+    .reverse()
+    .map((m) => `  [SilveriumKeyPulse]::TapVk(${m}, 0, $true)`)
+    .join('\n');
+
+  const psScript = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class SilveriumKeyPulse {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint uCode, uint uMapType);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  public const uint KEYEVENTF_KEYUP = 0x0002;
+  public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+  public static void TapVk(int vk, int scan, bool isUp) {
+    uint s = scan > 0 ? (uint)scan : MapVirtualKey((uint)vk, 0);
+    uint flags = isUp ? KEYEVENTF_KEYUP : 0;
+    if (vk == 0x25 || vk == 0x26 || vk == 0x27 || vk == 0x28 || vk == 0x24 || vk == 0x23 || vk == 0x2D || vk == 0x2E || vk == 0x21 || vk == 0x22) {
+      flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    keybd_event((byte)vk, (byte)s, flags, UIntPtr.Zero);
+  }
+}
+"@
+$proc = Get-Process -Name '${SHIPPING_PROCESS_NAME}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $proc) {
+  Write-Output 'NOT_RUNNING'
+  exit 0
+}
+[SilveriumKeyPulse]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+Start-Sleep -Milliseconds 65
+${modDownLines}
+[SilveriumKeyPulse]::TapVk(${spec.vk}, ${spec.scan}, $false)
+Start-Sleep -Milliseconds 50
+[SilveriumKeyPulse]::TapVk(${spec.vk}, ${spec.scan}, $true)
+${modUpLines}
+Write-Output 'OK'
+`;
+
+  try {
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psScript)],
+      { windowsHide: true, timeout: 6000 }
+    );
+    const out = stdout.trim();
+    if (out.includes('NOT_RUNNING')) {
+      return { ok: false, error: 'Silver Palace is not running yet.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: `Could not send "${rawKey}" to Silver Palace.` };
+  }
 }
 
 export async function triggerF10Reload(

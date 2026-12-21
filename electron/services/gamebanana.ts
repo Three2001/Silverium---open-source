@@ -156,9 +156,12 @@ export async function gbGetFeed(params: {
       const qs = new URLSearchParams({
         _nPage: String(page),
         _nPerpage: String(perPage),
-        _aFilters: JSON.stringify({ Generic_Category: params.categoryId }),
       });
-      if (params.sort) qs.set('_sSort', params.sort);
+      qs.set('_aFilters[Generic_Category]', String(params.categoryId));
+      // GameBanana API v11 /Mod/Index rejects _sSort=Generic_Default with HTTP 400
+      if (params.sort && params.sort !== 'Generic_Default') {
+        qs.set('_sSort', params.sort);
+      }
       url = `${GB_API_BASE}/Mod/Index?${qs.toString()}`;
     } else {
       const qs = new URLSearchParams({
@@ -242,6 +245,9 @@ export async function gbDownloadAndInstall(
     authorName?: string;
     thumbnailUrl?: string;
     characterId?: string;
+    descriptionHtml?: string;
+    version?: string;
+    isMultiFileVariant?: boolean;
   },
   onProgress: (event: DownloadProgressEvent) => void
 ): Promise<ModItem> {
@@ -304,12 +310,52 @@ export async function gbDownloadAndInstall(
       fileStream.on('error', reject);
     });
 
+    let descriptionHtml = params.descriptionHtml;
+    let version = params.version;
+    if ((!descriptionHtml || !version) && params.modId > 0) {
+      try {
+        const detRes = await fetch(`${GB_API_BASE}/Mod/${params.modId}/ProfilePage`, {
+          headers: GB_HEADERS,
+          signal: AbortSignal.timeout(6000),
+        });
+        if (detRes.ok) {
+          const detRaw = (await detRes.json()) as RawGbRecord;
+          if (!descriptionHtml && detRaw._sText) descriptionHtml = detRaw._sText;
+          if (!version && detRaw._sVersion) version = detRaw._sVersion;
+        }
+      } catch {
+        // non-fatal best-effort metadata fetch
+      }
+    }
+
+    if (!version) {
+      const vm = params.fileName.match(/v?(\d+\.\d+(?:\.\d+)?)/i);
+      if (vm) version = `v${vm[1]}`;
+    } else if (!/^v/i.test(version)) {
+      version = `v${version}`;
+    }
+
+    let resolvedModName = params.modName;
+    if (params.isMultiFileVariant) {
+      const fileStem = path
+        .basename(params.fileName, path.extname(params.fileName))
+        .replace(/[_-]+/g, ' ')
+        .trim();
+      const baseNorm = params.modName.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const stemNorm = fileStem.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (fileStem && stemNorm !== baseNorm) {
+        resolvedModName = `${params.modName} (${fileStem.slice(0, 32)})`;
+      }
+    }
+
     emit(88, 'extracting');
     const installed = await installModArchive(tempFilePath, params.characterId, {
-      modName: params.modName,
+      modName: resolvedModName,
       authorName: params.authorName,
       gbModId: params.modId,
       thumbnailUrl: params.thumbnailUrl,
+      version,
+      descriptionHtml,
     });
 
     emit(100, 'installed');

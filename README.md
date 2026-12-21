@@ -1,45 +1,69 @@
-# Silverium, Silver Palace Mod Hub (v1.6.0)
+# Silverium (v1.7.0)
 
-**Created & maintained by 3**
+Created and maintained by 3.
 
-Silverium is a free Windows desktop mod manager built specifically for **Silver Palace** — combining dedicated Modding Modes (`Safe`, `Hybrid`, `XXMI-Only`), UE5 IoStore `.utoc`/`.ucas` 3D mesh inspection, Aurora & XXMI loader integration, all 22 official Silver Palace 1.0 + 1.1 character portraits, a floating In-Game Overlay HUD, live `F10` hot-reloading, an integrated GameBanana Discover browser, 1-click Auto-Fix, and a Day-1 UE5 `Engine.ini` optimizer inside a Victorian nocturnal desktop app.
+Silverium is a free Windows mod manager and graphics hub for Silver Palace. Use it to install character outfits, manage `.pak` and XXMI mods, toggle parts in-game, and apply OptiScaler or ReShade presets.
 
----
+## Quick start for players
 
-## Core Features
+### 1. First-time install
 
-- **Official 22-Character Portrait Roster (1.0 + 1.1)** — Bundled official portraits for all 22 playable Silver Palace characters with Reactor Attribute, Rarity, and Faction filters.
-- **Clean XXMI Character Subfolders** — Organizes mods into `Playable Characters/<Character>`, `NPCs`, `Weapons & Relics`, `UI & System`, and `Unassigned` inside `%APPDATA%\XXMI Launcher\SPMI\Mods` using zero-copy Windows directory junctions or `DISABLED ` prefixes.
-- **Dedicated Modding Modes (`Safe` / `Hybrid` / `XXMI-Only`)** — Switch in one click between **Safe Mode** (zero Silverium-deployed files on disk anywhere while remembering your enabled loadout), **Hybrid Mode** (`.pak`/IoStore + Win64 + XXMI), and **XXMI-Only Mode** (3DMigoto junctions only; `.pak` & Win64 withheld).
-- **Official Launcher Hand-Off & Aurora Integration** — Launches reliably via `Launcher.exe` or detected **Aurora Launcher** (routing UE5 `.pak`/`.utoc`/`.ucas` mods to `AuroraMods` or `~mods` automatically with live unsigned-pak loader diagnostics).
-- **UE5 IoStore & 3D Mesh Mod Inspector** — Parses UE5 `.utoc`/`.ucas` Directory Indexes and `USkeletalMesh` geometry (`FPositionVertexBuffer` + index buffers) alongside XXMI `.buf` submeshes, DDS/PNG textures, shader hashes, and live `.ini` variant constants.
-- **1-Click Auto-Fix Mod Engine** — Automatically repairs malformed `.ini` headers, applies shader hash migrations from `cloud-db.json`, and fixes broken deployment links.
-- **Floating In-Game Overlay HUD & Discord Rich Presence** — Toggle mods, switch variants, and pulse `F10` live reloads via hotkey (`Alt+Shift+M`), plus optional local-only Discord Rich Presence.
-- **Live GameBanana Browser (Game ID 24145)** — Browse, filter (with configurable NSFW blur/hide), inspect previews, and 1-click download & auto-install mods directly from [GameBanana Silver Palace](https://gamebanana.com/games/24145).
-- **Day-1 UE5 `Engine.ini` Optimizer & Bisect Troubleshooter** — Apply safe visual/performance presets with automatic `Engine.ini.silverium.bak` backup & restore, detect shader-hash clashes, and isolate broken mods with binary search.
+1. Download **`Silverium Setup 1.7.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
+3. Open **Silverium**. It detects your Silver Palace folder automatically. If it asks for a path, open **Settings** and select your game folder.
 
----
+### 2. How to update Silverium later
 
-## Security & Code Transparency
+You do not need to download a new `Setup.exe` for future updates.
 
-Silverium is designed to be safe, predictable, and verifiable:
+1. Open **Silverium**.
+2. Click **Updates** in the left sidebar.
+3. Click **Update & Restart Now**. Silverium installs the update and restarts automatically.
 
-1. **Official Win64 Binary Whitelist** — Official Silver Palace binaries (`SilverPalaceClient-Win64-Shipping.exe`, `SilverPalaceClient-Win64-ShippingBase.dll`, `play_pc_sdk.dll`, `tbb*.dll`, etc.) are hard-coded as protected and can never be overwritten or deleted.
-2. **Non-Destructive Staging & Backups** — XXMI mods live in `%APPDATA%\Silverium` and link via standard Windows directory junctions. UE5 `Engine.ini` and non-protected Win64 files are automatically backed up before modification.
-3. **Strict 2-Domain Network Boundary** — Silverium only connects to `gamebanana.com` (mod catalog & downloads) and `github.com` / `raw.githubusercontent.com` (Cloud DB & release checks). Discord Rich Presence uses the local Windows named pipe (`\\.\pipe\discord-ipc-*`) only. Zero analytics or telemetry.
-4. **Zero Sig-Bypass / Memory-Patching Binaries** — Runs with `contextIsolation: true` and `nodeIntegration: false`. Silverium never ships, writes, or injects any pak signature-bypass or memory-patching DLL/ASI (integrating optionally with external user-chosen tools such as Aurora or XXMI), and **Safe Mode** removes all Silverium deployments from disk immediately.
+### 3. How to install and enable mods
 
-You can also inspect these exact implementation excerpts directly inside Silverium via **Settings -> Security & Code Transparency**.
+1. Open **Discover** to download skins straight from GameBanana, or drag any `.zip`, `.rar`, `.7z`, or `.pak` file onto **Mod Vault**.
+2. Silverium extracts `.zip`, `.rar` (RAR4 and RAR5), and `.7z` archives automatically. You do not need WinRAR or 7-Zip.
+3. Make sure the mode switch at the top is set to **Modded**.
+4. Flip the switch on the mods you want to use.
+5. Click **Play**.
 
----
+### 4. How to swap skins and toggle outfit parts in-game
 
-## Installation
+1. While the game is open, switch a new `.pak` skin on inside Silverium or the in-game menu.
+2. Open the in-game menu and click **Unstuck**. Your character reloads with the new outfit in a few seconds.
+3. Press `+` in-game to open the Silverium overlay.
+4. Open **Active Toggles** to view detected hotkeys for your active skins, click a part to toggle it, or set your own keybind. Creator menus on `F7` continue to work normally.
 
-1. Download **`Silverium Setup 1.6.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
-2. Run the installer *(if Windows SmartScreen appears on an unsigned build, click **More info -> Run anyway**)*.
-3. Launch **Silverium** — your Silver Palace paths are auto-detected (or use **1-Click Locate Game Folder** in Settings).
+### 5. How to play clean vanilla anytime
 
-### Building from Source
+1. Click **Vanilla** at the top of Silverium.
+2. Silverium removes all staged mod and graphics files from your game folder and saves your loadout for later.
+
+## What is new in v1.7.0
+
+- **One-click in-app self-updater.** Update Silverium inside the **Updates** tab using compact hot-update bundles, with automatic silent `Setup.exe` fallback when Electron changes.
+- **Built-in `.rar` and RAR5 extraction.** Install `.rar` archives and misnamed `.rar` files saved as `.zip` directly via `node-unrar-js` WebAssembly.
+- **Universal `+` in-game toggle menu.** View detected creator hotkeys in **Active Toggles**, rebind keys inside the overlay, and keep `F7` free for creator menus.
+- **UI polish and faster startup.** Unified obsidian and gold modals, faster initial window load, and a fixed GameBanana **Skins** filter in **Discover**.
+
+## Core features
+
+- **Out-of-`Paks` UE5 `.pak` and IoStore loader.** Stages mods inside `Binaries\Win64\SilveriumMods` using `winmm.dll` and `SilveriumRuntime.asi` so launcher sweeps do not delete your outfits.
+- **XXMI support.** Organizes 3DMigoto mods using zero-copy NTFS directory junctions.
+- **Live GameBanana browser.** Browse, filter, preview, and install Silver Palace mods directly inside **Discover**.
+- **3D outfit viewer.** Inspect `.glb` and `.obj` meshes and toggle individual pieces inside the **Mod Vault** inspector drawer.
+- **Graphics hub.** Install and configure OptiScaler (DLSS, FSR, XeSS) and official ReShade presets inside **Filters & FPS**.
+- **Four languages.** Switch between English, Simplified Chinese, Japanese, and Korean in the top bar.
+
+## Safety and transparency
+
+- **Protected binary whitelist.** Official Silver Palace executables and DLLs are blocked from being overwritten or deleted.
+- **Safe staging.** Mods and graphics binaries stay in `%APPDATA%\Silverium` and deploy cleanly to `Binaries\Win64\SilveriumMods`. Clicking **Vanilla** removes every deployed file.
+- **Open-source runtime.** The C++20 runtime source code lives in `native/SilveriumRuntime` and builds via GitHub Actions.
+- **Strict network boundary.** Silverium only connects to `gamebanana.com`, `github.com` / `raw.githubusercontent.com`, and `reshade.me` when you choose to install ReShade. It collects zero analytics or telemetry.
+
+## Build from source
 
 ```powershell
 npm install
@@ -48,13 +72,9 @@ npm run build
 npm run dist:win
 ```
 
----
+## Community and support
 
-## Community & Support
-
-Silverium is **100% free forever**. If you'd like to support ongoing development by **3**:
-
-- **Discord Community:** https://discord.gg/52KjpjsNu9
+- **Discord:** https://discord.gg/52KjpjsNu9
 - **GameBanana (Silver Palace):** https://gamebanana.com/games/24145
 - **Patreon:** https://www.patreon.com/3vr
 - **Ko-fi:** https://ko-fi.com/B1L02CEG2K

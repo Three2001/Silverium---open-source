@@ -1,8 +1,8 @@
 {
   "name": "silverium",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
-  "description": "Silverium — Silver Palace Mod Manager & UE5 Pak Loader",
+  "description": "Silverium: Silver Palace Mod Manager and Graphics Hub",
   "author": "3",
   "license": "MIT",
   "main": "dist-electron/main.cjs",
@@ -11,10 +11,11 @@
     "build:renderer": "vite build",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "npm run build:renderer && npm run build:electron",
+    "build:hot-update": "node scripts/build-update-bundle.mjs",
     "dev": "node scripts/dev.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "dist:win": "npm run typecheck && npm run build && electron-builder --win --x64",
+    "dist:win": "npm run typecheck && npm run build && electron-builder --win --x64 && node scripts/build-update-bundle.mjs",
     "dist:dir": "npm run typecheck && npm run build && electron-builder --win --dir"
   },
   "build": {
@@ -23,7 +24,8 @@
     "copyright": "Copyright © 2026 3",
     "asar": true,
     "asarUnpack": [
-      "node_modules/7zip-bin/**/*"
+      "node_modules/7zip-bin/**/*",
+      "node_modules/node-unrar-js/**/*"
     ],
     "directories": {
       "output": "release",
@@ -32,7 +34,8 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map"
     ],
     "extraResources": [
       {
@@ -81,6 +84,7 @@
     "chokidar": "^3.6.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
+    "node-unrar-js": "^2.0.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

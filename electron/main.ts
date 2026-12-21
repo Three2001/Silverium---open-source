@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type {
+  AppUpdateProgress,
   DownloadProgressEvent,
   GameLiveStatus,
   GraphicsEnhancerConfig,
@@ -13,6 +14,7 @@ import type {
   ModItem,
   SilveriumConfig,
 } from '../src/shared/types';
+import { checkForAppUpdate, installAppUpdate } from './services/appUpdater';
 import {
   detectSilverPalacePaths,
   ensureDirSync,
@@ -47,6 +49,7 @@ import {
   stopLibraryWatcher,
   sweepOrphanedPakFolders,
   syncCloudDb,
+  syncModGbControls,
   toggleMod,
   updateModMeta,
 } from './services/modManager';
@@ -56,6 +59,7 @@ import {
   getPakLoaderStatus,
   killZombieProcesses,
   launchGame,
+  pulseGameKey,
   queryGameStatus,
   startGameStatusPolling,
   stopGameStatusPolling,
@@ -87,6 +91,7 @@ import {
   closeOverlayWindow,
   registerOverlayShortcuts,
   sendToOverlay,
+  syncCustomModToggleShortcuts,
   toggleOverlayWindow,
 } from './services/overlayWindow';
 
@@ -131,13 +136,13 @@ function getMimeType(filePath: string): string {
 }
 
 function registerMediaProtocol(): void {
-  protocol.handle('silverium-media', (request) => {
+  protocol.handle('silverium-media', async (request) => {
     const localPath = fromMediaUrl(request.url);
-    if (!localPath || !fs.existsSync(localPath)) {
+    if (!localPath) {
       return new Response('Not Found', { status: 404 });
     }
     try {
-      const data = fs.readFileSync(localPath);
+      const data = await fs.promises.readFile(localPath);
       return new Response(data, {
         status: 200,
         headers: {
@@ -145,7 +150,11 @@ function registerMediaProtocol(): void {
           'Cache-Control': 'no-cache',
         },
       });
-    } catch {
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return new Response('Not Found', { status: 404 });
+      }
       return new Response('Forbidden', { status: 403 });
     }
   });
@@ -334,6 +343,7 @@ function registerIpcHandlers(): void {
           | 'notes'
           | 'characterId'
           | 'category'
+          | 'pakToggles'
         >
       >
     ) => updateModMeta(modId, patch)
@@ -381,6 +391,10 @@ function registerIpcHandlers(): void {
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
   });
+  ipcMain.handle('mods:triggerToggleKey', (_e, params: { modId?: string; key: string }) =>
+    pulseGameKey(params?.key || '')
+  );
+  ipcMain.handle('mods:syncGbControls', (_e, modId: string) => syncModGbControls(modId));
 
   // Loadout presets
   ipcMain.handle('presets:save', (_e, name: string, description?: string) =>
@@ -451,6 +465,9 @@ function registerIpcHandlers(): void {
         authorName?: string;
         thumbnailUrl?: string;
         characterId?: string;
+        descriptionHtml?: string;
+        version?: string;
+        isMultiFileVariant?: boolean;
       }
     ) =>
       gbDownloadAndInstall(params, (event: DownloadProgressEvent) => {
@@ -458,12 +475,18 @@ function registerIpcHandlers(): void {
       })
   );
 
-  // Cloud DB & UE5 Engine tweaks
+  // Cloud DB, App Updater & UE5 Engine tweaks
   ipcMain.handle('cloud:syncDb', async () => {
     const res = await syncCloudDb();
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
   });
+  ipcMain.handle('updater:check', () => checkForAppUpdate());
+  ipcMain.handle('updater:install', () =>
+    installAppUpdate((evt: AppUpdateProgress) => {
+      sendToRenderer('updater:progress', evt);
+    })
+  );
   ipcMain.handle('ue5:getTweaks', () => getUe5Tweaks());
   ipcMain.handle('ue5:applyTweaks', (_e, tweakIds: string[]) => applyUe5Tweaks(tweakIds));
   ipcMain.handle('ue5:restoreBackup', () => restoreUe5ConfigBackup());
@@ -570,7 +593,7 @@ function createMainWindow(): void {
     minWidth: 1120,
     minHeight: 720,
     frame: false,
-    show: true,
+    show: isScreenshotMode,
     paintWhenInitiallyHidden: true,
     backgroundColor: '#0D0E12',
     title: 'Silverium — Silver Palace Mod Hub',
@@ -581,6 +604,18 @@ function createMainWindow(): void {
       nodeIntegration: false,
     },
   });
+
+  if (!isScreenshotMode) {
+    let shown = false;
+    const showSafe = () => {
+      if (shown || !mainWindow || mainWindow.isDestroyed()) return;
+      shown = true;
+      mainWindow.show();
+      mainWindow.focus();
+    };
+    mainWindow.once('ready-to-show', showSafe);
+    setTimeout(showSafe, 1200);
+  }
 
   if (appIcon && !appIcon.isEmpty()) {
     mainWindow.setIcon(appIcon);
@@ -625,15 +660,18 @@ try {
 }
 
 const isVerifyScreenshotRun = Boolean(process.env.SILVERIUM_SCREENSHOT_DIR);
+let shouldBootMainApp = true;
 if (isVerifyScreenshotRun) {
   app.setPath('userData', path.join(os.tmpdir(), 'silverium-verify-profile'));
 } else {
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock) {
+    shouldBootMainApp = false;
     app.quit();
   } else {
     app.on('second-instance', () => {
       if (mainWindow) {
+        if (!mainWindow.isVisible()) mainWindow.show();
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.focus();
       }
@@ -641,61 +679,72 @@ if (isVerifyScreenshotRun) {
   }
 }
 
-app.whenReady().then(() => {
-  const cfg = loadConfig();
-  getLibrary();
-  generateCharacterFolders();
-  void migrateLegacyPakDeployments();
+if (shouldBootMainApp) {
+  app.whenReady().then(async () => {
+    registerMediaProtocol();
+    registerIpcHandlers();
 
-  registerMediaProtocol();
-  registerIpcHandlers();
-
-  setLibraryChangeListener((snapshot: LibrarySnapshot) => {
-    sendToRenderer('mods:updated', snapshot);
-    sendToRenderer('game:status', getCachedGameStatus());
-    refreshDiscordRpc();
-  });
-
-  createMainWindow();
-
-  if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
-    startLibraryWatcher();
-    let wasGameRunning = false;
-    startGameStatusPolling((status: GameLiveStatus) => {
-      if (wasGameRunning && !status.running) {
-        void sweepOrphanedPakFolders();
-      }
-      wasGameRunning = status.running;
-      sendToRenderer('game:status', status);
-      refreshDiscordRpc();
-    }, 4000);
-    registerOverlayShortcuts(() => {
+    setLibraryChangeListener((snapshot: LibrarySnapshot) => {
+      sendToRenderer('mods:updated', snapshot);
       sendToRenderer('game:status', getCachedGameStatus());
+      refreshDiscordRpc();
     });
-    startDiscordRpc(
-      () => {
-        const lib = getLibrary();
-        const st = getCachedGameStatus();
-        return {
-          activeModCount: lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length,
-          totalModCount: lib.mods.length,
-          gameRunning: st.running,
-        };
-      },
-      () => {
+
+    createMainWindow();
+
+    // Yield one tick so the window frame paints before disk/watcher initialization
+    await new Promise((resolve) => setImmediate(resolve));
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+
+    const cfg = loadConfig();
+    const initialLib = getLibrary();
+    generateCharacterFolders();
+    void migrateLegacyPakDeployments();
+    ensureDirSync(cfg.managedLibraryPath);
+
+    if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
+      startLibraryWatcher();
+      let wasGameRunning = false;
+      startGameStatusPolling((status: GameLiveStatus) => {
+        if (wasGameRunning && !status.running) {
+          void sweepOrphanedPakFolders();
+        }
+        wasGameRunning = status.running;
+        sendToRenderer('game:status', status);
+        refreshDiscordRpc();
+      }, 4000);
+      registerOverlayShortcuts(() => {
         sendToRenderer('game:status', getCachedGameStatus());
-      }
-    );
-  }
-
-  ensureDirSync(cfg.managedLibraryPath);
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+      });
+      syncCustomModToggleShortcuts(initialLib.mods, (originalKey) => {
+        void pulseGameKey(originalKey);
+      });
+      setTimeout(() => {
+        void checkForAppUpdate();
+      }, 4000);
+      startDiscordRpc(
+        () => {
+          const lib = getLibrary();
+          const st = getCachedGameStatus();
+          return {
+            activeModCount: lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length,
+            totalModCount: lib.mods.length,
+            gameRunning: st.running,
+          };
+        },
+        () => {
+          sendToRenderer('game:status', getCachedGameStatus());
+        }
+      );
     }
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow();
+      }
+    });
   });
-});
+}
 
 app.on('window-all-closed', () => {
   stopLibraryWatcher();

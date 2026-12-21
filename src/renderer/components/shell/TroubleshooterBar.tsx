@@ -124,96 +124,102 @@ export function TroubleshooterBar() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-40 w-[400px] rounded-xl border border-[#e5c17b]/30 bg-[#0f1324]/95 p-4 shadow-2xl backdrop-blur-xl">
+    <div className="fixed bottom-9 right-5 z-40 w-[400px] rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#12141B]/96 p-4 shadow-2xl backdrop-blur-xl">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e5c17b]/30 bg-[#e5c17b]/10 text-[#e5c17b]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
             <FlaskConical className="h-4 w-4" />
           </div>
           <div>
-            <h3 className="font-serif text-sm font-semibold tracking-wide text-[#dfe6f6]">
+            <h3 className="text-sm font-semibold tracking-wide text-[#ECEFF6]">
               Broken Mod Bisect Finder
             </h3>
-            <p className="text-[11px] text-[#8f9bbd]">
+            <p className="text-[11px] text-[#9BA3B5]">
               Binary-search isolation for crashes, shader glitches, or missing textures
             </p>
           </div>
         </div>
         <button
+          type="button"
           onClick={handleClose}
-          className="rounded-md p-1 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
+          className="rounded-md p-1 text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#ECEFF6]"
           title="Close Troubleshooter"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="mt-3.5 border-t border-[#dfe6f6]/10 pt-3.5">
+      <div className="mt-3.5 border-t border-[rgba(215,224,242,0.08)] pt-3.5">
         {phase === 'idle' && (
           <div className="space-y-3">
-            <p className="text-xs leading-relaxed text-[#b8c4e0]">
+            <p className="text-xs leading-relaxed text-[#9BA3B5]">
               Silverium will halve your{' '}
-              <span className="font-semibold text-[#e5c17b]">{enabledMods.length} active mods</span>{' '}
-              each step and pulse <span className="font-mono text-[#dfe6f6]">F10</span> so you can
+              <span className="font-semibold text-[#D4AF6A]">{enabledMods.length} active mods</span>{' '}
+              each step and pulse <span className="font-mono text-[#ECEFF6]">F10</span> so you can
               pinpoint the exact broken mod in O(log n) steps.
             </p>
             <button
+              type="button"
               onClick={startBisect}
               disabled={busy || enabledMods.length < 2}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-2 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#DEC082] to-[#C49B52] px-4 py-2 text-xs font-bold text-[#0D0E12] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ShieldAlert className="h-4 w-4" />
-              Start Binary-Search Isolation ({enabledMods.length} active)
+              <span>Start Binary-Search Isolation ({enabledMods.length} active)</span>
             </button>
           </div>
         )}
 
         {phase === 'testing' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between rounded-lg border border-[#dfe6f6]/10 bg-[#090b14]/70 px-3 py-2 text-xs">
-              <span className="text-[#8f9bbd]">Step {step}</span>
-              <span className="font-mono text-[#e5c17b]">
+            <div className="flex items-center justify-between rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-3 py-2 text-xs">
+              <span className="text-[#9BA3B5]">Step {step}</span>
+              <span className="font-mono text-[#D4AF6A]">
                 Testing {activeHalfIds.length} / {suspectIds.length} suspects
               </span>
             </div>
-            <p className="text-xs text-[#b8c4e0]">
-              Check Silver Palace now (press <span className="font-mono text-[#dfe6f6]">F10</span>{' '}
+            <p className="text-xs text-[#9BA3B5]">
+              Check Silver Palace now (press <span className="font-mono text-[#ECEFF6]">F10</span>{' '}
               if needed). Is the graphical glitch or issue still happening?
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
+                type="button"
                 onClick={() => reportOutcome(true)}
                 disabled={busy}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#e05263]/40 bg-[#e05263]/15 px-3 py-2 text-xs font-medium text-[#ff9aa6] transition hover:bg-[#e05263]/25 disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E26D6D]/40 bg-[#E26D6D]/15 px-3 py-2 text-xs font-medium text-[#fda4af] transition hover:bg-[#E26D6D]/25 disabled:opacity-50"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
-                Yes, Still Broken
+                <span>Yes, Still Broken</span>
               </button>
               <button
+                type="button"
                 onClick={() => reportOutcome(false)}
                 disabled={busy}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#4ade80]/40 bg-[#4ade80]/15 px-3 py-2 text-xs font-medium text-[#86efac] transition hover:bg-[#4ade80]/25 disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#5CC48A]/40 bg-[#5CC48A]/15 px-3 py-2 text-xs font-medium text-[#86efac] transition hover:bg-[#5CC48A]/25 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                No, Looks Clean
+                <span>No, Looks Clean</span>
               </button>
             </div>
             <div className="flex items-center justify-between pt-1">
               <button
+                type="button"
                 onClick={() => handleTriggerReload()}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 text-[11px] text-[#e5c17b] hover:underline"
+                className="inline-flex items-center gap-1.5 text-[11px] text-[#D4AF6A] hover:underline"
               >
                 <RefreshCw className="h-3 w-3" />
-                Re-send F10 Pulse
+                <span>Re-send F10 Pulse</span>
               </button>
               <button
+                type="button"
                 onClick={() => restoreOriginal(false)}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 text-[11px] text-[#8f9bbd] hover:text-[#dfe6f6]"
+                className="inline-flex items-center gap-1.5 text-[11px] text-[#9BA3B5] hover:text-[#ECEFF6]"
               >
                 <RotateCcw className="h-3 w-3" />
-                Abort & Restore
+                <span>Abort &amp; Restore</span>
               </button>
             </div>
           </div>
@@ -221,31 +227,33 @@ export function TroubleshooterBar() {
 
         {phase === 'found' && (
           <div className="space-y-3">
-            <div className="rounded-lg border border-[#e05263]/40 bg-[#e05263]/10 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-[#ff9aa6]">
+            <div className="rounded-lg border border-[#E26D6D]/40 bg-[#E26D6D]/10 p-3">
+              <div className="text-[11px] uppercase tracking-wider text-[#fda4af]">
                 Culprit Isolated
               </div>
-              <div className="mt-1 font-serif text-sm font-semibold text-[#dfe6f6]">
+              <div className="mt-1 text-sm font-semibold text-[#ECEFF6]">
                 {culpritMod ? culpritMod.name : 'No single culprit identified'}
               </div>
               {culpritMod && (
-                <div className="mt-0.5 text-[11px] text-[#8f9bbd]">
+                <div className="mt-0.5 text-[11px] text-[#9BA3B5]">
                   Folder: <span className="font-mono">{culpritMod.folderName}</span>
                 </div>
               )}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
+                type="button"
                 onClick={() => restoreOriginal(true)}
                 disabled={busy || !culpritMod}
-                className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-3 py-2 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:opacity-40"
+                className="rounded-lg bg-gradient-to-r from-[#DEC082] to-[#C49B52] px-3 py-2 text-xs font-bold text-[#0D0E12] transition hover:brightness-105 disabled:opacity-40"
               >
-                Disable Culprit & Restore Rest
+                Disable Culprit &amp; Restore Rest
               </button>
               <button
+                type="button"
                 onClick={() => restoreOriginal(false)}
                 disabled={busy}
-                className="rounded-lg border border-[#dfe6f6]/15 bg-white/5 px-3 py-2 text-xs font-medium text-[#dfe6f6] transition hover:bg-white/10"
+                className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#161820] px-3 py-2 text-xs font-medium text-[#ECEFF6] transition hover:bg-white/[0.06]"
               >
                 Restore All
               </button>

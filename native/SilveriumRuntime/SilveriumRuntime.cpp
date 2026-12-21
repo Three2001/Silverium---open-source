@@ -23,7 +23,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "1.5.2-studio";
+constexpr const char* kRuntimeVersion = "1.7.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
 
@@ -596,6 +596,24 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"error", err},
       }
           .dump();
+    }
+
+    if (cmd == "send_key") {
+      uint32_t vk = cmdObj.value("vk", 0u);
+      uint32_t scan = cmdObj.value("scan", 0u);
+      if (vk == 0) {
+        return json{{"ok", false}, {"error", "Missing vk code"}}.dump();
+      }
+      EnsureGameWindowHooked();
+      if (!g_gameHwnd || !IsWindow(g_gameHwnd)) {
+        return json{{"ok", false}, {"error", "Game window not ready"}}.dump();
+      }
+      LPARAM downParam = 1 | (static_cast<LPARAM>(scan & 0xFF) << 16);
+      LPARAM upParam = downParam | (1LL << 30) | (1LL << 31);
+      PostMessageW(g_gameHwnd, WM_KEYDOWN, static_cast<WPARAM>(vk), downParam);
+      Sleep(35);
+      PostMessageW(g_gameHwnd, WM_KEYUP, static_cast<WPARAM>(vk), upParam);
+      return json{{"ok", true}, {"vk", vk}}.dump();
     }
 
     return json{{"ok", false}, {"error", "Unknown command: " + cmd}}.dump();

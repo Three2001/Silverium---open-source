@@ -1,10 +1,12 @@
 import { BrowserWindow, globalShortcut, screen } from 'electron';
 import * as path from 'node:path';
+import type { ModItem } from '../../src/shared/types';
 import { loadConfig, saveConfig } from './storage';
 
 let overlayWin: BrowserWindow | null = null;
 let onOverlayStateChange: ((open: boolean) => void) | null = null;
 let registeredAccelerators: string[] = [];
+let customToggleAccelerators: string[] = [];
 let topmostKeepAlive: NodeJS.Timeout | null = null;
 
 export function isOverlayOpen(): boolean {
@@ -163,17 +165,69 @@ export function unregisterOverlayShortcuts(): void {
   registeredAccelerators = [];
 }
 
-function mapHotkeyToAccelerators(hotkey: string): string[] {
+export function mapHotkeyToAccelerators(hotkey: string): string[] {
   const trimmed = (hotkey || '+').trim();
   if (!trimmed || trimmed === '+' || trimmed === '=' || trimmed.toLowerCase() === 'plus') {
-    // Supports Numpad +, Shift+= (top-row +), F7, and Alt+Shift+M
-    return ['numadd', 'Shift+=', 'F7', 'Alt+Shift+M'];
+    // Do NOT register F7 globally — Silver Palace mod menus (Gratia, Munin, Bentham, HUD Control) use F7.
+    return ['numadd', 'Shift+=', 'Alt+Shift+M'];
   }
   const normalized = trimmed
     .replace(/\bCtrl\b/gi, 'CommandOrControl')
     .replace(/\bNum\+\b/gi, 'numadd')
     .replace(/\bNumpadAdd\b/gi, 'numadd');
   return [normalized, 'Alt+Shift+M'];
+}
+
+function normalizeCustomAccelerator(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\bCtrl\b/gi, 'CommandOrControl')
+    .replace(/\bNum\+\b/gi, 'numadd')
+    .replace(/\bNumpadAdd\b/gi, 'numadd');
+}
+
+export function unregisterCustomModToggleShortcuts(): void {
+  for (const acc of customToggleAccelerators) {
+    try {
+      globalShortcut.unregister(acc);
+    } catch {
+      // ignore
+    }
+  }
+  customToggleAccelerators = [];
+}
+
+export function syncCustomModToggleShortcuts(
+  mods: ModItem[],
+  onTriggerKey: (originalKey: string, modName: string, label: string) => void
+): void {
+  unregisterCustomModToggleShortcuts();
+  if (process.env.SILVERIUM_SCREENSHOT_DIR) return;
+
+  const reserved = new Set(registeredAccelerators.map((a) => a.toLowerCase()));
+  const bound = new Set<string>();
+
+  for (const mod of mods) {
+    if (!mod.enabled || mod.suspendedByMode || !mod.pakToggles?.length) continue;
+    for (const action of mod.pakToggles) {
+      const custom = action.customKey?.trim();
+      if (!custom) continue;
+      const acc = normalizeCustomAccelerator(custom);
+      const low = acc.toLowerCase();
+      if (!acc || reserved.has(low) || bound.has(low)) continue;
+      try {
+        const ok = globalShortcut.register(acc, () => {
+          onTriggerKey(action.originalKey, mod.name, action.label);
+        });
+        if (ok) {
+          customToggleAccelerators.push(acc);
+          bound.add(low);
+        }
+      } catch {
+        // ignore unsupported accelerator format
+      }
+    }
+  }
 }
 
 export function registerOverlayShortcuts(onStateChange?: (open: boolean) => void): void {
@@ -203,6 +257,7 @@ export function registerOverlayShortcuts(onStateChange?: (open: boolean) => void
 
 export function closeOverlayWindow(): void {
   stopTopmostKeepAlive();
+  unregisterCustomModToggleShortcuts();
   unregisterOverlayShortcuts();
   if (overlayWin && !overlayWin.isDestroyed()) {
     overlayWin.destroy();

@@ -65,6 +65,14 @@ export function LiveEngineView() {
   const [applyingTweaks, setApplyingTweaks] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
 
+  const activePakToggleMods = useMemo(
+    () =>
+      mods.filter(
+        (m) => m.enabled && !m.suspendedByMode && m.pakToggles && m.pakToggles.length > 0
+      ),
+    [mods]
+  );
+
   const activeKeybindMods = useMemo(
     () =>
       mods.filter(
@@ -683,7 +691,54 @@ export function LiveEngineView() {
                 </span>
               </div>
 
-              {activeKeybindMods.length === 0 ? (
+              {activePakToggleMods.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#D4AF6A]">
+                    Active .PAK Menu &amp; Part Toggles
+                  </div>
+                  <div className="grid gap-2 md:grid-cols-2">
+                    {activePakToggleMods.map((mod) => (
+                      <div
+                        key={mod.id}
+                        className="rounded-[10px] border border-[rgba(212,175,106,0.22)] bg-[#111318] p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-semibold text-[#ECEFF6]">
+                            {mod.name}
+                          </span>
+                          {mod.version && (
+                            <span className="font-mono text-[10px] text-[#9BA3B5]">
+                              {mod.version}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(mod.pakToggles || []).map((action) => (
+                            <button
+                              key={action.id}
+                              type="button"
+                              onClick={() =>
+                                void window.silverium.triggerModToggleKey({
+                                  modId: mod.id,
+                                  key: action.originalKey,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#161820] px-2 py-1 text-[10px] text-[#ECEFF6] hover:border-[#D4AF6A]/55"
+                            >
+                              <span>{action.label}</span>
+                              <span className="font-mono font-bold text-[#D4AF6A]">
+                                {action.customKey || action.originalKey}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeKeybindMods.length === 0 && activePakToggleMods.length === 0 ? (
                 <div className="rounded-[12px] border border-dashed border-[rgba(215,224,242,0.12)] bg-[#111318] p-7 text-center">
                   <Sliders className="mx-auto mb-2 h-6 w-6 text-[#5E6576]" />
                   <p className="text-xs font-medium text-[#ECEFF6]">{t('noHotkeys')}</p>
@@ -693,7 +748,7 @@ export function LiveEngineView() {
                     </p>
                   )}
                 </div>
-              ) : (
+              ) : activeKeybindMods.length > 0 ? (
                 <div className="overflow-x-auto rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318]">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
@@ -797,7 +852,7 @@ export function LiveEngineView() {
                     </tbody>
                   </table>
                 </div>
-              )}
+              ) : null}
             </section>
           </div>
         )}

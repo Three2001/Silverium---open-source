@@ -50,7 +50,7 @@ export function TitleBar() {
     updateConfig,
     gameStatus,
     handleSetModdingMode,
-    setTransparencyOpen,
+    openTransparencyModal,
     notify,
   } = useApp();
 
@@ -249,12 +249,8 @@ export function TitleBar() {
         {hasUpdate && remoteCleanVersion && (
           <button
             type="button"
-            onClick={() =>
-              window.silverium?.openExternal?.(
-                config?.latestReleaseUrl || SILVERIUM_BRANDING.githubReleasesUrl
-              )
-            }
-            title={`Download Silverium v${remoteCleanVersion} from GitHub`}
+            onClick={() => openTransparencyModal('updates')}
+            title={`Update Silverium to v${remoteCleanVersion} in-app`}
             className="inline-flex items-center gap-1 rounded-md border border-[#D4AF6A]/50 bg-[#D4AF6A]/15 px-2 py-1 text-[11px] font-semibold text-[#f3d999] transition hover:bg-[#D4AF6A]/25"
           >
             <ArrowUpCircle className="h-3 w-3" />
@@ -264,7 +260,7 @@ export function TitleBar() {
 
         <button
           type="button"
-          onClick={() => setTransparencyOpen(true)}
+          onClick={() => openTransparencyModal('changelog')}
           title="Release Notes & Safety Info"
           className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]"
         >

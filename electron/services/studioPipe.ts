@@ -83,6 +83,20 @@ export async function getStudioPipeStatus(): Promise<StudioPipeStatus | null> {
   return sendStudioPipeCommand<StudioPipeStatus>({ cmd: 'status' }, 1200);
 }
 
+export async function sendStudioKeyPulse(
+  vkCode: number,
+  scanCode = 0
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await sendStudioPipeCommand<{ ok: boolean; error?: string }>(
+    { cmd: 'send_key', vk: vkCode, scan: scanCode },
+    1500
+  );
+  if (!res) {
+    return { ok: false, error: 'Pipe unavailable' };
+  }
+  return res;
+}
+
 export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
   attempted: number;
   mounted: number;

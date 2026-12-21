@@ -217,9 +217,16 @@ export function ModCard({
       {/* Clean Card Body */}
       <div className="flex flex-1 flex-col justify-between p-3.5">
         <div>
-          <h3 className="truncate text-[13px] font-semibold text-[#ECEFF6]" title={mod.name}>
-            {mod.name}
-          </h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="truncate text-[13px] font-semibold text-[#ECEFF6]" title={mod.name}>
+              {mod.name}
+            </h3>
+            {mod.version && (
+              <span className="shrink-0 rounded border border-[rgba(215,224,242,0.12)] bg-[#111318] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#9BA3B5]">
+                {mod.version}
+              </span>
+            )}
+          </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#9BA3B5]">
             <span className="truncate">{locChar.name}</span>
             {mod.author && (
@@ -242,11 +249,16 @@ export function ModCard({
           >
             <SlidersHorizontal className="h-3 w-3 text-[#D4AF6A]" />
             <span>{t('inspect')}</span>
-            {mod.iniKeybinds.length > 0 && (
+            {mod.pakToggles && mod.pakToggles.length > 0 ? (
+              <span className="font-mono text-[10px] text-[#D4AF6A]">
+                [{mod.pakToggles[0].customKey || mod.pakToggles[0].originalKey}
+                {mod.pakToggles.length > 1 ? ` +${mod.pakToggles.length - 1}` : ''}]
+              </span>
+            ) : mod.iniKeybinds.length > 0 ? (
               <span className="font-mono text-[10px] text-[#D4AF6A]">
                 ({mod.iniKeybinds.length})
               </span>
-            )}
+            ) : null}
           </button>
 
           <div className="flex items-center gap-2">

@@ -17,6 +17,26 @@ import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import type { TranslationKeys } from '../../../shared/i18n';
 import { useApp } from '../../state/AppContext';
 
+function isNewerVersion(remote: string | undefined, current: string): boolean {
+  if (!remote) return false;
+  const parse = (v: string) =>
+    v
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const r = parse(remote);
+  const c = parse(current);
+  const len = Math.max(r.length, c.length);
+  for (let i = 0; i < len; i++) {
+    const rv = r[i] ?? 0;
+    const cv = c[i] ?? 0;
+    if (rv > cv) return true;
+    if (rv < cv) return false;
+  }
+  return false;
+}
+
 const MENU_ITEMS: Array<{
   id: NavTab;
   labelKey: TranslationKeys;
@@ -34,15 +54,17 @@ export function Sidebar() {
     t,
     activeTab,
     setActiveTab,
+    config,
     mods,
     clashes,
     troubleshooterOpen,
     setTroubleshooterOpen,
     setGuidesOpen,
-    setTransparencyOpen,
-    handleSyncCloudDb,
+    openTransparencyModal,
     openSupportModal,
   } = useApp();
+
+  const hasUpdate = isNewerVersion(config?.latestRemoteVersion, SILVERIUM_BRANDING.version);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -194,14 +216,25 @@ export function Sidebar() {
 
             <button
               type="button"
-              onClick={handleSyncCloudDb}
+              onClick={() => openTransparencyModal('updates')}
               title={t('updates')}
-              className={`flex w-full items-center gap-2.5 rounded-lg text-xs text-[#9BA3B5] transition hover:bg-white/[0.03] hover:text-[#ECEFF6] ${
-                collapsed ? 'justify-center py-2' : 'px-3 py-2'
+              className={`relative flex w-full items-center rounded-lg text-xs text-[#9BA3B5] transition hover:bg-white/[0.03] hover:text-[#ECEFF6] ${
+                collapsed ? 'justify-center py-2' : 'justify-between px-3 py-2'
               }`}
             >
-              <CloudDownload className="h-3.5 w-3.5 text-[#9BA3B5]" />
-              {!collapsed && <span>{t('updates')}</span>}
+              <span className="flex items-center gap-2.5">
+                <CloudDownload className={`h-3.5 w-3.5 ${hasUpdate ? 'text-[#D4AF6A]' : 'text-[#9BA3B5]'}`} />
+                {!collapsed && <span>{t('updates')}</span>}
+              </span>
+              {hasUpdate && (
+                <span
+                  className={
+                    collapsed
+                      ? 'absolute right-2 top-1.5 h-2 w-2 rounded-full bg-[#D4AF6A]'
+                      : 'h-2 w-2 rounded-full bg-[#D4AF6A] shadow-[0_0_6px_rgba(212,175,106,0.75)]'
+                  }
+                />
+              )}
             </button>
 
             <button
@@ -218,7 +251,7 @@ export function Sidebar() {
 
             <button
               type="button"
-              onClick={() => setTransparencyOpen(true)}
+              onClick={() => openTransparencyModal('changelog')}
               title={t('about')}
               className={`flex w-full items-center gap-2.5 rounded-lg text-xs text-[#9BA3B5] transition hover:bg-white/[0.03] hover:text-[#ECEFF6] ${
                 collapsed ? 'justify-center py-2' : 'px-3 py-2'

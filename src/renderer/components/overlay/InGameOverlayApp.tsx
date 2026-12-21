@@ -2,13 +2,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Keyboard,
+  Plus,
   Power,
+  RefreshCw,
   Sliders,
   Sparkles,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
-import type { ModdingMode, ModInspectionData, ModItem } from '../../../shared/types';
+import type {
+  ModdingMode,
+  ModInspectionData,
+  ModItem,
+  ModToggleAction,
+} from '../../../shared/types';
 import { useApp } from '../../state/AppContext';
 
 interface InGameOverlayAppProps {
@@ -16,11 +25,34 @@ interface InGameOverlayAppProps {
   onClosePreview?: () => void;
 }
 
+type OverlayTab = 'toggles' | 'mods';
+
+function formatCapturedKey(e: React.KeyboardEvent<HTMLInputElement>): string | null {
+  const k = e.key;
+  if (k === 'Control' || k === 'Shift' || k === 'Alt' || k === 'Meta') return null;
+  if (k === 'Backspace' || k === 'Delete') return '';
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey && !(k.length === 1 && /^[!@#$%^&*()_+{}|:"<>?~]$/.test(k))) {
+    mods.push('Shift');
+  }
+  let base = k;
+  if (k === 'ArrowUp') base = 'Up';
+  else if (k === 'ArrowDown') base = 'Down';
+  else if (k === 'ArrowLeft') base = 'Left';
+  else if (k === 'ArrowRight') base = 'Right';
+  else if (k === ' ') base = 'Space';
+  else if (k.length === 1) base = k.toUpperCase();
+  return [...mods, base].join('+');
+}
+
 export function InGameOverlayApp({
   previewMode = false,
   onClosePreview,
 }: InGameOverlayAppProps) {
   const {
+    t,
     config,
     updateConfig,
     characters,
@@ -33,11 +65,17 @@ export function InGameOverlayApp({
     notify,
   } = useApp();
 
+  const [tab, setTab] = useState<OverlayTab>('toggles');
   const [selectedCharId, setSelectedCharId] = useState<string>('all');
-  const [opacity, setOpacity] = useState<number>(() => config?.overlayOpacity ?? 0.9);
+  const [opacity, setOpacity] = useState<number>(() => config?.overlayOpacity ?? 0.92);
   const [expandedModId, setExpandedModId] = useState<string | null>(null);
   const [inspectedByModId, setInspectedByModId] = useState<Record<string, ModInspectionData>>({});
   const [busyVar, setBusyVar] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [addingForModId, setAddingForModId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState('');
+  const [draftKey, setDraftKey] = useState('');
+  const [editingOverride, setEditingOverride] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof config?.overlayOpacity === 'number') {
@@ -45,7 +83,6 @@ export function InGameOverlayApp({
     }
   }, [config?.overlayOpacity]);
 
-  // Ensure transparent window background when running as standalone #overlay BrowserWindow
   useEffect(() => {
     if (previewMode) return;
     const prevHtmlBg = document.documentElement.style.background;
@@ -75,6 +112,18 @@ export function InGameOverlayApp({
     return characters.filter((c) => ids.has(c.id));
   }, [characters, mods]);
 
+  const activeToggleMods = useMemo(() => {
+    return mods
+      .filter((m) => m.enabled && !m.suspendedByMode)
+      .filter((m) => (selectedCharId === 'all' ? true : m.characterId === selectedCharId))
+      .sort((a, b) => {
+        const ac = (a.pakToggles?.length ?? 0) + (a.iniKeybinds?.length ?? 0);
+        const bc = (b.pakToggles?.length ?? 0) + (b.iniKeybinds?.length ?? 0);
+        if ((ac > 0) !== (bc > 0)) return ac > 0 ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+  }, [mods, selectedCharId]);
+
   const filteredMods = useMemo(() => {
     return mods
       .filter((m) => (selectedCharId === 'all' ? true : m.characterId === selectedCharId))
@@ -95,8 +144,74 @@ export function InGameOverlayApp({
         const data = await window.silverium.inspectModAssets(mod.id);
         setInspectedByModId((prev) => ({ ...prev, [mod.id]: data }));
       } catch {
-        // Ignore inspection failure inside overlay
+        // ignore inspection failure
       }
+    }
+  };
+
+  const handleTriggerKey = async (mod: ModItem, action: ModToggleAction) => {
+    const idKey = `${mod.id}:${action.id}`;
+    setBusyKey(idKey);
+    try {
+      const res = await window.silverium.triggerModToggleKey({
+        modId: mod.id,
+        key: action.originalKey,
+      });
+      if (!res?.ok) {
+        notify(res?.error || `Could not send ${action.originalKey}`, 'warning');
+      } else {
+        notify(`${action.label} (${action.originalKey})`, 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSaveOverride = async (mod: ModItem, actionId: string, customKey: string) => {
+    const next = (mod.pakToggles || []).map((a) =>
+      a.id === actionId ? { ...a, customKey: customKey || undefined } : a
+    );
+    await window.silverium.updateModMeta(mod.id, { pakToggles: next });
+    await refreshLibrary();
+    setEditingOverride(null);
+    notify(customKey ? `Override bound: ${customKey}` : 'Override cleared', 'info');
+  };
+
+  const handleAddCustomToggle = async (mod: ModItem) => {
+    const key = draftKey.trim();
+    const label = draftLabel.trim() || `Toggle (${key})`;
+    if (!key) return;
+    const entry: ModToggleAction = {
+      id: `custom-${Date.now().toString(36)}`,
+      label,
+      originalKey: key,
+      kind: /menu|wardrobe|hud|ui/i.test(label) ? 'menu' : 'part',
+      source: 'custom',
+    };
+    const next = [...(mod.pakToggles || []), entry];
+    await window.silverium.updateModMeta(mod.id, { pakToggles: next });
+    await refreshLibrary();
+    setDraftLabel('');
+    setDraftKey('');
+    setAddingForModId(null);
+    notify(`Added "${label}" (${key})`, 'success');
+  };
+
+  const handleRemoveToggle = async (mod: ModItem, actionId: string) => {
+    const next = (mod.pakToggles || []).filter((a) => a.id !== actionId);
+    await window.silverium.updateModMeta(mod.id, { pakToggles: next });
+    await refreshLibrary();
+  };
+
+  const handleSyncFromGb = async (mod: ModItem) => {
+    try {
+      await window.silverium.syncModGbControls(mod.id);
+      await refreshLibrary();
+      notify(`Synced controls for ${mod.name}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Sync failed', 'error');
     }
   };
 
@@ -141,14 +256,6 @@ export function InGameOverlayApp({
     }
   };
 
-  const handleOpacityChange = (next: number) => {
-    setOpacity(next);
-  };
-
-  const handleOpacityCommit = () => {
-    void updateConfig({ overlayOpacity: opacity });
-  };
-
   const handleClose = () => {
     if (previewMode && onClosePreview) {
       onClosePreview();
@@ -158,7 +265,7 @@ export function InGameOverlayApp({
   };
 
   const hotkeyLabel = config?.overlayHotkey || '+';
-  const activeCount = mods.filter((m) => m.enabled).length;
+  const activeCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
   const activeMode: ModdingMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
 
   const cycleMode = () => {
@@ -169,96 +276,94 @@ export function InGameOverlayApp({
 
   const modeBadge =
     activeMode === 'safe'
-      ? {
-          label: 'SAFE',
-          cls: 'border-[#4ade80]/50 bg-[#4ade80]/18 text-[#86efac]',
-        }
+      ? { label: 'VANILLA', cls: 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac]' }
       : activeMode === 'xxmi-only'
-        ? {
-            label: 'XXMI',
-            cls: 'border-[#6ec8f5]/50 bg-[#6ec8f5]/18 text-[#7dd3fc]',
-          }
-        : {
-            label: 'HYBRID',
-            cls: 'border-[#e5c17b]/50 bg-[#e5c17b]/18 text-[#e5c17b]',
-          };
+        ? { label: 'XXMI', cls: 'border-[#6ec8f5]/45 bg-[#6ec8f5]/14 text-[#93ddfd]' }
+        : { label: 'MODDED', cls: 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]' };
 
   const hudCard = (
     <div
-      className="victorian-frame flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[#e5c17b]/45 text-[#dfe6f6] shadow-2xl backdrop-blur-xl"
+      className="flex h-full w-full flex-col overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.34)] text-[#ECEFF6] shadow-[0_20px_50px_-14px_rgba(0,0,0,0.92)] backdrop-blur-xl"
       style={{
-        backgroundColor: `rgba(11, 14, 26, ${opacity.toFixed(2)})`,
+        backgroundColor: `rgba(13, 14, 18, ${opacity.toFixed(2)})`,
       }}
     >
-      {/* Draggable Header */}
-      <div className="drag-region flex items-center justify-between gap-2 border-b border-[#e5c17b]/20 bg-[#090b14]/70 px-3.5 py-2.5 select-none">
-        <div className="flex items-center gap-2">
+      {/* Header matching main launcher */}
+      <div className="drag-region flex items-center justify-between gap-2 border-b border-[rgba(215,224,242,0.08)] bg-[#111318]/90 px-3.5 py-2.5 select-none">
+        <div className="flex items-center gap-2 min-w-0">
           <img
             src="./icon.png"
             alt="Silverium"
-            className="h-6 w-6 rounded-md border border-[#e5c17b]/45 object-cover"
+            className="h-6 w-6 rounded-md border border-[rgba(212,175,106,0.4)] object-cover"
           />
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-display text-[11px] font-semibold tracking-[0.16em] text-[#e5c17b]">
+              <span className="truncate font-display text-[11px] font-semibold tracking-[0.16em] text-[#D4AF6A]">
                 SILVERIUM HUD
               </span>
-              <span className="rounded border border-[#e5c17b]/35 bg-[#e5c17b]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#e5c17b]">
-                [{hotkeyLabel}]
+              <span className="rounded border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#f3d999]">
+                {hotkeyLabel}
               </span>
             </div>
-            <div className="text-[10px] text-[#8f9bbd]">
-              {activeCount} active • {gameStatus.running ? 'Game Live' : 'Staged'}
+            <div className="text-[10px] text-[#9BA3B5]">
+              {activeCount} active • {gameStatus.running ? 'Game Live' : 'Offline'}
             </div>
           </div>
         </div>
 
-          <div className="no-drag flex items-center gap-1.5">
-            <button
-              onClick={cycleMode}
-              title={`Active Mode: ${modeBadge.label} — Click to cycle Safe / Hybrid / XXMI`}
-              className={`rounded-md border px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider transition hover:brightness-110 ${modeBadge.cls}`}
-            >
-              {modeBadge.label}
-            </button>
-            <button
-              onClick={handleClose}
-              className="rounded-lg p-1 text-[#8f9bbd] transition hover:bg-white/10 hover:text-[#dfe6f6]"
-              title="Hide In-Game HUD"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+        <div className="no-drag flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={cycleMode}
+            className={`rounded-md border px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider transition hover:brightness-110 ${modeBadge.cls}`}
+          >
+            {modeBadge.label}
+          </button>
+          <button
+            type="button"
+            onClick={handleClose}
+            className="rounded-lg p-1 text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#ECEFF6]"
+            title="Hide In-Game HUD"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Opacity & Character Filter + Pulse F10 */}
-      <div className="space-y-2 border-b border-[#dfe6f6]/10 bg-[#0f1324]/60 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <Sliders className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
-          <span className="text-[10px] text-[#8f9bbd]">Opacity</span>
-          <input
-            type="range"
-            min={0.45}
-            max={0.98}
-            step={0.01}
-            value={opacity}
-            onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
-            onMouseUp={handleOpacityCommit}
-            onTouchEnd={handleOpacityCommit}
-            className="h-1 flex-1 cursor-pointer accent-[#e5c17b]"
-          />
-          <span className="w-8 text-right font-mono text-[10px] text-[#e5c17b]">
-            {Math.round(opacity * 100)}%
-          </span>
+      {/* Mode Tabs + Filters */}
+      <div className="space-y-2 border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/80 px-3.5 py-2.5">
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] p-0.5">
+          <button
+            type="button"
+            onClick={() => setTab('toggles')}
+            className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+              tab === 'toggles'
+                ? 'bg-[#D4AF6A]/20 text-[#f3d999] shadow-sm'
+                : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
+            }`}
+          >
+            {t('activeTogglesTab')} ({activeToggleMods.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('mods')}
+            className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+              tab === 'mods'
+                ? 'bg-[#D4AF6A]/20 text-[#f3d999] shadow-sm'
+                : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
+            }`}
+          >
+            {t('allModsTab')} ({mods.length})
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
           <select
             value={selectedCharId}
             onChange={(e) => setSelectedCharId(e.target.value)}
-            className="min-w-0 flex-1 rounded-lg border border-[#dfe6f6]/15 bg-[#090b14]/90 px-2.5 py-1.5 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/50"
+            className="min-w-0 flex-1 rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]/55"
           >
-            <option value="all">All Mods ({mods.length})</option>
+            <option value="all">All Characters ({mods.length})</option>
             {charsWithMods.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -267,28 +372,234 @@ export function InGameOverlayApp({
           </select>
 
           <button
+            type="button"
             onClick={() => handleTriggerReload()}
             className="btn-gold inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px]"
-            title="Send Live F10 Reload Pulse"
+            title="Send F10 Reload Pulse"
           >
             <Zap className="h-3 w-3" />
-            Pulse F10
+            F10
           </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Sliders className="h-3 w-3 shrink-0 text-[#D4AF6A]" />
+          <input
+            type="range"
+            min={0.45}
+            max={0.98}
+            step={0.01}
+            value={opacity}
+            onChange={(e) => setOpacity(parseFloat(e.target.value))}
+            onMouseUp={() => void updateConfig({ overlayOpacity: opacity })}
+            onTouchEnd={() => void updateConfig({ overlayOpacity: opacity })}
+            className="h-1 flex-1 cursor-pointer accent-[#D4AF6A]"
+          />
+          <span className="w-8 text-right font-mono text-[10px] text-[#9BA3B5]">
+            {Math.round(opacity * 100)}%
+          </span>
         </div>
       </div>
 
-      {/* Mod List with Visual Part / Variant Toggles */}
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {filteredMods.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#e5c17b]/25 bg-[#12172a]/50 px-4 py-10 text-center">
-            <Sparkles className="h-6 w-6 text-[#e5c17b]/70" />
-            <div className="mt-2 font-display text-xs font-semibold text-[#dfe6f6]">
-              No Mods Installed Yet
+      {/* Body */}
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+        {tab === 'toggles' ? (
+          activeToggleMods.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[rgba(212,175,106,0.28)] bg-[#14161E]/60 px-4 py-10 text-center">
+              <Sparkles className="h-6 w-6 text-[#D4AF6A]/70" />
+              <div className="mt-2 text-xs font-semibold text-[#ECEFF6]">No Active Mods</div>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#9BA3B5]">
+                Switch to {t('allModsTab')} to enable an outfit, then trigger or rebind its toggle keys here.
+              </p>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#8f9bbd]">
-              Install mods in Silverium to toggle skins &amp; clothing variants directly in-game
-              using [{hotkeyLabel}].
-            </p>
+          ) : (
+            activeToggleMods.map((mod) => {
+              const char = characterMap[mod.characterId];
+              const toggles = mod.pakToggles || [];
+              const iniKbs = mod.iniKeybinds || [];
+              const isAdding = addingForModId === mod.id;
+
+              return (
+                <div
+                  key={mod.id}
+                  className="rounded-[12px] border border-[rgba(212,175,106,0.26)] bg-[#161820]/95 p-3 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold text-[#ECEFF6]">
+                          {mod.name}
+                        </span>
+                        {mod.version && (
+                          <span className="shrink-0 rounded border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-1 py-0.2 font-mono text-[9px] text-[#9BA3B5]">
+                            {mod.version}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#9BA3B5]">
+                        {char?.name ?? 'Unassigned'} • {mod.format.toUpperCase()}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {mod.gbModId && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncFromGb(mod)}
+                          title={t('syncGbControls')}
+                          className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingForModId(isAdding ? null : mod.id);
+                          setDraftLabel('');
+                          setDraftKey('');
+                        }}
+                        title={t('addToggleKey')}
+                        className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {toggles.length > 0 && (
+                    <div className="space-y-1.5">
+                      {toggles.map((action) => {
+                        const rowId = `${mod.id}:${action.id}`;
+                        const isEditing = editingOverride === rowId;
+                        const isBusy = busyKey === rowId;
+                        const isMenu = action.kind === 'menu';
+                        return (
+                          <div key={action.id} className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleTriggerKey(mod, action)}
+                              className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                                isMenu
+                                  ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/14 text-[#f3d999] hover:bg-[#D4AF6A]/22'
+                                  : 'border-[rgba(215,224,242,0.1)] bg-[#111318] text-[#ECEFF6] hover:border-[#D4AF6A]/40'
+                              }`}
+                            >
+                              <span className="truncate">{action.label}</span>
+                              <span className="shrink-0 rounded bg-[#0D0E12]/80 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#D4AF6A]">
+                                {action.originalKey}
+                              </span>
+                            </button>
+
+                            {isEditing ? (
+                              <input
+                                autoFocus
+                                type="text"
+                                readOnly
+                                value={action.customKey || ''}
+                                placeholder="Press key"
+                                onBlur={() => setEditingOverride(null)}
+                                onKeyDown={(e) => {
+                                  e.preventDefault();
+                                  const captured = formatCapturedKey(e);
+                                  if (captured === null) return;
+                                  void handleSaveOverride(mod, action.id, captured);
+                                }}
+                                className="w-20 rounded-md border border-[#D4AF6A] bg-[#0D0E12] px-1.5 py-1 text-center font-mono text-[10px] text-[#f3d999] outline-none"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setEditingOverride(rowId)}
+                                title={t('overrideKey')}
+                                className={`shrink-0 rounded-md border px-1.5 py-1 font-mono text-[9px] transition ${
+                                  action.customKey
+                                    ? 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac]'
+                                    : 'border-[rgba(215,224,242,0.09)] bg-[#0D0E12] text-[#5E6576] hover:text-[#D4AF6A]'
+                                }`}
+                              >
+                                {action.customKey || 'Bind'}
+                              </button>
+                            )}
+
+                            {action.source === 'custom' && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveToggle(mod, action.id)}
+                                className="rounded p-1 text-[#5E6576] hover:text-[#E26D6D]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {iniKbs.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-1 border-t border-[rgba(215,224,242,0.06)]">
+                      {iniKbs.map((kb) => (
+                        <button
+                          key={kb.id}
+                          type="button"
+                          onClick={() =>
+                            void window.silverium.triggerModToggleKey({
+                              modId: mod.id,
+                              key: kb.key,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#111318] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#ECEFF6]"
+                        >
+                          <Keyboard className="h-2.5 w-2.5 text-[#D4AF6A]" />
+                          <span>{kb.section.replace(/^Key_?/i, '') || kb.section}</span>
+                          <span className="font-mono text-[#D4AF6A]">{kb.key}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {toggles.length === 0 && iniKbs.length === 0 && !isAdding && (
+                    <div className="rounded-lg border border-[rgba(215,224,242,0.06)] bg-[#111318] px-2.5 py-2 text-[10px] text-[#9BA3B5]">
+                      No toggle keys detected yet. Click <span className="text-[#D4AF6A]">+</span> to add one
+                      {mod.gbModId ? ' or sync from GameBanana.' : '.'}
+                    </div>
+                  )}
+
+                  {isAdding && (
+                    <div className="flex items-center gap-1.5 border-t border-[rgba(215,224,242,0.06)] pt-2">
+                      <input
+                        type="text"
+                        value={draftLabel}
+                        onChange={(e) => setDraftLabel(e.target.value)}
+                        placeholder="Label (e.g. Menu)"
+                        className="min-w-0 flex-1 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 text-[10px] text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                      />
+                      <input
+                        type="text"
+                        value={draftKey}
+                        onChange={(e) => setDraftKey(e.target.value)}
+                        placeholder="F7"
+                        className="w-14 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 text-center font-mono text-[10px] text-[#f3d999] outline-none focus:border-[#D4AF6A]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleAddCustomToggle(mod)}
+                        className="btn-gold rounded-md px-2 py-1 text-[10px] font-semibold"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )
+        ) : filteredMods.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[rgba(212,175,106,0.28)] bg-[#14161E]/60 px-4 py-10 text-center">
+            <Sparkles className="h-6 w-6 text-[#D4AF6A]/70" />
+            <div className="mt-2 text-xs font-semibold text-[#ECEFF6]">No Mods Installed</div>
           </div>
         ) : (
           filteredMods.map((mod) => {
@@ -302,38 +613,39 @@ export function InGameOverlayApp({
                 key={mod.id}
                 className={`rounded-xl border p-2.5 transition ${
                   mod.enabled
-                    ? 'border-[#e5c17b]/35 bg-[#141a30]/85'
-                    : 'border-[#dfe6f6]/10 bg-[#0f1324]/65'
+                    ? 'border-[rgba(212,175,106,0.34)] bg-[#161820]/95'
+                    : 'border-[rgba(215,224,242,0.08)] bg-[#111318]/85'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <button
-                    onClick={() => handleExpandMod(mod)}
+                    type="button"
+                    onClick={() => void handleExpandMod(mod)}
                     className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                    title="Expand variant / part toggles"
                   >
                     {isExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#e5c17b]" />
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8f9bbd]" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#9BA3B5]" />
                     )}
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-[#dfe6f6]">
+                      <div className="truncate text-xs font-semibold text-[#ECEFF6]">
                         {mod.name}
+                        {mod.version ? ` ${mod.version}` : ''}
                       </div>
-                      <div className="truncate text-[10px] text-[#8f9bbd]">
+                      <div className="truncate text-[10px] text-[#9BA3B5]">
                         {char?.name ?? 'Unassigned'} • {mod.format.toUpperCase()}
-                        {mod.enabled && mod.suspendedByMode ? ' • HELD BY MODE' : ''}
                       </div>
                     </div>
                   </button>
 
                   <button
-                    onClick={() => handleToggleMod(mod.id, !mod.enabled)}
+                    type="button"
+                    onClick={() => void handleToggleMod(mod.id, !mod.enabled)}
                     className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${
                       mod.enabled
-                        ? 'border border-[#4ade80]/40 bg-[#4ade80]/15 text-[#86efac] hover:bg-[#e05263]/20 hover:border-[#e05263]/40 hover:text-[#ff9aa6]'
-                        : 'border border-[#dfe6f6]/15 bg-[#090b14]/80 text-[#8f9bbd] hover:border-[#e5c17b]/40 hover:text-[#e5c17b]'
+                        ? 'border border-[#5CC48A]/45 bg-[#5CC48A]/15 text-[#86efac]'
+                        : 'border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]'
                     }`}
                   >
                     <Power className="h-3 w-3" />
@@ -341,68 +653,38 @@ export function InGameOverlayApp({
                   </button>
                 </div>
 
-                {/* Expanded Visual Part / Variant Toggles */}
-                {isExpanded && (
-                  <div className="mt-2.5 space-y-2 border-t border-[#dfe6f6]/10 pt-2">
-                    {constants.length > 0 ? (
-                      constants.map((c) => {
-                        const opts = c.options.length > 0 ? c.options : ['0', '1'];
-                        const key = `${mod.id}:${c.name}`;
-                        return (
-                          <div key={`${c.fileRelPath}:${c.name}`} className="space-y-1">
-                            <div className="flex items-center justify-between text-[10px]">
-                              <span className="font-mono text-[#e5c17b]">
-                                {c.name.replace(/^\$/, '')}
-                              </span>
-                              <span className="text-[#8f9bbd]">
-                                {c.sectionHint || 'Variant'}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {opts.map((opt) => {
-                                const active = c.currentValue === opt;
-                                return (
-                                  <button
-                                    key={opt}
-                                    disabled={busyVar === key}
-                                    onClick={() =>
-                                      handleSetConstant(mod.id, c.fileRelPath, c.name, opt)
-                                    }
-                                    className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
-                                      active
-                                        ? 'border-[#e5c17b]/60 bg-[#e5c17b]/25 font-semibold text-[#e5c17b]'
-                                        : 'border-[#dfe6f6]/12 bg-[#090b14]/80 text-[#8f9bbd] hover:border-[#e5c17b]/35 hover:text-[#dfe6f6]'
-                                    }`}
-                                  >
-                                    {opt}
-                                  </button>
-                                );
-                              })}
-                            </div>
+                {isExpanded && constants.length > 0 && (
+                  <div className="mt-2.5 space-y-2 border-t border-[rgba(215,224,242,0.08)] pt-2">
+                    {constants.map((c) => {
+                      const opts = c.options.length > 0 ? c.options : ['0', '1'];
+                      const key = `${mod.id}:${c.name}`;
+                      return (
+                        <div key={c.name} className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[10px] font-medium text-[#9BA3B5]">
+                            {c.name.replace(/^\$/, '')}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {opts.slice(0, 6).map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                disabled={busyVar === key}
+                                onClick={() =>
+                                  void handleSetConstant(mod.id, c.fileRelPath, c.name, opt)
+                                }
+                                className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition ${
+                                  c.currentValue === opt
+                                    ? 'border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#f3d999]'
+                                    : 'border-[rgba(215,224,242,0.12)] bg-[#0D0E12] text-[#9BA3B5]'
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            ))}
                           </div>
-                        );
-                      })
-                    ) : mod.iniKeybinds.length > 0 ? (
-                      <div className="space-y-1">
-                        {mod.iniKeybinds.map((kb) => (
-                          <div
-                            key={kb.id}
-                            className="flex items-center justify-between rounded-md border border-[#dfe6f6]/10 bg-[#090b14]/70 px-2 py-1 text-[10px]"
-                          >
-                            <span className="truncate font-mono text-[#b8c4e0]">
-                              [{kb.section}]
-                            </span>
-                            <span className="rounded bg-[#e5c17b]/15 px-1.5 py-0.5 font-mono text-[#e5c17b]">
-                              {kb.key}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="text-[10px] text-[#8f9bbd]">
-                        No toggleable `.ini` part variants detected for this mod.
-                      </div>
-                    )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -411,21 +693,29 @@ export function InGameOverlayApp({
         )}
       </div>
 
-      {/* Footer Hint */}
-      <div className="flex items-center justify-between border-t border-[#dfe6f6]/10 bg-[#090b14]/75 px-3.5 py-2 text-[10px] text-[#8f9bbd]">
-        <span>Drag header to reposition</span>
-        <span className="font-mono text-[#e5c17b]">Press [{hotkeyLabel}] to hide</span>
+      {/* Footer */}
+      <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.07)] bg-[#111318]/90 px-3.5 py-2 text-[10px] text-[#5E6576]">
+        <span>[{hotkeyLabel}] HUD • F7 stays free for game menus</span>
+        <span>Silverium</span>
       </div>
     </div>
   );
 
   if (previewMode) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06080f]/80 p-8 backdrop-blur-sm">
-        <div className="h-[540px] w-[390px]">{hudCard}</div>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-end bg-black/55 p-6 backdrop-blur-sm"
+        onClick={handleClose}
+      >
+        <div
+          className="h-[560px] w-[400px] max-w-full"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {hudCard}
+        </div>
       </div>
     );
   }
 
-  return <div className="h-screen w-screen bg-transparent p-1.5">{hudCard}</div>;
+  return <div className="h-screen w-screen overflow-hidden p-1.5">{hudCard}</div>;
 }

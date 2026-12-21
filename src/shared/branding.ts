@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.6.0',
+  version: '1.7.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.7.0',
+    date: '2026-12-21',
+    title: 'In-App Self-Updater, Native RAR5 Extraction, Universal Toggle HUD & UI Polish',
+    highlights: [
+      '1-Click In-App Self-Updater: Updates Silverium directly from the new Updates tab using compact hot-update bundles (~2 MB app.asar + runtime) with automatic silent Setup.exe fallback when Electron updates.',
+      'Native RAR4/RAR5 archive extraction (node-unrar-js WASM) with magic-byte detection so .rar mods and misnamed .rar-as-.zip downloads install reliably on every PC without requiring 7-Zip or WinRAR.',
+      'Universal In-Game Toggle Menu: Added an Active Toggles view to the HUD overlay that detects creator .pak toggle keys from mod READMEs and GameBanana pages, supports custom key overrides, and stops hijacking F7 globally.',
+      'Faster startup, unified Argent Vault modal styling, GameBanana Discover Skins filter fix, and inline mod renaming, version tags, notes, and multi-file variant suffixes.',
+    ],
+  },
   {
     version: '1.6.0',
     date: '2026-12-20',

@@ -28,26 +28,27 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#e05263]/40 bg-[#0f1324] shadow-2xl"
+        className="w-full max-w-lg overflow-hidden rounded-[14px] border border-[#E26D6D]/40 bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#e05263]/40 bg-[#e05263]/15 text-[#ff9aa6]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E26D6D]/40 bg-[#E26D6D]/15 text-[#fda4af]">
               <AlertTriangle className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+              <h2 className="text-base font-semibold text-[#ECEFF6]">
                 Mod Clash Inspector
               </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Conflicts affecting <span className="text-[#e5c17b]">{mod.name}</span>
+              <p className="text-xs text-[#9BA3B5]">
+                Conflicts affecting <span className="text-[#D4AF6A]">{mod.name}</span>
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
+            className="rounded-lg p-1.5 text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#ECEFF6]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -55,7 +56,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
 
         <div className="max-h-[65vh] space-y-3 overflow-y-auto p-5">
           {relevantClashes.length === 0 ? (
-            <div className="rounded-xl border border-[#4ade80]/30 bg-[#4ade80]/10 p-4 text-center text-xs text-[#86efac]">
+            <div className="rounded-[10px] border border-[#5CC48A]/35 bg-[#5CC48A]/10 p-4 text-center text-xs text-[#86efac]">
               No active clashes remain for this mod.
             </div>
           ) : (
@@ -68,39 +69,40 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
               return (
                 <div
                   key={`${clash.reason}-${idx}`}
-                  className="rounded-xl border border-amber-400/30 bg-[#12172a]/80 p-4"
+                  className="rounded-[12px] border border-[#D4AF6A]/30 bg-[#161820] p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                    <span className="rounded-full border border-[#D4AF6A]/35 bg-[#D4AF6A]/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#f3d999]">
                       {REASON_LABELS[clash.reason]}
                     </span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[#b8c4e0]">{clash.detail}</p>
+                  <p className="mt-2 text-xs leading-relaxed text-[#9BA3B5]">{clash.detail}</p>
 
                   <div className="mt-3 space-y-2">
                     {peers.map((peer) => (
                       <div
                         key={peer.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[#dfe6f6]/10 bg-[#090b14]/80 px-3 py-2"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-3 py-2"
                       >
                         <div className="min-w-0">
-                          <div className="truncate text-xs font-medium text-[#dfe6f6]">
+                          <div className="truncate text-xs font-medium text-[#ECEFF6]">
                             {peer.name}
                           </div>
-                          <div className="truncate font-mono text-[10px] text-[#8f9bbd]">
+                          <div className="truncate font-mono text-[10px] text-[#9BA3B5]">
                             {peer.folderName}
                           </div>
                         </div>
                         <button
+                          type="button"
                           onClick={() => handleToggleMod(peer.id, !peer.enabled)}
                           className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                             peer.enabled
-                              ? 'border border-[#e05263]/40 bg-[#e05263]/15 text-[#ff9aa6] hover:bg-[#e05263]/25'
-                              : 'border border-[#4ade80]/35 bg-[#4ade80]/15 text-[#86efac]'
+                              ? 'border border-[#E26D6D]/40 bg-[#E26D6D]/15 text-[#fda4af] hover:bg-[#E26D6D]/25'
+                              : 'border border-[#5CC48A]/35 bg-[#5CC48A]/15 text-[#86efac]'
                           }`}
                         >
                           <Power className="h-3 w-3" />
-                          {peer.enabled ? 'Disable' : 'Disabled'}
+                          <span>{peer.enabled ? 'Disable' : 'Disabled'}</span>
                         </button>
                       </div>
                     ))}
@@ -111,17 +113,19 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#dfe6f6]/10 bg-[#090b14]/70 px-5 py-3">
+        <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-5 py-3">
           <button
+            type="button"
             onClick={() => handleToggleMod(mod.id, false)}
             disabled={!mod.enabled}
-            className="rounded-lg border border-[#e05263]/40 bg-[#e05263]/15 px-3 py-1.5 text-xs font-medium text-[#ff9aa6] transition hover:bg-[#e05263]/25 disabled:opacity-40"
+            className="rounded-lg border border-[#E26D6D]/40 bg-[#E26D6D]/15 px-3 py-1.5 text-xs font-medium text-[#fda4af] transition hover:bg-[#E26D6D]/25 disabled:opacity-40"
           >
             Disable This Mod
           </button>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg bg-white/10 px-4 py-1.5 text-xs font-medium text-[#dfe6f6] transition hover:bg-white/15"
+            className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#161820] px-4 py-1.5 text-xs font-medium text-[#ECEFF6] transition hover:bg-white/[0.06]"
           >
             Close
           </button>

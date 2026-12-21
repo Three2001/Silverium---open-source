@@ -135,6 +135,9 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
         authorName: activeData.authorName,
         thumbnailUrl: activeData.thumbnailUrl || images[0],
         characterId: selectedCharacterId || undefined,
+        descriptionHtml: detail?.descriptionHtml,
+        version: activeData.version,
+        isMultiFileVariant: (detail?.files?.length ?? 0) > 1,
       });
       await refreshLibrary();
       if (installed?.tags?.includes('ReShade Preset')) {

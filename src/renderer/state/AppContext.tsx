@@ -29,6 +29,7 @@ import {
 } from '../../shared/i18n';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
+export type TransparencyTab = 'updates' | 'changelog' | 'transparency';
 
 export interface ToastMessage {
   id: string;
@@ -66,6 +67,9 @@ export interface AppContextValue {
   setGuidesOpen: (open: boolean) => void;
   transparencyOpen: boolean;
   setTransparencyOpen: (open: boolean) => void;
+  transparencyTab: TransparencyTab;
+  setTransparencyTab: (tab: TransparencyTab) => void;
+  openTransparencyModal: (tab?: TransparencyTab) => void;
   troubleshooterOpen: boolean;
   setTroubleshooterOpen: (open: boolean) => void;
   viewerMod: ModItem | null;
@@ -109,6 +113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [supportOpen, setSupportOpen] = useState(false);
   const [guidesOpen, setGuidesOpen] = useState(false);
   const [transparencyOpen, setTransparencyOpen] = useState(false);
+  const [transparencyTab, setTransparencyTab] = useState<TransparencyTab>('changelog');
   const [troubleshooterOpen, setTroubleshooterOpen] = useState(false);
   const [viewerMod, setViewerMod] = useState<ModItem | null>(null);
   const [overlayPreviewOpen, setOverlayPreviewOpen] = useState(false);
@@ -341,6 +346,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSupportOpen(true);
   }, []);
 
+  const openTransparencyModal = useCallback((tab: TransparencyTab = 'changelog') => {
+    setTransparencyTab(tab);
+    setTransparencyOpen(true);
+  }, []);
+
   // Register screenshot/automation view switcher
   useEffect(() => {
     const virtualShowcaseMod: ModItem = {
@@ -377,6 +387,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSupportOpen(true);
       } else if (view === 'transparency') {
         setActiveTab('library');
+        setTransparencyTab('updates');
         setTransparencyOpen(true);
       } else if (view === 'overlay') {
         setActiveTab('library');
@@ -405,15 +416,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const init = async () => {
       try {
         if (!window.silverium) return;
-        const [cfg, snap, status] = await Promise.all([
+        const [cfg, snap] = await Promise.all([
           window.silverium.getConfig(),
           window.silverium.getLibrary(),
-          window.silverium.getGameStatus(),
         ]);
         if (!active) return;
         setConfig(cfg);
         applySnapshot(snap);
-        if (status) setGameStatus(status);
+        setIsLoading(false);
+
+        // Fetch game status asynchronously so PowerShell never blocks initial paint
+        window.silverium
+          .getGameStatus()
+          .then((status) => {
+            if (active && status) setGameStatus(status);
+          })
+          .catch(() => {});
 
         if (window.silverium.syncCloudDb) {
           window.silverium
@@ -512,6 +530,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setGuidesOpen,
       transparencyOpen,
       setTransparencyOpen,
+      transparencyTab,
+      setTransparencyTab,
+      openTransparencyModal,
       troubleshooterOpen,
       setTroubleshooterOpen,
       viewerMod,
@@ -547,6 +568,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       supportOpen,
       guidesOpen,
       transparencyOpen,
+      transparencyTab,
+      openTransparencyModal,
       troubleshooterOpen,
       viewerMod,
       setViewerMod,

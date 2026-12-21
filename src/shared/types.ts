@@ -45,6 +45,15 @@ export interface ModIniKeybind {
   activeValue?: string;
 }
 
+export interface ModToggleAction {
+  id: string;
+  label: string;
+  originalKey: string;
+  customKey?: string;
+  kind: 'menu' | 'part' | 'variant';
+  source?: 'auto' | 'custom';
+}
+
 export interface ModItem {
   id: string;
   name: string;
@@ -67,6 +76,7 @@ export interface ModItem {
   thumbnailUrl?: string;
   shaderHashes: string[];
   iniKeybinds: ModIniKeybind[];
+  pakToggles?: ModToggleAction[];
   hasBackup: boolean;
   backupDate?: string;
   installedAt: string;
@@ -301,6 +311,30 @@ export interface DownloadProgressEvent {
   error?: string;
 }
 
+export interface AppUpdateInfo {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  updateMode: 'hot-bundle' | 'silent-installer' | 'portable' | 'external';
+  downloadUrl?: string;
+  assetName?: string;
+  assetSize?: number;
+  releaseUrl: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  isPackaged: boolean;
+  error?: string;
+}
+
+export interface AppUpdateProgress {
+  stage: 'checking' | 'downloading' | 'verifying' | 'applying' | 'restarting' | 'done' | 'error';
+  percent: number;
+  transferredBytes?: number;
+  totalBytes?: number;
+  message: string;
+}
+
 export interface Ue5TweakPreset {
   id: string;
   title: string;
@@ -439,6 +473,7 @@ export interface SilveriumAPI {
         | 'notes'
         | 'characterId'
         | 'category'
+        | 'pakToggles'
       >
     >
   ): Promise<LibrarySnapshot>;
@@ -465,6 +500,8 @@ export interface SilveriumAPI {
   autoFixMod(modId?: string): Promise<ModFixReport>;
   inspectModAssets(modId: string): Promise<ModInspectionData>;
   toggleOverlayWindow(forceOpen?: boolean): Promise<{ open: boolean }>;
+  triggerModToggleKey(params: { modId?: string; key: string }): Promise<{ ok: boolean; error?: string }>;
+  syncModGbControls(modId: string): Promise<LibrarySnapshot>;
 
   // Loadout presets
   savePreset(name: string, description?: string): Promise<LibrarySnapshot>;
@@ -527,9 +564,12 @@ export interface SilveriumAPI {
     authorName?: string;
     thumbnailUrl?: string;
     characterId?: string;
+    descriptionHtml?: string;
+    version?: string;
+    isMultiFileVariant?: boolean;
   }): Promise<ModItem>;
 
-  // Cloud DB & UE5 Engine tweaks
+  // Cloud DB, App Updater & UE5 Engine tweaks
   syncCloudDb(): Promise<{
     ok: boolean;
     added: number;
@@ -537,6 +577,8 @@ export interface SilveriumAPI {
     message: string;
     config?: SilveriumConfig;
   }>;
+  checkAppUpdate(): Promise<AppUpdateInfo>;
+  installAppUpdate(): Promise<{ ok: boolean; error?: string }>;
   getUe5Tweaks(): Promise<Ue5TweakPreset[]>;
   applyUe5Tweaks(tweakIds: string[]): Promise<{
     ok: boolean;
@@ -570,6 +612,7 @@ export interface SilveriumAPI {
   onGameStatus(cb: (status: GameLiveStatus) => void): () => void;
   onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;
   onGraphicsProgress(cb: (event: GraphicsInstallProgress) => void): () => void;
+  onAppUpdateProgress(cb: (event: AppUpdateProgress) => void): () => void;
 }
 
 declare global {

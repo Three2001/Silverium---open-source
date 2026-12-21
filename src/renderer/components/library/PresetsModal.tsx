@@ -80,33 +80,34 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#e5c17b]/25 bg-[#0f1324] shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.3)] bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#e5c17b]/30 bg-[#e5c17b]/10 text-[#e5c17b]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
               <Layers className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="font-serif text-lg font-semibold text-[#dfe6f6]">
+              <h2 className="text-lg font-semibold text-[#ECEFF6]">
                 Mod Loadout Presets
               </h2>
-              <p className="text-xs text-[#8f9bbd]">
+              <p className="text-xs text-[#9BA3B5]">
                 Save and switch full Silver Palace mod profiles with one click
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
+            className="rounded-lg p-1.5 text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#ECEFF6]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSavePreset} className="border-b border-[#dfe6f6]/10 p-5">
-          <div className="text-xs font-medium text-[#dfe6f6]">
+        <form onSubmit={handleSavePreset} className="border-b border-[rgba(215,224,242,0.08)] p-5">
+          <div className="text-xs font-medium text-[#ECEFF6]">
             Snapshot Current Loadout ({activeCount} active mods)
           </div>
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -115,31 +116,31 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Preset name (e.g. Nocturnal Gala)"
-              className="rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
+              className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
             />
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Optional note"
-              className="rounded-lg border border-[#dfe6f6]/15 bg-[#090b14] px-3 py-2 text-xs text-[#dfe6f6] outline-none focus:border-[#e5c17b]/60"
+              className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
             />
           </div>
           <button
             type="submit"
             disabled={busyId === '__create__'}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] transition hover:brightness-110 disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#DEC082] to-[#C49B52] px-4 py-1.5 text-xs font-bold text-[#0D0E12] transition hover:brightness-105 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            Save Current Loadout
+            <span>Save Current Loadout</span>
           </button>
         </form>
 
         <div className="max-h-72 space-y-2.5 overflow-y-auto p-5">
           {presets.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#dfe6f6]/15 py-8 text-center">
-              <Bookmark className="mx-auto h-6 w-6 text-[#8f9bbd]/50" />
-              <p className="mt-2 text-xs text-[#8f9bbd]">
+            <div className="rounded-[12px] border border-dashed border-[rgba(215,224,242,0.12)] py-8 text-center">
+              <Bookmark className="mx-auto h-6 w-6 text-[#9BA3B5]/50" />
+              <p className="mt-2 text-xs text-[#9BA3B5]">
                 No saved presets yet. Save your active mods above to create one.
               </p>
             </div>
@@ -147,34 +148,36 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
             presets.map((preset) => (
               <div
                 key={preset.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/80 px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] px-4 py-3"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="truncate font-serif text-sm font-semibold text-[#dfe6f6]">
+                    <span className="truncate text-sm font-semibold text-[#ECEFF6]">
                       {preset.name}
                     </span>
-                    <span className="rounded-full border border-[#e5c17b]/25 bg-[#e5c17b]/10 px-2 py-0.5 text-[10px] font-medium text-[#e5c17b]">
+                    <span className="rounded border border-[rgba(212,175,106,0.3)] bg-[#D4AF6A]/12 px-2 py-0.5 text-[10px] font-medium text-[#D4AF6A]">
                       {preset.enabledModIds.length} mods
                     </span>
                   </div>
                   {preset.description && (
-                    <p className="mt-0.5 truncate text-xs text-[#8f9bbd]">{preset.description}</p>
+                    <p className="mt-0.5 truncate text-xs text-[#9BA3B5]">{preset.description}</p>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => handleApply(preset.id, preset.name)}
                     disabled={busyId === preset.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#e5c17b]/35 bg-[#e5c17b]/15 px-3 py-1.5 text-xs font-medium text-[#e5c17b] transition hover:bg-[#e5c17b]/25 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/15 px-3 py-1.5 text-xs font-medium text-[#f3d999] transition hover:bg-[#D4AF6A]/25 disabled:opacity-50"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    Apply
+                    <span>Apply</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleDelete(preset.id, preset.name)}
                     disabled={busyId === preset.id}
-                    className="rounded-lg border border-[#dfe6f6]/10 p-1.5 text-[#8f9bbd] transition hover:border-[#e05263]/40 hover:bg-[#e05263]/15 hover:text-[#ff9aa6]"
+                    className="rounded-lg border border-[rgba(215,224,242,0.1)] p-1.5 text-[#9BA3B5] transition hover:border-[#E26D6D]/40 hover:bg-[#E26D6D]/15 hover:text-[#fda4af]"
                     title="Delete Preset"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

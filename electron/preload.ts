@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  AppUpdateProgress,
   DownloadProgressEvent,
   GameLiveStatus,
   GraphicsInstallProgress,
@@ -52,6 +53,8 @@ const api: SilveriumAPI = {
   autoFixMod: (modId) => ipcRenderer.invoke('mods:autoFix', modId),
   inspectModAssets: (modId) => ipcRenderer.invoke('mods:inspectAssets', modId),
   toggleOverlayWindow: (forceOpen) => ipcRenderer.invoke('overlay:toggle', forceOpen),
+  triggerModToggleKey: (params) => ipcRenderer.invoke('mods:triggerToggleKey', params),
+  syncModGbControls: (modId) => ipcRenderer.invoke('mods:syncGbControls', modId),
 
   // Loadout presets
   savePreset: (name, description) => ipcRenderer.invoke('presets:save', name, description),
@@ -75,8 +78,10 @@ const api: SilveriumAPI = {
   gbGetModDetail: (modId) => ipcRenderer.invoke('gb:getModDetail', modId),
   gbDownloadAndInstall: (params) => ipcRenderer.invoke('gb:downloadAndInstall', params),
 
-  // Cloud DB & UE5 Engine tweaks
+  // Cloud DB, App Updater & UE5 Engine tweaks
   syncCloudDb: () => ipcRenderer.invoke('cloud:syncDb'),
+  checkAppUpdate: () => ipcRenderer.invoke('updater:check'),
+  installAppUpdate: () => ipcRenderer.invoke('updater:install'),
   getUe5Tweaks: () => ipcRenderer.invoke('ue5:getTweaks'),
   applyUe5Tweaks: (tweakIds) => ipcRenderer.invoke('ue5:applyTweaks', tweakIds),
   restoreUe5ConfigBackup: () => ipcRenderer.invoke('ue5:restoreBackup'),
@@ -122,6 +127,15 @@ const api: SilveriumAPI = {
     ipcRenderer.on('graphics:progress', handler);
     return () => {
       ipcRenderer.removeListener('graphics:progress', handler);
+    };
+  },
+  onAppUpdateProgress: (cb) => {
+    const handler = (_event: Electron.IpcRendererEvent, evt: AppUpdateProgress) => {
+      cb(evt);
+    };
+    ipcRenderer.on('updater:progress', handler);
+    return () => {
+      ipcRenderer.removeListener('updater:progress', handler);
     };
   },
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Box, FolderGit2, ShieldCheck, Sparkles, X, Zap } from 'lucide-react';
+import { BookOpen, CloudDownload, FolderGit2, ShieldCheck, Sparkles, X, Zap } from 'lucide-react';
 import { useApp } from '../../state/AppContext';
 
 export function GuidesModal() {
@@ -10,57 +10,63 @@ export function GuidesModal() {
   const sections = [
     {
       icon: FolderGit2,
-      title: '1. Installing Skins (.PAK / IoStore / XXMI)',
-      body: 'Drag and drop any .zip, .7z, .rar, or .pak onto Mod Vault, or download straight from GameBanana in Discover. Silverium stages UE5 .pak/.utoc/.ucas skins into Binaries\\Win64\\SilveriumMods (preserving cooked IoStore container names) and links XXMI mods via zero-copy NTFS junctions.',
+      title: '1. Add your mods (.zip, .rar, .7z, or .pak)',
+      body: 'Click Add Mod or drag any mod archive onto Mod Vault, or click Install on any mod inside Discover. Silverium extracts .zip, .rar, and .7z files automatically without WinRAR or 7-Zip.',
     },
     {
       icon: ShieldCheck,
-      title: '2. Silver Palace 1.0.1.11+ Pak Loader & Modes',
-      body: 'In Hybrid Mode, Silverium deploys winmm.dll + SilveriumRuntime.asi to mount skins from SilveriumMods outside Content\\Paks so 1.0.1.11 sweeps never unmount your outfits. Switch to Safe Mode anytime in the top bar to remove all mod files from the game folder in 1 click.',
-    },
-    {
-      icon: Box,
-      title: '3. 3D Outfit Viewer (.GLB / .OBJ & Piece Toggles)',
-      body: 'Click "Preview" on any mod card to inspect screenshots, .dds textures, and overridden UE5 asset paths. For XXMI buffers or Blender .glb / .obj files (click "Load .GLB / .OBJ" or drag onto the viewer), you can orbit in 3D and hide/show individual outfit pieces.',
+      title: '2. Turn mods on and launch the game',
+      body: 'Make sure the top bar is set to Modded, flip the switch on the mods you want, and click Play. Switch to Vanilla anytime to play with zero mod files in your game folder.',
     },
     {
       icon: Zap,
-      title: '4. Reloading Skins In-Game',
-      body: 'UE5 .pak and .utoc/.ucas mods mount when Silver Palace boots—restart the game after toggling a .pak skin. XXMI shader mods can hot-reload live while playing using Reload (F10) or the floating [+] In-Game HUD.',
+      title: '3. Swap outfits live without restarting',
+      body: 'While the game is open, turn a new .pak skin on in Silverium or the in-game menu. Open the game menu and click Unstuck to reload your character wearing the new outfit in a few seconds.',
+    },
+    {
+      icon: BookOpen,
+      title: '4. Use outfit toggles in-game (+ key)',
+      body: 'Press + while playing to open the Silverium overlay. Open Active Toggles to see every hotkey for your active skins, click any part to toggle it, or set your own keybind. Creator menus on F7 still work normally.',
+    },
+    {
+      icon: CloudDownload,
+      title: '5. Update Silverium in one click',
+      body: 'Click Updates in the left sidebar or the gold version badge at the top. Click Update & Restart Now to install new updates inside the app without downloading a new installer each time.',
     },
     {
       icon: Sparkles,
-      title: '5. Conflict Detector & Stuck Process Cleaner',
-      body: 'If two enabled skins modify the same character or file, click "Fix Conflict" on the card to pick a winner. If Silver Palace leaves a stuck background process after closing, a 1-click cleanup banner appears automatically in Pak & Graphics.',
+      title: '6. Fix conflicts or a stuck game process',
+      body: 'If two active skins edit the same character, click Fix Conflict on the card and choose which one to keep on. Open Diagnostics if a mod causes issues, or click Close Stuck Exe if the game stays running in the background after exit.',
     },
   ];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={() => setGuidesOpen(false)}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#e5c17b]/25 bg-[#0f1324] shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.3)] bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#dfe6f6]/10 bg-[#12172a]/90 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#e5c17b]/30 bg-[#e5c17b]/10 text-[#e5c17b]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
               <BookOpen className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="font-serif text-lg font-semibold tracking-wide text-[#dfe6f6]">
-                Silverium Quick Guide
+              <h2 className="font-display text-lg font-semibold tracking-wide text-[#ECEFF6]">
+                Silverium quick guide
               </h2>
-              <p className="text-xs text-[#8f9bbd]">
-                Silver Palace 1.0.1.11+ Pak Loader, 3D Outfit Viewer &amp; Safe Mode
+              <p className="text-xs text-[#9BA3B5]">
+                Simple steps for installing mods, toggles, and updates
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setGuidesOpen(false)}
-            className="rounded-lg p-1.5 text-[#8f9bbd] transition hover:bg-white/5 hover:text-[#dfe6f6]"
+            className="rounded-lg p-1.5 text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#ECEFF6]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -72,24 +78,25 @@ export function GuidesModal() {
             return (
               <div
                 key={sec.title}
-                className="rounded-xl border border-[#dfe6f6]/10 bg-[#12172a]/70 p-4"
+                className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] p-4"
               >
-                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#e5c17b]">
+                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#D4AF6A]">
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span className="font-serif tracking-wide">{sec.title}</span>
+                  <span>{sec.title}</span>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#b8c4e0]">{sec.body}</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#9BA3B5]">{sec.body}</p>
               </div>
             );
           })}
         </div>
 
-        <div className="flex items-center justify-end border-t border-[#dfe6f6]/10 bg-[#090b14]/60 px-6 py-3">
+        <div className="flex items-center justify-end border-t border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-6 py-3">
           <button
+            type="button"
             onClick={() => setGuidesOpen(false)}
-            className="rounded-lg bg-gradient-to-r from-[#c89b4b] to-[#e5c17b] px-4 py-1.5 text-xs font-semibold text-[#090b14] transition hover:brightness-110"
+            className="rounded-lg bg-gradient-to-r from-[#DEC082] to-[#C49B52] px-4 py-1.5 text-xs font-bold text-[#0D0E12] transition hover:brightness-105"
           >
-            Got It
+            Got it
           </button>
         </div>
       </div>

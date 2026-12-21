@@ -4,6 +4,7 @@ import * as crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { path7za } from '7zip-bin';
+import { createExtractorFromData } from 'node-unrar-js';
 import chokidar, { type FSWatcher } from 'chokidar';
 import type {
   CharacterDef,
@@ -37,9 +38,16 @@ import {
 import {
   deployBundledPakRuntime,
   getCachedGameStatus,
+  pulseGameKey,
   triggerF10Reload,
   withdrawBundledPakRuntime,
 } from './liveReload';
+import { syncCustomModToggleShortcuts } from './overlayWindow';
+import {
+  inferModVersionFromDir,
+  scanModPakToggles,
+  stripHtmlToText,
+} from './pakToggleScanner';
 import { syncPatternsToDisk } from './runtimePatterns';
 import {
   importReshadePresetFile,
@@ -465,7 +473,14 @@ function buildSnapshot(config?: SilveriumConfig): LibrarySnapshot {
   };
 }
 
+function syncToggleShortcutsSafe(mods: ModItem[]): void {
+  syncCustomModToggleShortcuts(mods, (originalKey) => {
+    void pulseGameKey(originalKey);
+  });
+}
+
 function notifyLibraryUpdated(snapshot: LibrarySnapshot): void {
+  syncToggleShortcutsSafe(snapshot.mods);
   if (onLibraryChangedCallback) {
     onLibraryChangedCallback(snapshot);
   }
@@ -513,6 +528,20 @@ export function getLibrary(): LibrarySnapshot {
     didInitialEmptyScan = true;
     return scanDisk();
   }
+  let migrated = false;
+  for (const mod of db.mods) {
+    if (mod.pakToggles === undefined) {
+      mod.pakToggles = scanModPakToggles(mod.sourcePath);
+      if (!mod.version) {
+        const v = inferModVersionFromDir(mod.sourcePath, mod.folderName);
+        if (v) mod.version = v;
+      }
+      migrated = true;
+    }
+  }
+  if (migrated) {
+    saveLibraryDb(db);
+  }
   return buildSnapshot(cfg);
 }
 
@@ -553,6 +582,9 @@ export function scanDisk(): LibrarySnapshot {
     const backupDir = path.join(getBackupsDir(), modId);
     const hasBackup = fs.existsSync(backupDir);
 
+    const pakToggles = scanModPakToggles(sourcePath, existing?.pakToggles);
+    const inferredVersion = existing?.version || inferModVersionFromDir(sourcePath, folderName);
+
     if (existing) {
       nextMods.push({
         ...existing,
@@ -561,6 +593,8 @@ export function scanDisk(): LibrarySnapshot {
         sizeBytes,
         shaderHashes,
         iniKeybinds,
+        pakToggles,
+        ...(inferredVersion ? { version: inferredVersion } : {}),
         hasBackup,
         thumbnailUrl: existing.thumbnailUrl || findLocalPreviewImage(sourcePath),
         updatedAt: new Date().toISOString(),
@@ -583,9 +617,11 @@ export function scanDisk(): LibrarySnapshot {
         locked: false,
         sizeBytes,
         tags: format === 'xxmi' ? ['XXMI'] : format === 'ue5-pak' ? ['UE5 PAK'] : [],
+        ...(inferredVersion ? { version: inferredVersion } : {}),
         thumbnailUrl: findLocalPreviewImage(sourcePath),
         shaderHashes,
         iniKeybinds,
+        pakToggles,
         hasBackup,
         installedAt: now,
         updatedAt: now,
@@ -863,22 +899,172 @@ export function generateCharacterFolders(): { created: number; basePath: string 
   return { created, basePath };
 }
 
+function detectArchiveKind(archivePath: string): 'rar' | 'zip' | '7z' | 'other' {
+  try {
+    const fd = fs.openSync(archivePath, 'r');
+    const head = Buffer.alloc(8);
+    const bytesRead = fs.readSync(fd, head, 0, 8, 0);
+    fs.closeSync(fd);
+    if (bytesRead >= 6) {
+      // RAR4 / RAR5 signature: "Rar!\x1a\x07"
+      if (
+        head[0] === 0x52 &&
+        head[1] === 0x61 &&
+        head[2] === 0x72 &&
+        head[3] === 0x21 &&
+        head[4] === 0x1a &&
+        head[5] === 0x07
+      ) {
+        return 'rar';
+      }
+      // 7z signature: "7z\xbc\xaf\x27\x1c"
+      if (
+        head[0] === 0x37 &&
+        head[1] === 0x7a &&
+        head[2] === 0xbc &&
+        head[3] === 0xaf &&
+        head[4] === 0x27 &&
+        head[5] === 0x1c
+      ) {
+        return '7z';
+      }
+    }
+    if (bytesRead >= 4) {
+      // ZIP local header (PK\x03\x04) or empty archive (PK\x05\x06)
+      if (
+        head[0] === 0x50 &&
+        head[1] === 0x4b &&
+        ((head[2] === 0x03 && head[3] === 0x04) || (head[2] === 0x05 && head[3] === 0x06))
+      ) {
+        return 'zip';
+      }
+    }
+  } catch {
+    // fall back to extension
+  }
+  const ext = path.extname(archivePath).toLowerCase();
+  if (ext === '.rar') return 'rar';
+  if (ext === '.zip') return 'zip';
+  if (ext === '.7z') return '7z';
+  return 'other';
+}
+
+let cachedUnrarWasm: ArrayBuffer | null | undefined;
+function loadUnrarWasmBinary(): ArrayBuffer | undefined {
+  if (cachedUnrarWasm !== undefined) {
+    return cachedUnrarWasm ?? undefined;
+  }
+  try {
+    const pkgEntry = require.resolve('node-unrar-js');
+    const candidates = [
+      path.join(path.dirname(pkgEntry), 'js', 'unrar.wasm').replace('app.asar', 'app.asar.unpacked'),
+      path.join(path.dirname(pkgEntry), 'js', 'unrar.wasm'),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        const b = fs.readFileSync(p);
+        cachedUnrarWasm = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+        return cachedUnrarWasm;
+      }
+    }
+  } catch {
+    // let node-unrar-js resolve default wasm path
+  }
+  cachedUnrarWasm = null;
+  return undefined;
+}
+
+async function extractRarInProcess(archivePath: string, destDir: string): Promise<void> {
+  const raw = await fs.promises.readFile(archivePath);
+  const data = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+  const wasmBinary = loadUnrarWasmBinary();
+  const extractor = await createExtractorFromData({
+    data,
+    ...(wasmBinary ? { wasmBinary } : {}),
+  });
+  const extracted = extractor.extract();
+  const resolvedRoot = path.resolve(destDir);
+  let count = 0;
+
+  for (const file of extracted.files) {
+    const rel = String(file.fileHeader.name || '').replace(/^[\\/]+/, '');
+    if (!rel) continue;
+    const targetPath = path.resolve(resolvedRoot, rel);
+    if (
+      targetPath !== resolvedRoot &&
+      !targetPath.startsWith(resolvedRoot + path.sep)
+    ) {
+      continue;
+    }
+    if (file.fileHeader.flags.directory) {
+      await fs.promises.mkdir(targetPath, { recursive: true });
+      count += 1;
+    } else if (file.extraction) {
+      await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+      await fs.promises.writeFile(targetPath, file.extraction);
+      count += 1;
+    }
+  }
+
+  if (count === 0) {
+    throw new Error('RAR archive contained no extractable files.');
+  }
+}
+
 async function extractArchive(archivePath: string, destDir: string): Promise<void> {
   ensureDirSync(destDir);
-  const ext = path.extname(archivePath).toLowerCase();
-  const bundled7z = getBundled7zPath();
+  const kind = detectArchiveKind(archivePath);
+  const cfg = loadConfig();
+  const bundled7z = getBundled7zPath(cfg.launcherPath);
   const resolvedPath7za = path7za.replace('app.asar', 'app.asar.unpacked');
+  const systemTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 
-  const candidates =
-    ext === '.rar'
-      ? [bundled7z, resolvedPath7za, path7za].filter((p): p is string =>
-          Boolean(p && fs.existsSync(p))
-        )
-      : [resolvedPath7za, path7za, bundled7z].filter((p): p is string =>
-          Boolean(p && fs.existsSync(p))
-        );
+  const errors: string[] = [];
 
-  let lastError: unknown;
+  if (kind === 'rar') {
+    // 1. In-process UnRAR WASM (supports RAR4 & RAR5, no external tools or CJK path issues)
+    try {
+      await extractRarInProcess(archivePath, destDir);
+      return;
+    } catch (err) {
+      errors.push(`UnRAR: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    // 2. Full 7z.exe (with 7z.dll RAR codec; never use 7za.exe which lacks RAR support)
+    if (bundled7z && fs.existsSync(bundled7z)) {
+      try {
+        await execFileAsync(bundled7z, ['x', archivePath, `-o${destDir}`, '-y'], {
+          windowsHide: true,
+          timeout: 120000,
+        });
+        return;
+      } catch (err) {
+        errors.push(`7z: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // 3. Windows bsdtar fallback
+    if (fs.existsSync(systemTar)) {
+      try {
+        await execFileAsync(systemTar, ['-xf', archivePath, '-C', destDir], {
+          windowsHide: true,
+          timeout: 120000,
+        });
+        return;
+      } catch (err) {
+        errors.push(`tar: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    throw new Error(
+      `Failed to extract RAR archive "${path.basename(archivePath)}": ${errors.join(' | ')}`
+    );
+  }
+
+  const candidates = [resolvedPath7za, path7za, bundled7z].filter((p): p is string =>
+    Boolean(p && fs.existsSync(p))
+  );
+
   for (const bin of candidates) {
     try {
       await execFileAsync(bin, ['x', archivePath, `-o${destDir}`, '-y'], {
@@ -887,28 +1073,42 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
       });
       return;
     } catch (err) {
-      lastError = err;
+      errors.push(`${path.basename(bin)}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  if (ext === '.zip') {
-    const srcEsc = archivePath.replace(/'/g, "''");
-    const dstEsc = destDir.replace(/'/g, "''");
-    const encoded = Buffer.from(
-      `Expand-Archive -LiteralPath '${srcEsc}' -DestinationPath '${dstEsc}' -Force`,
-      'utf16le'
-    ).toString('base64');
-    await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
-      windowsHide: true,
-      timeout: 120000,
-    });
-    return;
+  if (kind === 'zip') {
+    try {
+      const srcEsc = archivePath.replace(/'/g, "''");
+      const dstEsc = destDir.replace(/'/g, "''");
+      const encoded = Buffer.from(
+        `Expand-Archive -LiteralPath '${srcEsc}' -DestinationPath '${dstEsc}' -Force`,
+        'utf16le'
+      ).toString('base64');
+      await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+        windowsHide: true,
+        timeout: 120000,
+      });
+      return;
+    } catch (err) {
+      errors.push(`Expand-Archive: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (fs.existsSync(systemTar)) {
+    try {
+      await execFileAsync(systemTar, ['-xf', archivePath, '-C', destDir], {
+        windowsHide: true,
+        timeout: 120000,
+      });
+      return;
+    } catch (err) {
+      errors.push(`tar: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   throw new Error(
-    `Failed to extract archive "${path.basename(archivePath)}": ${
-      lastError instanceof Error ? lastError.message : String(lastError)
-    }`
+    `Failed to extract archive "${path.basename(archivePath)}": ${errors.join(' | ')}`
   );
 }
 
@@ -1198,6 +1398,8 @@ export async function installModArchive(
     authorName?: string;
     gbModId?: number;
     thumbnailUrl?: string;
+    version?: string;
+    descriptionHtml?: string;
   }
 ): Promise<ModItem> {
   const cfg = loadConfig();
@@ -1265,9 +1467,22 @@ export async function installModArchive(
 
     copyDirectorySync(contentRoot, destDir);
 
+    if (meta?.descriptionHtml) {
+      try {
+        const plainDesc = stripHtmlToText(meta.descriptionHtml);
+        if (plainDesc) {
+          fs.writeFileSync(path.join(destDir, 'README.silverium.txt'), plainDesc, 'utf-8');
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+
     const modId = `mod-${crypto.randomBytes(6).toString('hex')}`;
     const format = detectModFormat(destDir);
     const { shaderHashes, iniKeybinds } = parseModIniFiles(modId, destDir);
+    const pakToggles = scanModPakToggles(destDir);
+    const inferredVersion = meta?.version || inferModVersionFromDir(destDir, baseDisplayName);
     const sizeBytes = calculateDirSize(destDir);
 
     let resolvedCharId = characterId;
@@ -1313,10 +1528,12 @@ export async function installModArchive(
         ...(meta?.gbModId ? ['GameBanana'] : []),
       ],
       author: meta?.authorName,
+      ...(inferredVersion ? { version: inferredVersion } : {}),
       gbModId: meta?.gbModId,
       thumbnailUrl: meta?.thumbnailUrl || findLocalPreviewImage(destDir),
       shaderHashes,
       iniKeybinds,
+      pakToggles,
       hasBackup: false,
       installedAt: now,
       updatedAt: now,
@@ -1513,6 +1730,7 @@ export async function updateModMeta(
       | 'notes'
       | 'characterId'
       | 'category'
+      | 'pakToggles'
     >
   >
 ): Promise<LibrarySnapshot> {
@@ -1537,6 +1755,32 @@ export async function updateModMeta(
     }
     saveLibraryDb(db);
   }
+  const snapshot = buildSnapshot(cfg);
+  notifyLibraryUpdated(snapshot);
+  return snapshot;
+}
+
+export async function syncModGbControls(modId: string): Promise<LibrarySnapshot> {
+  const cfg = loadConfig();
+  const db = loadLibraryDb(cfg);
+  const mod = db.mods.find((m) => m.id === modId);
+  if (!mod || !mod.gbModId) {
+    return buildSnapshot(cfg);
+  }
+  const { gbGetModDetail } = await import('./gamebanana');
+  const detail = await gbGetModDetail(mod.gbModId);
+  if (detail.descriptionHtml && fs.existsSync(mod.sourcePath)) {
+    const plain = stripHtmlToText(detail.descriptionHtml);
+    if (plain) {
+      fs.writeFileSync(path.join(mod.sourcePath, 'README.silverium.txt'), plain, 'utf-8');
+    }
+  }
+  if (!mod.version && detail.version) {
+    mod.version = /^v/i.test(detail.version) ? detail.version : `v${detail.version}`;
+  }
+  mod.pakToggles = scanModPakToggles(mod.sourcePath, mod.pakToggles);
+  mod.updatedAt = new Date().toISOString();
+  saveLibraryDb(db);
   const snapshot = buildSnapshot(cfg);
   notifyLibraryUpdated(snapshot);
   return snapshot;

@@ -7,6 +7,9 @@ import {
   ImagePlus,
   Keyboard,
   Lock,
+  Play,
+  Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Star,
@@ -15,7 +18,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { CharacterDef, ModClash, ModItem } from '../../../shared/types';
+import type { CharacterDef, ModClash, ModItem, ModToggleAction } from '../../../shared/types';
 import { useApp } from '../../state/AppContext';
 
 interface ModIniDrawerProps {
@@ -58,8 +61,16 @@ export function ModIniDrawer({
   const [draftKeys, setDraftKeys] = useState<Record<string, { key: string; activeValue?: string }>>(
     {}
   );
+  const [metaName, setMetaName] = useState('');
+  const [metaVersion, setMetaVersion] = useState('');
+  const [metaNotes, setMetaNotes] = useState('');
+  const [savingMeta, setSavingMeta] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncingGb, setSyncingGb] = useState(false);
+  const [newToggleLabel, setNewToggleLabel] = useState('');
+  const [newToggleKey, setNewToggleKey] = useState('');
+  const [capturingOverrideId, setCapturingOverrideId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -69,11 +80,101 @@ export function ModIniDrawer({
       initial[kb.id] = { key: kb.key, activeValue: kb.activeValue };
     }
     setDraftKeys(initial);
+    setMetaName(mod.name || '');
+    setMetaVersion(mod.version || '');
+    setMetaNotes(mod.notes || '');
   }, [mod]);
 
   if (!mod) return null;
 
   const locChar = localizeChar(character);
+  const metaDirty =
+    metaName.trim() !== (mod.name || '') ||
+    metaVersion.trim() !== (mod.version || '') ||
+    metaNotes.trim() !== (mod.notes || '');
+
+  const handleSaveMeta = async () => {
+    const cleanName = metaName.trim() || mod.name;
+    setSavingMeta(true);
+    try {
+      await window.silverium.updateModMeta(mod.id, {
+        name: cleanName,
+        version: metaVersion.trim() || undefined,
+        notes: metaNotes.trim() || undefined,
+      });
+      await refreshLibrary();
+      notify(`${t('save')}: ${cleanName}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save mod metadata', 'error');
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
+  const handleSyncGbControls = async () => {
+    if (!mod.gbModId) return;
+    setSyncingGb(true);
+    try {
+      await window.silverium.syncModGbControls(mod.id);
+      await refreshLibrary();
+      notify(`Synced controls for ${mod.name}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to sync from GameBanana', 'error');
+    } finally {
+      setSyncingGb(false);
+    }
+  };
+
+  const handleTriggerPakKey = async (action: ModToggleAction) => {
+    try {
+      const res = await window.silverium.triggerModToggleKey({
+        modId: mod.id,
+        key: action.originalKey,
+      });
+      if (!res?.ok) {
+        notify(res?.error || `Could not send ${action.originalKey}`, 'warning');
+      } else {
+        notify(`${action.label} (${action.originalKey})`, 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to trigger toggle key', 'error');
+    }
+  };
+
+  const handleSavePakOverride = async (actionId: string, customKey: string) => {
+    const next = (mod.pakToggles || []).map((a) =>
+      a.id === actionId ? { ...a, customKey: customKey || undefined } : a
+    );
+    await window.silverium.updateModMeta(mod.id, { pakToggles: next });
+    await refreshLibrary();
+    setCapturingOverrideId(null);
+    notify(customKey ? `Override key set: ${customKey}` : 'Override cleared', 'info');
+  };
+
+  const handleAddPakToggle = async () => {
+    const key = newToggleKey.trim();
+    if (!key) return;
+    const label = newToggleLabel.trim() || `Toggle (${key})`;
+    const entry: ModToggleAction = {
+      id: `custom-${Date.now().toString(36)}`,
+      label,
+      originalKey: key,
+      kind: /menu|wardrobe|hud|ui/i.test(label) ? 'menu' : 'part',
+      source: 'custom',
+    };
+    const next = [...(mod.pakToggles || []), entry];
+    await window.silverium.updateModMeta(mod.id, { pakToggles: next });
+    await refreshLibrary();
+    setNewToggleLabel('');
+    setNewToggleKey('');
+    notify(`Added "${label}" (${key})`, 'success');
+  };
+
+  const handleRemovePakToggle = async (actionId: string) => {
+    const next = (mod.pakToggles || []).filter((a) => a.id !== actionId);
+    await window.silverium.updateModMeta(mod.id, { pakToggles: next });
+    await refreshLibrary();
+  };
 
   const handleSaveKeybind = async (kbId: string) => {
     const kb = mod.iniKeybinds.find((item) => item.id === kbId);
@@ -375,6 +476,200 @@ export function ModIniDrawer({
               <Trash2 className="h-3.5 w-3.5 text-[#E26D6D]" />
               <span>{t('deleteMod')}</span>
             </button>
+          </div>
+
+          {/* Identity, Rename & Multi-Version Editor */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSaveMeta();
+            }}
+            className="rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-3.5 space-y-2.5"
+          >
+            <div className="grid grid-cols-[1fr_92px] gap-2">
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5E6576]">
+                  {t('modDisplayName')}
+                </span>
+                <input
+                  type="text"
+                  value={metaName}
+                  onChange={(e) => setMetaName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5E6576]">
+                  {t('modVersionTag')}
+                </span>
+                <input
+                  type="text"
+                  value={metaVersion}
+                  onChange={(e) => setMetaVersion(e.target.value)}
+                  placeholder="v1.0"
+                  className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2 py-1.5 font-mono text-xs text-[#f3d999] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]"
+                />
+              </label>
+            </div>
+            <div className="flex items-end gap-2">
+              <label className="block flex-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5E6576]">
+                  {t('modNotes')}
+                </span>
+                <input
+                  type="text"
+                  value={metaNotes}
+                  onChange={(e) => setMetaNotes(e.target.value)}
+                  placeholder="Variant note, changelog, or reminder..."
+                  className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={!metaDirty || savingMeta}
+                className={`inline-flex h-[32px] shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-semibold transition ${
+                  metaDirty
+                    ? 'btn-gold'
+                    : 'border border-[rgba(215,224,242,0.08)] bg-[#111318] text-[#5E6576] cursor-not-allowed'
+                }`}
+              >
+                <Save className="h-3 w-3" />
+                <span>{savingMeta ? '...' : t('save')}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Universal In-Game Toggles (.PAK & Creator Menus) */}
+          <div className="space-y-2.5 pt-2 border-t border-[rgba(215,224,242,0.07)]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Keyboard className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                <span className="text-xs font-semibold text-[#ECEFF6]">
+                  Universal Toggles ({mod.pakToggles?.length ?? 0})
+                </span>
+              </div>
+              {mod.gbModId && (
+                <button
+                  type="button"
+                  disabled={syncingGb}
+                  onClick={() => void handleSyncGbControls()}
+                  className="btn-obsidian inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium"
+                >
+                  <RefreshCw className={`h-3 w-3 text-[#D4AF6A] ${syncingGb ? 'animate-spin' : ''}`} />
+                  <span>Sync GB</span>
+                </button>
+              )}
+            </div>
+
+            {(mod.pakToggles?.length ?? 0) > 0 && (
+              <div className="space-y-1.5">
+                {(mod.pakToggles || []).map((action) => {
+                  const capturing = capturingOverrideId === action.id;
+                  return (
+                    <div
+                      key={action.id}
+                      className="flex items-center gap-1.5 rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleTriggerPakKey(action)}
+                        title="Send toggle key to Silver Palace"
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-[rgba(212,175,106,0.3)] bg-[#111318] px-2.5 py-1 text-left text-[11px] text-[#ECEFF6] hover:border-[#D4AF6A]"
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Play className="h-2.5 w-2.5 shrink-0 text-[#D4AF6A]" />
+                          <span className="truncate">{action.label}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-[#D4AF6A]">
+                          {action.originalKey}
+                        </span>
+                      </button>
+
+                      {capturing ? (
+                        <input
+                          autoFocus
+                          readOnly
+                          type="text"
+                          placeholder="Press key"
+                          onBlur={() => setCapturingOverrideId(null)}
+                          onKeyDown={(e) => {
+                            e.preventDefault();
+                            const k = e.key;
+                            if (k === 'Control' || k === 'Shift' || k === 'Alt' || k === 'Meta') return;
+                            if (k === 'Backspace' || k === 'Delete') {
+                              void handleSavePakOverride(action.id, '');
+                              return;
+                            }
+                            const mods: string[] = [];
+                            if (e.ctrlKey) mods.push('Ctrl');
+                            if (e.altKey) mods.push('Alt');
+                            if (e.shiftKey && !(k.length === 1 && /^[!@#$%^&*()_+{}|:"<>?~]$/.test(k))) {
+                              mods.push('Shift');
+                            }
+                            let base = k;
+                            if (k === 'ArrowUp') base = 'Up';
+                            else if (k === 'ArrowDown') base = 'Down';
+                            else if (k === 'ArrowLeft') base = 'Left';
+                            else if (k === 'ArrowRight') base = 'Right';
+                            else if (k === ' ') base = 'Space';
+                            else if (k.length === 1) base = k.toUpperCase();
+                            void handleSavePakOverride(action.id, [...mods, base].join('+'));
+                          }}
+                          className="w-20 rounded-md border border-[#D4AF6A] bg-[#0D0E12] px-1.5 py-1 text-center font-mono text-[10px] text-[#f3d999] outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setCapturingOverrideId(action.id)}
+                          title={t('overrideKey')}
+                          className={`shrink-0 rounded-md border px-2 py-1 font-mono text-[10px] transition ${
+                            action.customKey
+                              ? 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac]'
+                              : 'border-[rgba(215,224,242,0.09)] bg-[#0D0E12] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]'
+                          }`}
+                        >
+                          {action.customKey || 'Rebind'}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => void handleRemovePakToggle(action.id)}
+                        className="rounded p-1 text-[#5E6576] hover:text-[#E26D6D]"
+                        title="Remove toggle"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newToggleLabel}
+                onChange={(e) => setNewToggleLabel(e.target.value)}
+                placeholder="Label (e.g. Royal Menu)"
+                className="min-w-0 flex-1 rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-[11px] text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+              />
+              <input
+                type="text"
+                value={newToggleKey}
+                onChange={(e) => setNewToggleKey(e.target.value)}
+                placeholder="F7"
+                className="w-16 rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2 py-1.5 text-center font-mono text-[11px] text-[#f3d999] outline-none focus:border-[#D4AF6A]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleAddPakToggle()}
+                className="btn-obsidian inline-flex h-[30px] shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium"
+              >
+                <Plus className="h-3 w-3 text-[#D4AF6A]" />
+                <span>Add</span>
+              </button>
+            </div>
           </div>
 
           {/* Inline .INI Keybinds Section */}

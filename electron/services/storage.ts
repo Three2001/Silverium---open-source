@@ -117,17 +117,50 @@ export function fromMediaUrl(mediaUrl: string): string | null {
   }
 }
 
-export function getBundled7zPath(): string | null {
-  const direct = path.join(DEFAULT_LAUNCHER_ROOT, '1.2.8.2345', '7z.exe');
-  if (fs.existsSync(direct)) return direct;
+export function getBundled7zPath(launcherPathHint?: string): string | null {
+  const directCandidates: string[] = [
+    path.join(DEFAULT_LAUNCHER_ROOT, '1.2.8.2345', '7z.exe'),
+    'C:\\Program Files\\7-Zip\\7z.exe',
+    'C:\\Program Files (x86)\\7-Zip\\7z.exe',
+  ];
 
-  if (fs.existsSync(DEFAULT_LAUNCHER_ROOT)) {
+  const scanRoots: string[] = [];
+  if (launcherPathHint) {
     try {
-      const entries = fs.readdirSync(DEFAULT_LAUNCHER_ROOT, { withFileTypes: true });
+      const resolved = path.resolve(launcherPathHint);
+      const hintDir =
+        fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+          ? path.dirname(resolved)
+          : resolved;
+      directCandidates.unshift(path.join(hintDir, '7z.exe'));
+      scanRoots.push(hintDir);
+      const parent = path.dirname(hintDir);
+      if (parent && parent !== hintDir) {
+        directCandidates.unshift(path.join(parent, '7z.exe'));
+        scanRoots.push(parent);
+      }
+    } catch {
+      // ignore invalid hint path
+    }
+  }
+  scanRoots.push(DEFAULT_LAUNCHER_ROOT);
+
+  for (const cand of directCandidates) {
+    try {
+      if (fs.existsSync(cand)) return cand;
+    } catch {
+      // ignore permission errors
+    }
+  }
+
+  for (const root of scanRoots) {
+    try {
+      if (!fs.existsSync(root)) continue;
+      const entries = fs.readdirSync(root, { withFileTypes: true });
       for (const entry of entries) {
-        if (entry.isDirectory()) {          const candidate = path.join(DEFAULT_LAUNCHER_ROOT, entry.name, '7z.exe');
-          if (fs.existsSync(candidate)) return candidate;
-        }
+        if (!entry.isDirectory()) continue;
+        const candidate = path.join(root, entry.name, '7z.exe');
+        if (fs.existsSync(candidate)) return candidate;
       }
     } catch {
       // ignore permission errors
@@ -692,8 +725,40 @@ export function detectSilverPalacePaths(
   return detected;
 }
 
+let configCache: { filePath: string; stamp: string | null; loadedAt: number; value: SilveriumConfig } | null = null;
+
+function getConfigStamp(filePath: string): string | null {
+  try {
+    const stat = fs.statSync(filePath);
+    return `${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
 export function loadConfig(): SilveriumConfig {
   const cfgPath = getConfigPath();
+  const stamp = getConfigStamp(cfgPath);
+  if (
+    configCache &&
+    stamp !== null &&
+    configCache.filePath === cfgPath &&
+    configCache.stamp === stamp &&
+    Date.now() - configCache.loadedAt < 30_000
+  ) {
+    return structuredClone(configCache.value);
+  }
+  const value = loadConfigUncached(cfgPath);
+  configCache = {
+    filePath: cfgPath,
+    stamp: getConfigStamp(cfgPath),
+    loadedAt: Date.now(),
+    value: structuredClone(value),
+  };
+  return value;
+}
+
+function loadConfigUncached(cfgPath: string): SilveriumConfig {
   if (fs.existsSync(cfgPath)) {
     try {
       const raw = fs.readFileSync(cfgPath, 'utf-8');
@@ -802,6 +867,7 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
   }
 
   atomicWriteJsonSync(getConfigPath(), next);
+  configCache = null;
   return next;
 }
 

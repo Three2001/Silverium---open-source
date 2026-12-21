@@ -47,7 +47,7 @@ function findFileRecursive(dir, predicate) {
 
 async function downloadAndExtractZip(url, destDir) {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'Silverium-Builder/1.6.0' },
+    headers: { 'User-Agent': 'Silverium-Builder/1.7.0' },
     redirect: 'follow',
   });
   if (!res.ok) {
@@ -124,7 +124,7 @@ async function ensureNativePakRuntime() {
       for (const url of candidateUrls) {
         try {
           const res = await fetch(url, {
-            headers: { 'User-Agent': 'Silverium-Builder/1.6.0' },
+            headers: { 'User-Agent': 'Silverium-Builder/1.7.0' },
             redirect: 'follow',
           });
           if (res.ok) {
@@ -158,7 +158,7 @@ const sharedConfig = {
   platform: 'node',
   target: 'node20',
   format: 'cjs',
-  external: ['electron', '7zip-bin'],
+  external: ['electron', '7zip-bin', 'node-unrar-js'],
   sourcemap: true,
   logLevel: 'info',
 };
