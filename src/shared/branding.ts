@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.7.0',
+  version: '1.7.1',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,16 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.7.1',
+    date: '2026-12-21',
+    title: 'Instant Hardlink Pak Shield, Force-Close Repair & Loader Diagnostics',
+    highlights: [
+      'Atomic Hardlink Launch Shield: Stages winmm.dll and SilveriumRuntime.asi in a same-volume .silverium-runtime cache and restores deleted files via NTFS hardlinks in under 1 ms to eliminate the 7.92 MB copy race that caused Silver Palace to fall back to System32 winmm.dll.',
+      '1-Click Force Close & Repair Loader: Clicking Verify/Repair while Silver Palace is stuck in Standby force-closes game and bootstrapper processes, removes conflicting files, grants Binaries\\Win64 ACLs even when Silverium runs elevated, strips Zone.Identifier blocks, and adds a Windows Security exclusion automatically.',
+      'Accurate Diagnostics & Path Auto-Heal: Detects Smart App Control enforcement, System32 winmm.dll fallback, blocked .asi loads, and dual-install Launcher binding mismatches using elevation-proof process path probing.',
+    ],
+  },
   {
     version: '1.7.0',
     date: '2026-12-21',

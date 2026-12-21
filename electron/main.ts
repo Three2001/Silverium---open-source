@@ -411,9 +411,13 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('mods:getPakLoaderStatus', () => getPakLoaderStatus());
   ipcMain.handle('mods:deployPakRuntime', async () => {
+    const res = await deployBundledPakRuntime(undefined, {
+      forceCloseGame: true,
+      fullRepair: true,
+    });
     await ensureActiveModsStaged();
-    const res = await deployBundledPakRuntime();
-    sendToRenderer('game:status', getCachedGameStatus());
+    sendToRenderer('mods:updated', getLibrary());
+    sendToRenderer('game:status', await queryGameStatus(true));
     return res;
   });
 

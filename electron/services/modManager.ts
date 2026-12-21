@@ -69,6 +69,7 @@ const PROTECTED_WIN64_FILES = new Set([
   'tbb12.dll',
   'tbbmalloc.dll',
   'winmm.dll',
+  '.silverium-runtime',
   'silveriumruntime.asi',
   'silveriumpatterns.json',
   'silveriumruntime.json',

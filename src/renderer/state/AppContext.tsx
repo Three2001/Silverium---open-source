@@ -283,12 +283,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const freshStatus = await window.silverium.getGameStatus();
       if (freshStatus) setGameStatus(freshStatus);
       if (res.ok) {
-        notify(
-          `Deployed Silverium Pak Runtime (${res.deployedFiles.length} file${
+        const parts: string[] = [];
+        if (res.closedCount && res.closedCount > 0) {
+          parts.push(`Closed Silver Palace (${res.closedCount})`);
+        }
+        if (res.switchedGamePath) {
+          parts.push(`Updated game path to ${res.switchedGamePath}`);
+        }
+        parts.push(
+          `Verified ${res.deployedFiles.length} runtime file${
             res.deployedFiles.length === 1 ? '' : 's'
-          }) to Binaries\\Win64.`,
-          'success'
+          } in Binaries\\Win64`
         );
+        if (res.defenderExcluded) {
+          parts.push('added Windows Security exclusion');
+        }
+        if (res.smartAppControlBlocked) {
+          parts.push(
+            'WARNING: Windows Smart App Control is enforced and blocks unsigned .dll/.asi loaders'
+          );
+          notify(`${parts.join(' • ')}.`, 'warning');
+        } else {
+          notify(`${parts.join(' • ')}.`, 'success');
+        }
       } else {
         notify(res.error || 'Could not deploy Pak Runtime.', 'warning');
       }

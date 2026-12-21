@@ -551,9 +551,12 @@ export function LiveEngineView() {
                       <ShieldCheck className="h-3.5 w-3.5" />
                     )}
                     <span>
-                      {pakStatus?.canLoadUnsignedPaks
-                        ? t('verifyPakLoader')
-                        : t('installPakLoader')}
+                      {(gameStatus.running && !pakStatus?.canLoadUnsignedPaks) ||
+                      pakStatus?.gameRunningUnattached
+                        ? t('forceRepairPakLoader')
+                        : pakStatus?.canLoadUnsignedPaks
+                          ? t('verifyPakLoader')
+                          : t('installPakLoader')}
                     </span>
                   </button>
                 </div>
