@@ -1,7 +1,13 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <bcrypt.h>
 #include <MinHook.h>
 #include <nlohmann/json.hpp>
+
+#ifndef UNW_FLAG_CHAININFO
+#define UNW_FLAG_CHAININFO 0x4
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -23,8 +29,9 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "1.7.0-studio";
+constexpr const char* kRuntimeVersion = "1.7.1-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
+constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
 
 constexpr const char* kBuiltinFpakPattern =
@@ -84,6 +91,10 @@ std::atomic<bool> g_shuttingDown{false};
 HWND g_gameHwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
 HANDLE g_workerThread = nullptr;
+HANDLE g_tcpThread = nullptr;
+std::atomic<uint16_t> g_studioTcpPort{0};
+std::string g_studioAuthToken;
+SOCKET g_tcpListenSock = INVALID_SOCKET;
 
 bool g_fpakPatched = false;
 bool g_iostorePatched = false;
@@ -180,6 +191,8 @@ void WriteTelemetry() {
       {"hotMountedPaks", g_hotMountedCount.load()},
       {"blockedUnmounts", g_blockedUnmountCount.load()},
       {"studioPipeReady", true},
+      {"studioTcpPort", g_studioTcpPort.load()},
+      {"studioAuthToken", g_studioAuthToken},
       {"matchedTargets", g_matchedTargets},
       {"unmatchedTargets", g_unmatchedTargets},
   };
@@ -305,7 +318,7 @@ bool ApplyBytesPatch(uintptr_t addr, const std::vector<uint8_t>& bytes) {
   return true;
 }
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
 struct UnwindInfoHdr {
   uint8_t Version : 3;
   uint8_t Flags : 5;
@@ -549,12 +562,32 @@ bool DispatchHotMountGameThread(const std::wstring& pakPath, uint32_t priority, 
   return req.mountedOk;
 }
 
+std::string GenerateSessionAuthToken() {
+  uint8_t bytes[16]{};
+  if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+    uint64_t a = GetTickCount64() ^ (static_cast<uint64_t>(GetCurrentProcessId()) << 32);
+    uint64_t b = reinterpret_cast<uintptr_t>(&bytes) ^ 0x9E3779B97F4A7C15ULL;
+    std::memcpy(bytes, &a, 8);
+    std::memcpy(bytes + 8, &b, 8);
+  }
+  std::ostringstream hex;
+  hex << std::hex << std::setfill('0');
+  for (uint8_t v : bytes) hex << std::setw(2) << static_cast<int>(v);
+  return hex.str();
+}
+
 // ============================================================================
-// BACKGROUND WORKER & NAMED PIPE SERVER (Runs OUTSIDE DllMain Loader Lock)
+// BACKGROUND WORKER & NAMED PIPE + LOOPBACK TCP SERVER (Runs OUTSIDE DllMain)
 // ============================================================================
-std::string HandleStudioCommandJson(const std::string& rawLine) {
+std::string HandleStudioCommandJson(const std::string& rawLine, bool requireAuthToken = false) {
   try {
     auto cmdObj = json::parse(rawLine);
+    if (requireAuthToken) {
+      std::string token = cmdObj.value("token", "");
+      if (g_studioAuthToken.empty() || token != g_studioAuthToken) {
+        return json{{"ok", false}, {"error", "Unauthorized studio token"}}.dump();
+      }
+    }
     std::string cmd = cmdObj.value("cmd", "ping");
 
     if (cmd == "ping" || cmd == "status") {
@@ -566,17 +599,30 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"mountedPaks", g_mountedPakCount.load()},
           {"hotMountedPaks", g_hotMountedCount.load()},
           {"nextPriority", g_hotReloadOrder.load()},
+          {"studioTcpPort", g_studioTcpPort.load()},
       };
       return res.dump();
     }
 
     if (cmd == "mount_hot") {
       std::string pakPathUtf8 = cmdObj.value("pakPath", "");
-      if (pakPathUtf8.empty()) {
-        return json{{"ok", false}, {"error", "Missing pakPath"}}.dump();
-      }
+      std::string pakRelPathUtf8 = cmdObj.value("pakRelPath", "");
+      fs::path p;
       std::error_code ec;
-      fs::path p(Utf8ToWide(pakPathUtf8));
+
+      if (!pakRelPathUtf8.empty() && !g_win64Dir.empty()) {
+        std::wstring relW = Utf8ToWide(pakRelPathUtf8);
+        std::replace(relW.begin(), relW.end(), L'/', L'\\');
+        if (relW.find(L"..") != std::wstring::npos) {
+          return json{{"ok", false}, {"error", "Invalid relative pak path"}}.dump();
+        }
+        p = (g_win64Dir / fs::path(relW)).lexically_normal();
+      } else if (!pakPathUtf8.empty()) {
+        p = fs::path(Utf8ToWide(pakPathUtf8));
+      } else {
+        return json{{"ok", false}, {"error", "Missing pakPath or pakRelPath"}}.dump();
+      }
+
       if (!fs::exists(p, ec)) {
         return json{{"ok", false}, {"error", "Pak file does not exist on disk"}}.dump();
       }
@@ -592,7 +638,7 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
       return json{
           {"ok", ok},
           {"priority", prio},
-          {"pakPath", pakPathUtf8},
+          {"pakPath", WideToUtf8(p.wstring())},
           {"error", err},
       }
           .dump();
@@ -608,11 +654,37 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
       if (!g_gameHwnd || !IsWindow(g_gameHwnd)) {
         return json{{"ok", false}, {"error", "Game window not ready"}}.dump();
       }
-      LPARAM downParam = 1 | (static_cast<LPARAM>(scan & 0xFF) << 16);
+
+      std::vector<uint32_t> mods;
+      if (cmdObj.contains("mods") && cmdObj["mods"].is_array()) {
+        for (const auto& m : cmdObj["mods"]) {
+          if (m.is_number_unsigned()) {
+            mods.push_back(m.get<uint32_t>());
+          }
+        }
+      }
+
+      for (uint32_t mvk : mods) {
+        UINT mscan = MapVirtualKeyW(mvk, MAPVK_VK_TO_VSC);
+        LPARAM mDown = 1 | (static_cast<LPARAM>(mscan & 0xFF) << 16);
+        PostMessageW(g_gameHwnd, WM_KEYDOWN, static_cast<WPARAM>(mvk), mDown);
+      }
+      if (!mods.empty()) Sleep(15);
+
+      UINT effScan = scan > 0 ? scan : MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+      LPARAM downParam = 1 | (static_cast<LPARAM>(effScan & 0xFF) << 16);
       LPARAM upParam = downParam | (1LL << 30) | (1LL << 31);
       PostMessageW(g_gameHwnd, WM_KEYDOWN, static_cast<WPARAM>(vk), downParam);
       Sleep(35);
       PostMessageW(g_gameHwnd, WM_KEYUP, static_cast<WPARAM>(vk), upParam);
+
+      if (!mods.empty()) Sleep(15);
+      for (auto it = mods.rbegin(); it != mods.rend(); ++it) {
+        UINT mscan = MapVirtualKeyW(*it, MAPVK_VK_TO_VSC);
+        LPARAM mUp = 1 | (static_cast<LPARAM>(mscan & 0xFF) << 16) | (1LL << 30) | (1LL << 31);
+        PostMessageW(g_gameHwnd, WM_KEYUP, static_cast<WPARAM>(*it), mUp);
+      }
+
       return json{{"ok", true}, {"vk", vk}}.dump();
     }
 
@@ -622,7 +694,92 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
   }
 }
 
+DWORD WINAPI StudioTcpThreadProc(LPVOID) {
+  WSADATA wsa{};
+  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+    LogLine("[StudioTCP] WSAStartup failed.");
+    return 0;
+  }
+
+  SOCKET listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (listenSock == INVALID_SOCKET) {
+    WSACleanup();
+    return 0;
+  }
+
+  BOOL reuse = TRUE;
+  setsockopt(listenSock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = htons(kPreferredStudioTcpPort);
+
+  if (bind(listenSock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
+    addr.sin_port = 0;  // Ephemeral port fallback
+    if (bind(listenSock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
+      closesocket(listenSock);
+      WSACleanup();
+      return 0;
+    }
+  }
+
+  sockaddr_in boundAddr{};
+  int boundLen = sizeof(boundAddr);
+  if (getsockname(listenSock, reinterpret_cast<sockaddr*>(&boundAddr), &boundLen) == 0) {
+    g_studioTcpPort.store(ntohs(boundAddr.sin_port));
+  }
+
+  if (listen(listenSock, 8) == SOCKET_ERROR) {
+    closesocket(listenSock);
+    g_studioTcpPort.store(0);
+    WSACleanup();
+    return 0;
+  }
+
+  g_tcpListenSock = listenSock;
+  LogLine("[StudioTCP] Listening on 127.0.0.1:" + std::to_string(g_studioTcpPort.load()));
+  WriteTelemetry();
+
+  while (!g_shuttingDown.load()) {
+    SOCKET clientSock = accept(listenSock, nullptr, nullptr);
+    if (clientSock == INVALID_SOCKET) {
+      if (g_shuttingDown.load()) break;
+      Sleep(50);
+      continue;
+    }
+
+    DWORD timeoutMs = 2500;
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+    setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+
+    std::string reqBuf;
+    char tmp[4096];
+    int n = 0;
+    while ((n = recv(clientSock, tmp, sizeof(tmp), 0)) > 0) {
+      reqBuf.append(tmp, static_cast<size_t>(n));
+      if (reqBuf.find('\n') != std::string::npos || reqBuf.size() > 64 * 1024) break;
+    }
+
+    if (!reqBuf.empty()) {
+      std::string respStr = HandleStudioCommandJson(reqBuf, true) + "\n";
+      send(clientSock, respStr.data(), static_cast<int>(respStr.size()), 0);
+    }
+    closesocket(clientSock);
+  }
+
+  if (g_tcpListenSock != INVALID_SOCKET) {
+    closesocket(g_tcpListenSock);
+    g_tcpListenSock = INVALID_SOCKET;
+  }
+  WSACleanup();
+  return 0;
+}
+
 DWORD WINAPI RuntimeWorkerThreadProc(LPVOID) {
+  g_studioAuthToken = GenerateSessionAuthToken();
+  g_tcpThread = CreateThread(nullptr, 0, StudioTcpThreadProc, nullptr, 0, nullptr);
+
   g_appDataRuntimeDir = ResolveAppDataRuntimeDir();
   if (!g_appDataRuntimeDir.empty()) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -796,8 +953,11 @@ void InitializeRuntime(HMODULE hSelf) {
       }
       if (patternCfg.contains("modStagingDir") && patternCfg["modStagingDir"].is_string()) {
         std::string customDir = patternCfg["modStagingDir"].get<std::string>();
-        if (!customDir.empty()) {
-          g_modStagingDir = fs::path(Utf8ToWide(customDir));
+        if (!customDir.empty() && customDir[0] != '/') {
+          fs::path candidate(Utf8ToWide(customDir));
+          if (fs::exists(candidate, ec)) {
+            g_modStagingDir = candidate;
+          }
         }
       }
     } catch (const std::exception& ex) {
@@ -838,20 +998,20 @@ void InitializeRuntime(HMODULE hSelf) {
         }
       } else if (action == "ret_true") {
         void* orig = nullptr;
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_AlwaysTrue, &orig) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), reinterpret_cast<void*>(&Detour_AlwaysTrue), &orig) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           if (id == "fpak_sig") g_fpakPatched = true;
           if (id == "iostore_sig") g_iostorePatched = true;
           g_matchedTargets.push_back(id);
         }
       } else if (action == "hook_mount") {
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), reinterpret_cast<void*>(&Detour_FPakMount), reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           g_mountHooked = true;
           g_matchedTargets.push_back(id);
         }
       } else if (action == "hook_unmount") {
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakUnmount, reinterpret_cast<void**>(&g_origUnmount)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), reinterpret_cast<void*>(&Detour_FPakUnmount), reinterpret_cast<void**>(&g_origUnmount)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           g_unmountHooked = true;
           g_matchedTargets.push_back(id);
@@ -860,7 +1020,7 @@ void InitializeRuntime(HMODULE hSelf) {
     }
   }
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
   if (enableHeuristics) {
     if (!g_fpakPatched) {
       uintptr_t hit = ScanModulesSections(textSecs, kBuiltinFpakPattern);
@@ -892,7 +1052,7 @@ void InitializeRuntime(HMODULE hSelf) {
           std::ostringstream mlog;
           mlog << "[XREF] Hooked FPakPlatformFile::Mount at RVA +0x" << std::hex << (bounds.start - baseAddr);
           LogLine(mlog.str());
-          if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
+          if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), reinterpret_cast<void*>(&Detour_FPakMount), reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
               MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
             g_mountHooked = true;
             g_matchedTargets.push_back("fpak_mount(xref)");
@@ -925,6 +1085,14 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
     g_shuttingDown.store(true);
     // When lpReserved != nullptr, the process is terminating; avoid unsafe teardown races
     if (lpReserved == nullptr) {
+      if (g_tcpListenSock != INVALID_SOCKET) {
+        closesocket(g_tcpListenSock);
+        g_tcpListenSock = INVALID_SOCKET;
+      }
+      if (g_tcpThread) {
+        CloseHandle(g_tcpThread);
+        g_tcpThread = nullptr;
+      }
       if (g_workerThread) {
         CloseHandle(g_workerThread);
         g_workerThread = nullptr;

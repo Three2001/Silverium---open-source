@@ -41,4 +41,13 @@ target_link_libraries(SilveriumRuntime PRIVATE
   advapi32
   bcrypt
   user32
+  ws2_32
 )
+
+if(MINGW)
+  target_link_options(SilveriumRuntime PRIVATE
+    -static
+    -static-libgcc
+    -static-libstdc++
+  )
+endif()

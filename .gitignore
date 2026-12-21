@@ -6,6 +6,7 @@ dist/
 dist-electron/
 release/
 press-kit/
+native/SilveriumRuntime/build*/
 
 # Local secrets & environment overrides
 .env

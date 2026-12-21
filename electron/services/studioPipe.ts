@@ -1,5 +1,8 @@
 import * as net from 'node:net';
 import * as path from 'node:path';
+import { IS_WINDOWS } from './linuxSupport';
+import { getRuntimeVaultDir, loadConfig } from './storage';
+import { readRuntimeTelemetry } from './runtimePatterns';
 
 const STUDIO_PIPE_PATH = '\\\\.\\pipe\\silverium-studio';
 
@@ -11,6 +14,7 @@ export interface StudioPipeStatus {
   mountedPaks?: number;
   hotMountedPaks?: number;
   nextPriority?: number;
+  studioTcpPort?: number;
   error?: string;
 }
 
@@ -21,7 +25,28 @@ export interface StudioHotMountResult {
   error?: string;
 }
 
-function sendStudioPipeCommand<T>(
+function resolveStudioTcpEndpoint(): { port: number; token: string } | null {
+  try {
+    const cfg = loadConfig();
+    const primary = readRuntimeTelemetry(cfg.win64PluginsPath);
+    const fallback = readRuntimeTelemetry(getRuntimeVaultDir());
+    const candidates = [primary, fallback].filter(
+      (t): t is NonNullable<typeof t> =>
+        Boolean(t && typeof t.studioTcpPort === 'number' && t.studioTcpPort > 0 && t.studioAuthToken)
+    );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    return {
+      port: candidates[0].studioTcpPort!,
+      token: candidates[0].studioAuthToken!,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sendRawSocketCommand<T>(
+  connectFn: () => net.Socket,
   payload: Record<string, unknown>,
   timeoutMs = 3000
 ): Promise<T | null> {
@@ -46,8 +71,9 @@ function sendStudioPipeCommand<T>(
       }
     };
 
-    const client = net.createConnection(STUDIO_PIPE_PATH, () => {
-      client.write(JSON.stringify(payload));
+    const client = connectFn();
+    client.once('connect', () => {
+      client.write(`${JSON.stringify(payload)}\n`);
     });
 
     const timer = setTimeout(() => {
@@ -79,16 +105,46 @@ function sendStudioPipeCommand<T>(
   });
 }
 
+async function sendStudioPipeCommand<T>(
+  payload: Record<string, unknown>,
+  timeoutMs = 3000
+): Promise<T | null> {
+  if (IS_WINDOWS) {
+    const namedPipeRes = await sendRawSocketCommand<T>(
+      () => net.createConnection(STUDIO_PIPE_PATH),
+      payload,
+      timeoutMs
+    );
+    if (namedPipeRes) return namedPipeRes;
+  }
+
+  // Cross-Wine / Linux loopback TCP bridge (also works as fallback on Windows)
+  const tcp = resolveStudioTcpEndpoint();
+  if (!tcp) return null;
+
+  return sendRawSocketCommand<T>(
+    () => net.createConnection({ host: '127.0.0.1', port: tcp.port }),
+    { ...payload, token: tcp.token },
+    timeoutMs
+  );
+}
+
 export async function getStudioPipeStatus(): Promise<StudioPipeStatus | null> {
   return sendStudioPipeCommand<StudioPipeStatus>({ cmd: 'status' }, 1200);
 }
 
 export async function sendStudioKeyPulse(
   vkCode: number,
-  scanCode = 0
+  scanCode = 0,
+  mods: number[] = []
 ): Promise<{ ok: boolean; error?: string }> {
   const res = await sendStudioPipeCommand<{ ok: boolean; error?: string }>(
-    { cmd: 'send_key', vk: vkCode, scan: scanCode },
+    {
+      cmd: 'send_key',
+      vk: vkCode,
+      scan: scanCode,
+      ...(mods.length > 0 ? { mods } : {}),
+    },
     1500
   );
   if (!res) {
@@ -97,7 +153,10 @@ export async function sendStudioKeyPulse(
   return res;
 }
 
-export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
+export async function hotMountPakFiles(
+  deployedFiles: string[],
+  win64Dir?: string
+): Promise<{
   attempted: number;
   mounted: number;
   lastPriority?: number;
@@ -112,14 +171,23 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
     return { attempted: pakFiles.length, mounted: 0 };
   }
 
+  const resolvedWin64 = win64Dir ? path.resolve(win64Dir) : '';
   let mounted = 0;
   let lastPriority: number | undefined;
 
   for (const pakPath of pakFiles) {
-    const res = await sendStudioPipeCommand<StudioHotMountResult>(
-      { cmd: 'mount_hot', pakPath },
-      4500
-    );
+    const payload: Record<string, unknown> = { cmd: 'mount_hot' };
+    if (resolvedWin64) {
+      const rel = path.relative(resolvedWin64, path.resolve(pakPath));
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+        payload.pakRelPath = rel.replace(/\\/g, '/');
+      }
+    }
+    if (!payload.pakRelPath || IS_WINDOWS) {
+      payload.pakPath = pakPath;
+    }
+
+    const res = await sendStudioPipeCommand<StudioHotMountResult>(payload, 4500);
     if (res?.ok) {
       mounted += 1;
       lastPriority = res.priority;

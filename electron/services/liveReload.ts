@@ -23,6 +23,7 @@ import {
   locateGameRoot,
   removePathWithElevation,
   runElevatedPowerShell,
+  saveConfig,
 } from './storage';
 import {
   readRuntimeTelemetry,
@@ -33,6 +34,18 @@ import {
 import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
+import {
+  detectLinuxRunners,
+  ensureExecutableBit,
+  extractArchiveLinux,
+  IS_LINUX,
+  IS_WINDOWS,
+  killLinuxZombieProcesses,
+  launchGameOnLinux,
+  pulseLinuxKeyFallback,
+  queryLinuxWineGameProcess,
+} from './linuxSupport';
+import type { LinuxDetectedRunner } from '../../src/shared/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -82,6 +95,31 @@ let runningProcessMismatchPath: string | null = null;
 let autoHealedFromGhostPath = false;
 const observedPidFirstSeenMs = new Map<number, number>();
 const vaultAssetCache = new Map<string, VaultAssetCacheEntry>();
+let cachedLinuxRunners: { fetchedAt: number; prefix: string; list: LinuxDetectedRunner[] } | null = null;
+
+function getCachedLinuxRunners(winePrefix?: string): LinuxDetectedRunner[] | undefined {
+  if (!IS_LINUX) return undefined;
+  const key = winePrefix || '';
+  if (
+    cachedLinuxRunners &&
+    cachedLinuxRunners.prefix === key &&
+    Date.now() - cachedLinuxRunners.fetchedAt < 30_000
+  ) {
+    return cachedLinuxRunners.list;
+  }
+  const list = detectLinuxRunners(winePrefix);
+  cachedLinuxRunners = { fetchedAt: Date.now(), prefix: key, list };
+  return list;
+}
+
+function isTelemetryFreshForRunningProcess(telemetry: RuntimeTelemetryReport | null): boolean {
+  if (!telemetry || !telemetry.timestamp) return false;
+  const ts = Date.parse(telemetry.timestamp);
+  if (!Number.isFinite(ts)) return false;
+  // On Linux, Wine PIDs differ from Linux kernel PIDs; match if telemetry was written during/near this session
+  const maxAgeMs = Math.max(activeProcessAgeMs + 30_000, 120_000);
+  return Date.now() - ts <= maxAgeMs;
+}
 
 function readRpcErrorSafe(): string | undefined {
   const maybeFn = (discordRpc as { getDiscordRpcError?: () => string | undefined })
@@ -196,8 +234,17 @@ async function extractZipToDir(zipPath: string, destDir: string): Promise<void> 
   ensureDirSync(destDir);
   const unpacked7za = path7za.replace('app.asar', 'app.asar.unpacked');
   const bundled7z = getBundled7zPath();
+  if (!IS_WINDOWS) {
+    await extractArchiveLinux(
+      zipPath,
+      destDir,
+      [unpacked7za, path7za, bundled7z].filter((p): p is string => Boolean(p))
+    );
+    return;
+  }
   for (const bin of [unpacked7za, path7za, bundled7z]) {
     if (!bin || !fs.existsSync(bin)) continue;
+    ensureExecutableBit(bin);
     try {
       await execFileAsync(bin, ['x', zipPath, `-o${destDir}`, '-y'], {
         windowsHide: true,
@@ -496,9 +543,22 @@ async function deployWin64FilesAndGrantAcl(
         fs.copyFileSync(src, dst);
       }
       return { ok: true };
-    } catch {
-      // fall through to elevated deploy
+    } catch (err) {
+      if (!IS_WINDOWS) {
+        return {
+          ok: false,
+          error: `Could not deploy runtime files to "${win64Dir}": ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+      // fall through to elevated deploy on Windows
     }
+  }
+
+  if (!IS_WINDOWS) {
+    return {
+      ok: false,
+      error: `Win64 directory "${win64Dir}" is not writable. Check folder ownership and permissions.`,
+    };
   }
 
   const esc = (p: string) => p.replace(/'/g, "''");
@@ -673,9 +733,11 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
   }
 
   const runningPid = cachedStatus?.running ? cachedStatus.pid : undefined;
-  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, runningPid);
+  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, IS_WINDOWS ? runningPid : undefined);
   const telemetryMatchesRunningPid = Boolean(
-    runningPid && telemetry && telemetry.pid === runningPid
+    runningPid &&
+      telemetry &&
+      (IS_WINDOWS ? telemetry.pid === runningPid : isTelemetryFreshForRunningProcess(telemetry))
   );
   const inMemoryActive = Boolean(
     runningPid &&
@@ -735,8 +797,9 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
     advice =
       'Outdated runtime DLL/ASI detected in Binaries\\Win64. Close Silver Palace and click "Install / Verify Pak Loader" to update.';
   } else if (gameRunningWithoutAsi) {
-    advice =
-      'Silver Palace launched without SilveriumRuntime attached. Close the game, click "Verify Pak Loader" once, and add Binaries\\Win64 to Windows Security exclusions if Antivirus blocked .asi loading.';
+    advice = IS_LINUX
+      ? 'Silver Palace is running under Wine/Proton without SilveriumRuntime attached. Close the game, ensure WINEDLLOVERRIDES="winmm=n,b" is set in your runner (or Steam Launch Options: WINEDLLOVERRIDES="winmm=n,b" %command%), and launch again.'
+      : 'Silver Palace launched without SilveriumRuntime attached. Close the game, click "Verify Pak Loader" once, and add Binaries\\Win64 to Windows Security exclusions if Antivirus blocked .asi loading.';
   } else if (!filesDeployedCleanly) {
     advice =
       'Click "Install Pak Loader" (or Play in Modded mode) to deploy winmm.dll + SilveriumRuntime.asi into Binaries\\Win64.';
@@ -991,8 +1054,27 @@ async function queryGameStatusInternal(): Promise<GameLiveStatus> {
   let psAgeMs = 0;
   const zombiePids: number[] = [];
 
-  try {
-    const psCmd = `
+  if (IS_LINUX) {
+    const linuxProc = queryLinuxWineGameProcess(SHIPPING_PROCESS_NAME);
+    running = linuxProc.running;
+    pid = linuxProc.pid;
+    asiLoadedInProcess = linuxProc.asiLoadedInProcess;
+    detectedExePath = linuxProc.detectedExePath;
+    processHasWindow = linuxProc.processHasWindow;
+    psAgeMs = linuxProc.ageMs;
+    zombiePids.push(...linuxProc.zombiePids);
+    if (linuxProc.detectedWinePrefix && !cfg.linuxRunner?.winePrefix) {
+      cfg = saveConfig({
+        linuxRunner: {
+          runnerType: cfg.linuxRunner?.runnerType || 'auto',
+          ...(cfg.linuxRunner || {}),
+          winePrefix: linuxProc.detectedWinePrefix.replace(/\/+$/, ''),
+        },
+      });
+    }
+  } else {
+    try {
+      const psCmd = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $procs = @(Get-Process -Name '${SHIPPING_PROCESS_NAME}' -ErrorAction SilentlyContinue)
 if ($procs.Count -gt 0) {
@@ -1045,32 +1127,33 @@ if ($procs.Count -gt 0) {
     Write-Output "0|false|$zList||false|0"
   }
 }`;
-    const { stdout } = await execFileAsync(
-      'powershell.exe',
-      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psCmd)],
-      { windowsHide: true, timeout: 4500 }
-    );
-    const trimmed = stdout.trim();
-    if (trimmed) {
-      const [pidPart, asiPart, zombiePart, exePart, hasWinPart, ageMsPart] = trimmed.split('|');
-      if (zombiePart) {
-        for (const z of zombiePart.split(',')) {
-          const parsed = Number.parseInt(z.trim(), 10);
-          if (Number.isFinite(parsed) && parsed > 0) zombiePids.push(parsed);
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psCmd)],
+        { windowsHide: true, timeout: 4500 }
+      );
+      const trimmed = stdout.trim();
+      if (trimmed) {
+        const [pidPart, asiPart, zombiePart, exePart, hasWinPart, ageMsPart] = trimmed.split('|');
+        if (zombiePart) {
+          for (const z of zombiePart.split(',')) {
+            const parsed = Number.parseInt(z.trim(), 10);
+            if (Number.isFinite(parsed) && parsed > 0) zombiePids.push(parsed);
+          }
+        }
+        const parsedPid = Number.parseInt(pidPart || '0', 10);
+        if (parsedPid > 0) {
+          running = true;
+          pid = parsedPid;
+          asiLoadedInProcess = asiPart?.trim().toLowerCase() === 'true';
+          detectedExePath = (exePart || '').trim();
+          processHasWindow = hasWinPart?.trim().toLowerCase() === 'true';
+          psAgeMs = Number.parseInt(ageMsPart || '0', 10) || 0;
         }
       }
-      const parsedPid = Number.parseInt(pidPart || '0', 10);
-      if (parsedPid > 0) {
-        running = true;
-        pid = parsedPid;
-        asiLoadedInProcess = asiPart?.trim().toLowerCase() === 'true';
-        detectedExePath = (exePart || '').trim();
-        processHasWindow = hasWinPart?.trim().toLowerCase() === 'true';
-        psAgeMs = Number.parseInt(ageMsPart || '0', 10) || 0;
-      }
+    } catch {
+      // Process not running or PowerShell check timed out
     }
-  } catch {
-    // Process not running or PowerShell check timed out
   }
 
   if (!running) {
@@ -1107,13 +1190,18 @@ if ($procs.Count -gt 0) {
     }
   }
 
-  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, pid);
-  const verifiedByTelemetry = Boolean(running && pid && telemetry && telemetry.pid === pid);
+  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, IS_WINDOWS ? pid : undefined);
+  const verifiedByTelemetry = Boolean(
+    running &&
+      pid &&
+      telemetry &&
+      (IS_WINDOWS ? telemetry.pid === pid : isTelemetryFreshForRunningProcess(telemetry))
+  );
 
   let verifiedByPipe = false;
   if (running && pid && !asiLoadedInProcess && !verifiedByTelemetry && lastVerifiedPid !== pid) {
     const pipeSt = await getStudioPipeStatus();
-    if (pipeSt?.ok && (!pipeSt.pid || pipeSt.pid === pid)) {
+    if (pipeSt?.ok && (IS_LINUX || !pipeSt.pid || pipeSt.pid === pid)) {
       verifiedByPipe = true;
     }
   }
@@ -1140,6 +1228,8 @@ if ($procs.Count -gt 0) {
     rpcConnected: discordRpc.isDiscordRpcConnected(),
     rpcError: readRpcErrorSafe(),
     moddingMode: cfg.moddingMode || 'hybrid',
+    platform: process.platform,
+    detectedRunners: getCachedLinuxRunners(cfg.linuxRunner?.winePrefix),
   };
   cachedStatus.pakLoader = getPakLoaderStatus(cfg);
   return cachedStatus;
@@ -1150,6 +1240,11 @@ export async function killZombieProcesses(): Promise<{
   killed: number;
   error?: string;
 }> {
+  if (IS_LINUX) {
+    const res = await killLinuxZombieProcesses(SHIPPING_PROCESS_NAME);
+    await queryGameStatus(true);
+    return res;
+  }
   try {
     const psCmd = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -1194,6 +1289,8 @@ export function getCachedGameStatus(): GameLiveStatus {
     rpcError: readRpcErrorSafe(),
     moddingMode: cfg.moddingMode || 'hybrid',
     pakLoader: getPakLoaderStatus(cfg),
+    platform: process.platform,
+    detectedRunners: getCachedLinuxRunners(cfg.linuxRunner?.winePrefix),
   };
 }
 
@@ -1332,12 +1429,14 @@ export async function pulseGameKey(
     return { ok: false, error: `Unsupported key name: "${rawKey}"` };
   }
 
-  // Fast path: if upgraded SilveriumRuntime.asi accepts send_key and there are no modifier keys
-  if (spec.mods.length === 0) {
-    const pipeRes = await sendStudioKeyPulse(spec.vk, spec.scan);
-    if (pipeRes.ok) {
-      return { ok: true };
-    }
+  // Fast path: SilveriumRuntime.asi accepts send_key (including modifier keys & cross-Wine TCP)
+  const pipeRes = await sendStudioKeyPulse(spec.vk, spec.scan, spec.mods);
+  if (pipeRes.ok) {
+    return { ok: true };
+  }
+
+  if (!IS_WINDOWS) {
+    return pulseLinuxKeyFallback(rawKey);
   }
 
   // Universal fallback: focus Silver Palace and send hardware scan-code + VK keystroke via SendInput
@@ -1419,6 +1518,22 @@ export async function triggerF10Reload(
           'Tip: For UE5 .pak skins, toggle your new outfit ON and click "Unstuck" in the in-game menu to respawn with the new skin! (F10 is for XXMI shader mods.)',
       };
     }
+  }
+
+  if (!IS_WINDOWS) {
+    const pipeRes = await sendStudioKeyPulse(0x79, 0x44);
+    if (pipeRes.ok) {
+      lastReloadAt = Date.now();
+      if (onStatusChange) onStatusChange(getCachedGameStatus());
+      return { ok: true, method: 'runtime-ipc' };
+    }
+    const fallbackRes = await pulseLinuxKeyFallback('F10');
+    if (fallbackRes.ok) {
+      lastReloadAt = Date.now();
+      if (onStatusChange) onStatusChange(getCachedGameStatus());
+      return { ok: true, method: 'xdotool' };
+    }
+    return { ok: false, method: effectiveMode, error: fallbackRes.error };
   }
 
   const psScript =
@@ -1636,6 +1751,35 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       note =
         'Launched SilverPalaceClient.exe directly. Note: client closes unless passed an active Launcher session token.';
     }
+  }
+
+  if (IS_LINUX) {
+    const needWinmmOverride =
+      mode === 'hybrid' ||
+      (mode === 'xxmi-only' &&
+        Boolean(cfg.graphics?.optiscalerEnabled || cfg.graphics?.reshadeEnabled));
+    const runnerCfg = cfg.linuxRunner;
+    const canLaunchWithoutLocalExe = Boolean(
+      (runnerCfg?.runnerType === 'steam' && runnerCfg.steamAppId?.trim()) ||
+        (runnerCfg?.runnerType === 'lutris' && runnerCfg.lutrisSlug?.trim()) ||
+        (runnerCfg?.runnerType === 'custom' &&
+          runnerCfg.customLaunchCommand?.trim() &&
+          !runnerCfg.customLaunchCommand.includes('{exe}'))
+    );
+    if ((!exePath || !fs.existsSync(exePath)) && !canLaunchWithoutLocalExe) {
+      return {
+        ok: false,
+        error: `Executable not found for "${requested}". Click "Locate Game Folder" or configure Steam AppID / Lutris slug / Custom Command in Settings -> Linux Runner.`,
+      };
+    }
+    return launchGameOnLinux({
+      exePath: exePath || clientExe || launcherExe || 'SilverPalace.exe',
+      args,
+      usedTarget,
+      cfg,
+      needWinmmOverride,
+      baseNote: note,
+    });
   }
 
   if (!exePath || !fs.existsSync(exePath)) {

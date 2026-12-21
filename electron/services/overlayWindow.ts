@@ -37,8 +37,13 @@ function stopTopmostKeepAlive(): void {
 
 function createOverlayWindow(): BrowserWindow {
   const cfg = loadConfig();
-  const cursorPt = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+  let display = screen.getPrimaryDisplay();
+  try {
+    const cursorPt = screen.getCursorScreenPoint();
+    display = screen.getDisplayNearestPoint(cursorPt) || display;
+  } catch {
+    // Wayland may restrict global cursor queries when unfocused
+  }
   const workArea = display.bounds;
 
   const width = 390;

@@ -246,10 +246,16 @@ function registerIpcHandlers(): void {
         title: title || 'Select Executable',
         defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined,
         properties: ['openFile'],
-        filters: [
-          { name: 'Windows Executables', extensions: ['exe', 'bat', 'cmd', 'lnk'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
+        filters:
+          process.platform === 'win32'
+            ? [
+                { name: 'Windows Executables', extensions: ['exe', 'bat', 'cmd', 'lnk'] },
+                { name: 'All Files', extensions: ['*'] },
+              ]
+            : [
+                { name: 'All Files', extensions: ['*'] },
+                { name: 'Executables & Scripts', extensions: ['exe', 'sh', 'AppImage'] },
+              ],
       });
       if (result.canceled || result.filePaths.length === 0) return null;
       return result.filePaths[0];
@@ -260,7 +266,10 @@ function registerIpcHandlers(): void {
     let target = folderPath;
     if (!target) {
       const result = await dialog.showOpenDialog(mainWindow || undefined!, {
-        title: 'Locate Silver Palace Game Folder (e.g. D:\\Silver Palace)',
+        title:
+          process.platform === 'win32'
+            ? 'Locate Silver Palace Game Folder (e.g. D:\\Silver Palace)'
+            : 'Locate Silver Palace Game Folder (e.g. ~/Games/Silver Palace or prefix drive_c)',
         properties: ['openDirectory'],
       });
       if (result.canceled || result.filePaths.length === 0) return null;
@@ -571,13 +580,21 @@ async function runScreenshotCaptureMode(
 }
 
 function resolveWindowIcon(): string | undefined {
-  const candidates = [
-    path.join(process.resourcesPath, 'icon.ico'),
-    path.join(__dirname, '..', 'build', 'icon.ico'),
-    path.join(__dirname, '..', 'public', 'icon.png'),
-    path.join(__dirname, '..', 'dist', 'icon.png'),
-    path.join(__dirname, '..', 'build', 'icon.png'),
-  ];
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(process.resourcesPath, 'icon.ico'),
+          path.join(__dirname, '..', 'build', 'icon.ico'),
+          path.join(__dirname, '..', 'public', 'icon.png'),
+          path.join(__dirname, '..', 'dist', 'icon.png'),
+          path.join(__dirname, '..', 'build', 'icon.png'),
+        ]
+      : [
+          path.join(process.resourcesPath, 'icon.png'),
+          path.join(__dirname, '..', 'build', 'icon.png'),
+          path.join(__dirname, '..', 'public', 'icon.png'),
+          path.join(__dirname, '..', 'dist', 'icon.png'),
+        ];
   return candidates.find((p) => Boolean(p) && fs.existsSync(p));
 }
 
@@ -649,7 +666,9 @@ function createMainWindow(): void {
   });
 }
 
-app.setAppUserModelId('com.creator3.silverium');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.creator3.silverium');
+}
 
 try {
   if (!process.defaultApp) {

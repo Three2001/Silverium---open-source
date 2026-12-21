@@ -55,6 +55,7 @@ import {
   syncGraphicsStackForMode,
 } from './graphicsEnhancer';
 import { getStudioPipeStatus, hotMountPakFiles } from './studioPipe';
+import { ensureExecutableBit, extractArchiveLinux, IS_WINDOWS } from './linuxSupport';
 
 const execFileAsync = promisify(execFile);
 
@@ -1030,8 +1031,9 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
       errors.push(`UnRAR: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    // 2. Full 7z.exe (with 7z.dll RAR codec; never use 7za.exe which lacks RAR support)
+    // 2. Full 7z binary (with RAR codec; never use 7za which lacks RAR support)
     if (bundled7z && fs.existsSync(bundled7z)) {
+      ensureExecutableBit(bundled7z);
       try {
         await execFileAsync(bundled7z, ['x', archivePath, `-o${destDir}`, '-y'], {
           windowsHide: true,
@@ -1043,8 +1045,8 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
       }
     }
 
-    // 3. Windows bsdtar fallback
-    if (fs.existsSync(systemTar)) {
+    // 3. System bsdtar fallback
+    if (IS_WINDOWS && fs.existsSync(systemTar)) {
       try {
         await execFileAsync(systemTar, ['-xf', archivePath, '-C', destDir], {
           windowsHide: true,
@@ -1059,6 +1061,15 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
     throw new Error(
       `Failed to extract RAR archive "${path.basename(archivePath)}": ${errors.join(' | ')}`
     );
+  }
+
+  if (!IS_WINDOWS) {
+    await extractArchiveLinux(
+      archivePath,
+      destDir,
+      [resolvedPath7za, path7za, bundled7z].filter((p): p is string => Boolean(p))
+    );
+    return;
   }
 
   const candidates = [resolvedPath7za, path7za, bundled7z].filter((p): p is string =>
@@ -1219,12 +1230,13 @@ async function deployModFiles(
       safeRemoveLinkOrDir(mod.deployedPath);
     }
 
+    const symlinkType = IS_WINDOWS ? 'junction' : 'dir';
     if (enabled) {
       safeRemoveLinkOrDir(disabledDest);
       safeRemoveLinkOrDir(legacyDisabledDest);
       safeRemoveLinkOrDir(activeDest);
       try {
-        fs.symlinkSync(mod.sourcePath, activeDest, 'junction');
+        fs.symlinkSync(mod.sourcePath, activeDest, symlinkType);
         return activeDest;
       } catch {
         copyDirectorySync(mod.sourcePath, activeDest);
@@ -1236,7 +1248,7 @@ async function deployModFiles(
       if (cfg.deployMethod === 'disabled-prefix') {
         safeRemoveLinkOrDir(disabledDest);
         try {
-          fs.symlinkSync(mod.sourcePath, disabledDest, 'junction');
+          fs.symlinkSync(mod.sourcePath, disabledDest, symlinkType);
           return disabledDest;
         } catch {
           return undefined;
@@ -1295,7 +1307,7 @@ async function deployModFiles(
       mod.deployedFiles = deployed;
 
       if (gameRunning && deployed.length > 0) {
-        await hotMountPakFiles(deployed);
+        await hotMountPakFiles(deployed, cfg.win64PluginsPath);
       }
 
       return modPakDir;

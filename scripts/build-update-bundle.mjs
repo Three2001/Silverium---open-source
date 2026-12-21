@@ -21,9 +21,19 @@ const electronVersion = existsSync(electronPkgPath)
   : '';
 
 const releaseDir = join(rootDir, 'release');
-const sourceAsar = join(releaseDir, 'win-unpacked', 'resources', 'app.asar');
-if (!existsSync(sourceAsar)) {
-  console.error(`[hot-update] Missing ${sourceAsar}. Run electron-builder first.`);
+const unpackedCandidates =
+  process.platform === 'win32'
+    ? [
+        join(releaseDir, 'win-unpacked', 'resources', 'app.asar'),
+        join(releaseDir, 'linux-unpacked', 'resources', 'app.asar'),
+      ]
+    : [
+        join(releaseDir, 'linux-unpacked', 'resources', 'app.asar'),
+        join(releaseDir, 'win-unpacked', 'resources', 'app.asar'),
+      ];
+const sourceAsar = unpackedCandidates.find((p) => existsSync(p));
+if (!sourceAsar) {
+  console.error(`[hot-update] Missing unpacked app.asar in ${releaseDir}. Run electron-builder first.`);
   process.exit(1);
 }
 

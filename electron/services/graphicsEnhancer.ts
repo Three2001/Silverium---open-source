@@ -23,6 +23,7 @@ import {
   saveConfig,
 } from './storage';
 import { ensureUalLoaderDeployed } from './liveReload';
+import { ensureExecutableBit, extractArchiveLinux, IS_WINDOWS } from './linuxSupport';
 
 const execFileAsync = promisify(execFile);
 
@@ -490,9 +491,14 @@ function resolve7zBinaries(): string[] {
 async function extractWith7z(archivePath: string, destDir: string): Promise<void> {
   ensureDirSync(destDir);
   const bins = resolve7zBinaries();
+  if (!IS_WINDOWS) {
+    await extractArchiveLinux(archivePath, destDir, bins);
+    return;
+  }
   let lastErr: unknown;
 
   for (const bin of bins) {
+    ensureExecutableBit(bin);
     try {
       await execFileAsync(bin, ['x', archivePath, `-o${destDir}`, '-y'], {
         windowsHide: true,
@@ -988,7 +994,7 @@ async function syncDirectoryBatchToWin64(
     }
     return { ok: true };
   } catch (err) {
-    if (!isPermissionError(err)) {
+    if (!IS_WINDOWS || !isPermissionError(err)) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
 
