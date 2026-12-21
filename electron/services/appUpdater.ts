@@ -2,7 +2,7 @@ import { app } from 'electron';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { path7za } from '7zip-bin';
 import type { AppUpdateInfo, AppUpdateProgress } from '../../src/shared/types';
@@ -217,17 +217,36 @@ async function extractZipClean(zipPath: string, destDir: string): Promise<void> 
   });
 }
 
-function spawnDetachedPs(scriptPath: string): void {
-  const child = spawn(
-    'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    }
-  );
-  child.unref();
+async function launchDetachedPowerShell(scriptPath: string): Promise<void> {
+  const escaped = psSingleQuote(scriptPath);
+  const cmd = `Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','"${escaped}"')`;
+  const encoded = Buffer.from(cmd, 'utf16le').toString('base64');
+  await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+    windowsHide: true,
+    timeout: 10000,
+  });
+}
+
+function buildWaitForAppExitLines(targetPid: number, exeVar: string): string[] {
+  return [
+    `Set-Location -LiteralPath $env:TEMP`,
+    `Wait-Process -Id ${targetPid} -Timeout 25 -ErrorAction SilentlyContinue`,
+    `$exeNorm = ''`,
+    `try { $exeNorm = [System.IO.Path]::GetFullPath(${exeVar}).ToLowerInvariant() } catch {}`,
+    `$exeName = [System.IO.Path]::GetFileNameWithoutExtension(${exeVar})`,
+    `$deadline = (Get-Date).AddSeconds(5)`,
+    `while ((Get-Date) -lt $deadline) {`,
+    `  $left = @(Get-Process -Name $exeName -ErrorAction SilentlyContinue | Where-Object {`,
+    `    try { $exeNorm -and ([System.IO.Path]::GetFullPath($_.Path).ToLowerInvariant() -eq $exeNorm) } catch { $false }`,
+    `  })`,
+    `  if ($left.Count -eq 0) { break }`,
+    `  Start-Sleep -Milliseconds 250`,
+    `}`,
+    `Get-Process -Name $exeName -ErrorAction SilentlyContinue | Where-Object {`,
+    `  try { $exeNorm -and ([System.IO.Path]::GetFullPath($_.Path).ToLowerInvariant() -eq $exeNorm) } catch { $false }`,
+    `} | Stop-Process -Force -ErrorAction SilentlyContinue`,
+    `Start-Sleep -Milliseconds 300`,
+  ];
 }
 
 export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
@@ -344,24 +363,32 @@ async function applySilentInstaller(
   }
 
   onProgress({ stage: 'applying', percent: 96, message: 'Launching silent installer...' });
-  const scriptPath = path.join(stageDir, 'apply-installer.ps1');
+  const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
   const psScript = [
-    `$targetPid = ${process.pid}`,
+    `$ErrorActionPreference = 'Continue'`,
+    `$errLog = Join-Path $env:TEMP 'silverium-updater-error.log'`,
     `$installer = '${psSingleQuote(installerPath)}'`,
     `$exe = '${psSingleQuote(process.execPath)}'`,
     `$stageDir = '${psSingleQuote(stageDir)}'`,
-    `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-    `Start-Sleep -Milliseconds 300`,
-    `$p = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru`,
-    `Start-Sleep -Milliseconds 400`,
-    `if (Test-Path -LiteralPath $exe) {`,
-    `  $running = Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue`,
-    `  if (-not $running) { Start-Process -FilePath $exe }`,
+    `try {`,
+    ...buildWaitForAppExitLines(process.pid, '$exe'),
+    `  try { Unblock-File -LiteralPath $installer -ErrorAction SilentlyContinue } catch {}`,
+    `  $p = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru`,
+    `  Start-Sleep -Milliseconds 400`,
+    `  if (Test-Path -LiteralPath $exe) {`,
+    `    $workDir = Split-Path -Parent $exe`,
+    `    $running = Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue`,
+    `    if (-not $running) { Start-Process -FilePath $exe -WorkingDirectory $workDir }`,
+    `  }`,
+    `} catch {`,
+    `  try { Add-Content -LiteralPath $errLog -Value ("[" + (Get-Date -Format o) + "] installer: " + $_.Exception.Message) } catch {}`,
+    `} finally {`,
+    `  Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+    `  if ($MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue }`,
     `}`,
-    `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
   ].join('\r\n');
-  await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-  spawnDetachedPs(scriptPath);
+  await fs.promises.writeFile(scriptPath, `\uFEFF${psScript}`, 'utf-8');
+  await launchDetachedPowerShell(scriptPath);
   onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
   setTimeout(() => app.quit(), 250);
 }
@@ -418,22 +445,31 @@ export async function installAppUpdate(
         throw new Error('Downloaded portable executable failed integrity check.');
       }
 
-      const scriptPath = path.join(stageDir, 'apply-portable.ps1');
+      const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
       const psScript = [
-        `$targetPid = ${process.pid}`,
+        `$ErrorActionPreference = 'Continue'`,
+        `$errLog = Join-Path $env:TEMP 'silverium-updater-error.log'`,
         `$src = '${psSingleQuote(dlPath)}'`,
         `$dst = '${psSingleQuote(targetExe)}'`,
         `$stageDir = '${psSingleQuote(stageDir)}'`,
-        `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-        `Start-Sleep -Milliseconds 600`,
-        `for ($i = 0; $i -lt 10; $i++) {`,
-        `  try { Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 }`,
+        `try {`,
+        ...buildWaitForAppExitLines(process.pid, '$dst'),
+        `  try { Unblock-File -LiteralPath $src -ErrorAction SilentlyContinue } catch {}`,
+        `  for ($i = 0; $i -lt 15; $i++) {`,
+        `    try { Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 }`,
+        `  }`,
+        `  if (Test-Path -LiteralPath $dst) {`,
+        `    Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)`,
+        `  }`,
+        `} catch {`,
+        `  try { Add-Content -LiteralPath $errLog -Value ("[" + (Get-Date -Format o) + "] portable: " + $_.Exception.Message) } catch {}`,
+        `} finally {`,
+        `  Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+        `  if ($MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue }`,
         `}`,
-        `Start-Process -FilePath $dst`,
-        `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
       ].join('\r\n');
-      await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-      spawnDetachedPs(scriptPath);
+      await fs.promises.writeFile(scriptPath, `\uFEFF${psScript}`, 'utf-8');
+      await launchDetachedPowerShell(scriptPath);
       onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
       setTimeout(() => app.quit(), 250);
       return { ok: true };
@@ -508,10 +544,11 @@ export async function installAppUpdate(
         const srcRuntime = path.join(extractedDir, 'runtime');
         const destRuntime = path.join(process.resourcesPath, 'runtime');
         const vaultRuntime = getRuntimeVaultDir();
-        const scriptPath = path.join(stageDir, 'apply-update.ps1');
+        const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
 
         const psScript = [
-          `$targetPid = ${process.pid}`,
+          `$ErrorActionPreference = 'Continue'`,
+          `$errLog = Join-Path $env:TEMP 'silverium-updater-error.log'`,
           `$srcAsar = '${psSingleQuote(newAsarPath)}'`,
           `$dstAsar = '${psSingleQuote(destAsar)}'`,
           `$srcRuntime = '${psSingleQuote(srcRuntime)}'`,
@@ -519,25 +556,39 @@ export async function installAppUpdate(
           `$vaultRuntime = '${psSingleQuote(vaultRuntime)}'`,
           `$exe = '${psSingleQuote(process.execPath)}'`,
           `$stageDir = '${psSingleQuote(stageDir)}'`,
-          `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-          `Start-Sleep -Milliseconds 350`,
-          `for ($i = 0; $i -lt 5; $i++) {`,
-          `  try { Copy-Item -LiteralPath $srcAsar -Destination $dstAsar -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 }`,
-          `}`,
-          `if (Test-Path -LiteralPath $srcRuntime) {`,
-          `  New-Item -ItemType Directory -Force -Path $dstRuntime | Out-Null`,
-          `  New-Item -ItemType Directory -Force -Path $vaultRuntime | Out-Null`,
-          `  Get-ChildItem -LiteralPath $srcRuntime -File | ForEach-Object {`,
-          `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
-          `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $vaultRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `try {`,
+          ...buildWaitForAppExitLines(process.pid, '$exe'),
+          `  try { Unblock-File -LiteralPath $srcAsar -ErrorAction SilentlyContinue } catch {}`,
+          `  $copied = $false`,
+          `  for ($i = 0; $i -lt 20; $i++) {`,
+          `    try { Copy-Item -LiteralPath $srcAsar -Destination $dstAsar -Force -ErrorAction Stop; $copied = $true; break } catch { Start-Sleep -Milliseconds 400 }`,
           `  }`,
+          `  if (-not $copied) { throw 'Timed out replacing app.asar' }`,
+          `  if (Test-Path -LiteralPath $srcRuntime) {`,
+          `    New-Item -ItemType Directory -Force -Path $dstRuntime | Out-Null`,
+          `    New-Item -ItemType Directory -Force -Path $vaultRuntime | Out-Null`,
+          `    Get-ChildItem -LiteralPath $srcRuntime -File | ForEach-Object {`,
+          `      try { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } catch {}`,
+          `      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $vaultRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `    }`,
+          `  }`,
+          `  if (Test-Path -LiteralPath $exe) {`,
+          `    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)`,
+          `  }`,
+          `} catch {`,
+          `  try { Add-Content -LiteralPath $errLog -Value ("[" + (Get-Date -Format o) + "] hot-bundle: " + $_.Exception.Message) } catch {}`,
+          `  if (Test-Path -LiteralPath $exe) {`,
+          `    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)`,
+          `  }`,
+          `} finally {`,
+          `  Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+          `  if ($MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue }`,
           `}`,
-          `Start-Process -FilePath $exe`,
-          `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
         ].join('\r\n');
 
-        await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-        spawnDetachedPs(scriptPath);
+        await fs.promises.writeFile(scriptPath, `\uFEFF${psScript}`, 'utf-8');
+        await launchDetachedPowerShell(scriptPath);
         onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
         setTimeout(() => app.quit(), 250);
         return { ok: true };
