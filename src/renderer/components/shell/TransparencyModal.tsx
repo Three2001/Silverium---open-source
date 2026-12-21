@@ -94,7 +94,7 @@ export function TransparencyModal() {
 
   const modeLabel =
     updateInfo?.updateMode === 'hot-bundle'
-      ? 'Fast Hot-Update Bundle (~2 MB)'
+      ? 'Fast Hot-Update Bundle'
       : updateInfo?.updateMode === 'portable'
         ? 'Portable In-Place Update'
         : updateInfo?.updateMode === 'silent-installer'
@@ -210,8 +210,8 @@ export function TransparencyModal() {
                       )}
                     </div>
                     <p className="text-xs leading-relaxed text-[#9BA3B5]">
-                      Downloads compact hot-update bundles (~2 MB app.asar + runtime) when Electron
-                      matches, or falls back automatically to a silent Setup.exe upgrade.
+                      Downloads compact hot-update bundles when Electron matches, or falls back
+                      automatically to a silent Setup.exe upgrade.
                     </p>
                   </div>
 

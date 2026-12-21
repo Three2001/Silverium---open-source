@@ -11,6 +11,14 @@ import { ensureDirSync, getRuntimeVaultDir, getTempDir, saveConfig } from './sto
 
 const execFileAsync = promisify(execFile);
 
+let rawFs: typeof fs = fs;
+try {
+  // Bypass Electron's ASAR virtual-fs patches when handling update payloads
+  rawFs = require('original-fs') as typeof fs;
+} catch {
+  rawFs = fs;
+}
+
 const RELEASES_API_URL =
   'https://api.github.com/repos/Three2001/Silverium---open-source/releases/latest';
 
@@ -38,6 +46,7 @@ interface CachedReleaseInfo {
 interface HotUpdateManifest {
   version?: string;
   electronVersion?: string;
+  payloadFile?: string;
   asarSha256?: string;
   createdAt?: string;
 }
@@ -72,11 +81,47 @@ function psSingleQuote(value: string): string {
 function sha256File(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
-    const stream = fs.createReadStream(filePath);
+    const stream = rawFs.createReadStream(filePath);
     stream.on('data', (chunk) => hash.update(chunk));
     stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
     stream.on('error', reject);
   });
+}
+
+async function removeDirSafe(targetDir: string): Promise<void> {
+  if (!rawFs.existsSync(targetDir)) return;
+  try {
+    await rawFs.promises.rm(targetDir, { recursive: true, force: true });
+    return;
+  } catch {
+    // Fallback to external PowerShell when Electron/AV temporarily holds handles
+  }
+  try {
+    const encoded = Buffer.from(
+      `Remove-Item -LiteralPath '${psSingleQuote(targetDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
+      'utf16le'
+    ).toString('base64');
+    await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+      windowsHide: true,
+      timeout: 15000,
+    });
+  } catch {
+    // Non-fatal; caller extracts into a fresh timestamped directory
+  }
+}
+
+async function cleanupOldExtractedDirs(stageDir: string): Promise<void> {
+  try {
+    if (!rawFs.existsSync(stageDir)) return;
+    const entries = await rawFs.promises.readdir(stageDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory() && entry.name.startsWith('extracted')) {
+        await removeDirSafe(path.join(stageDir, entry.name));
+      }
+    }
+  } catch {
+    // best effort only
+  }
 }
 
 async function downloadFileWithProgress(
@@ -147,9 +192,7 @@ async function downloadFileWithProgress(
 }
 
 async function extractZipClean(zipPath: string, destDir: string): Promise<void> {
-  if (fs.existsSync(destDir)) {
-    await fs.promises.rm(destDir, { recursive: true, force: true });
-  }
+  await removeDirSafe(destDir);
   ensureDirSync(destDir);
   const resolved7za = path7za.replace('app.asar', 'app.asar.unpacked');
   for (const bin of [resolved7za, path7za]) {
@@ -221,7 +264,7 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
       const size = Number(a.size || 0);
       if (!name || !url) continue;
 
-      if (/^silverium-(?:hot-)?update-.*\.zip$/i.test(name)) {
+      if (/^silverium-bundle-.*\.zip$/i.test(name)) {
         hotBundle = { url, name, size };
       } else if (/\.exe$/i.test(name) && /portable/i.test(name)) {
         portableExe = { url, name, size };
@@ -397,37 +440,113 @@ export async function installAppUpdate(
     }
 
     if (latest.updateMode === 'hot-bundle' && release.hotBundle) {
-      const zipPath = path.join(stageDir, release.hotBundle.name);
-      await downloadFileWithProgress(
-        release.hotBundle.url,
-        zipPath,
-        release.hotBundle.size,
-        onProgress,
-        release.hotBundle.name
-      );
+      try {
+        await cleanupOldExtractedDirs(stageDir);
+        const zipPath = path.join(stageDir, release.hotBundle.name);
+        await downloadFileWithProgress(
+          release.hotBundle.url,
+          zipPath,
+          release.hotBundle.size,
+          onProgress,
+          release.hotBundle.name
+        );
 
-      onProgress({ stage: 'verifying', percent: 91, message: 'Extracting hot-update bundle...' });
-      const extractedDir = path.join(stageDir, 'extracted');
-      await extractZipClean(zipPath, extractedDir);
+        onProgress({ stage: 'verifying', percent: 91, message: 'Extracting hot-update bundle...' });
+        const extractedDir = path.join(stageDir, `extracted-${Date.now()}`);
+        await extractZipClean(zipPath, extractedDir);
 
-      const manifestPath = path.join(extractedDir, 'update-manifest.json');
-      const newAsarPath = path.join(extractedDir, 'app.asar');
-      if (!fs.existsSync(newAsarPath)) {
-        throw new Error('Hot-update bundle is missing app.asar.');
-      }
+        const manifestPath = path.join(extractedDir, 'update-manifest.json');
+        let manifest: HotUpdateManifest = {};
+        if (rawFs.existsSync(manifestPath)) {
+          manifest = JSON.parse(
+            await rawFs.promises.readFile(manifestPath, 'utf-8')
+          ) as HotUpdateManifest;
+        }
 
-      let manifest: HotUpdateManifest = {};
-      if (fs.existsSync(manifestPath)) {
-        manifest = JSON.parse(await fs.promises.readFile(manifestPath, 'utf-8')) as HotUpdateManifest;
-      }
+        const binCandidate = path.join(extractedDir, manifest.payloadFile || 'app-payload.bin');
+        const legacyCandidate = path.join(extractedDir, 'app.asar');
+        const newAsarPath = rawFs.existsSync(binCandidate)
+          ? binCandidate
+          : rawFs.existsSync(legacyCandidate)
+            ? legacyCandidate
+            : '';
+        if (!newAsarPath) {
+          throw new Error('Update bundle is missing app payload.');
+        }
 
-      // If Electron runtime major/minor changed, fall back automatically to silent Setup.exe
-      if (manifest.electronVersion && manifest.electronVersion !== process.versions.electron) {
+        // If Electron runtime major/minor changed, fall back automatically to silent Setup.exe
+        if (manifest.electronVersion && manifest.electronVersion !== process.versions.electron) {
+          if (release.setupExe) {
+            onProgress({
+              stage: 'downloading',
+              percent: 10,
+              message: 'Electron runtime updated, switching to full silent installer...',
+            });
+            await applySilentInstaller(
+              release.setupExe.url,
+              release.setupExe.name,
+              release.setupExe.size,
+              stageDir,
+              onProgress
+            );
+            return { ok: true };
+          }
+          throw new Error(
+            `Hot-update requires Electron ${manifest.electronVersion}, current is ${process.versions.electron}. Download the latest Setup.exe from GitHub.`
+          );
+        }
+
+        if (manifest.asarSha256) {
+          const actualHash = await sha256File(newAsarPath);
+          if (actualHash !== manifest.asarSha256.trim().toLowerCase()) {
+            throw new Error('Update payload SHA-256 checksum mismatch.');
+          }
+        }
+
+        onProgress({ stage: 'applying', percent: 96, message: 'Applying update and restarting...' });
+        const destAsar = path.join(process.resourcesPath, 'app.asar');
+        const srcRuntime = path.join(extractedDir, 'runtime');
+        const destRuntime = path.join(process.resourcesPath, 'runtime');
+        const vaultRuntime = getRuntimeVaultDir();
+        const scriptPath = path.join(stageDir, 'apply-update.ps1');
+
+        const psScript = [
+          `$targetPid = ${process.pid}`,
+          `$srcAsar = '${psSingleQuote(newAsarPath)}'`,
+          `$dstAsar = '${psSingleQuote(destAsar)}'`,
+          `$srcRuntime = '${psSingleQuote(srcRuntime)}'`,
+          `$dstRuntime = '${psSingleQuote(destRuntime)}'`,
+          `$vaultRuntime = '${psSingleQuote(vaultRuntime)}'`,
+          `$exe = '${psSingleQuote(process.execPath)}'`,
+          `$stageDir = '${psSingleQuote(stageDir)}'`,
+          `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
+          `Start-Sleep -Milliseconds 350`,
+          `for ($i = 0; $i -lt 5; $i++) {`,
+          `  try { Copy-Item -LiteralPath $srcAsar -Destination $dstAsar -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 }`,
+          `}`,
+          `if (Test-Path -LiteralPath $srcRuntime) {`,
+          `  New-Item -ItemType Directory -Force -Path $dstRuntime | Out-Null`,
+          `  New-Item -ItemType Directory -Force -Path $vaultRuntime | Out-Null`,
+          `  Get-ChildItem -LiteralPath $srcRuntime -File | ForEach-Object {`,
+          `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $vaultRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `  }`,
+          `}`,
+          `Start-Process -FilePath $exe`,
+          `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+        ].join('\r\n');
+
+        await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
+        spawnDetachedPs(scriptPath);
+        onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
+        setTimeout(() => app.quit(), 250);
+        return { ok: true };
+      } catch (hotErr) {
         if (release.setupExe) {
           onProgress({
             stage: 'downloading',
             percent: 10,
-            message: 'Electron runtime updated, switching to full silent installer...',
+            message: 'Fast update bundle failed, switching to full silent installer...',
           });
           await applySilentInstaller(
             release.setupExe.url,
@@ -438,56 +557,8 @@ export async function installAppUpdate(
           );
           return { ok: true };
         }
-        throw new Error(
-          `Hot-update requires Electron ${manifest.electronVersion}, current is ${process.versions.electron}. Download the latest Setup.exe from GitHub.`
-        );
+        throw hotErr;
       }
-
-      if (manifest.asarSha256) {
-        const actualHash = await sha256File(newAsarPath);
-        if (actualHash !== manifest.asarSha256.trim().toLowerCase()) {
-          throw new Error('app.asar SHA-256 checksum mismatch.');
-        }
-      }
-
-      onProgress({ stage: 'applying', percent: 96, message: 'Applying update and restarting...' });
-      const destAsar = path.join(process.resourcesPath, 'app.asar');
-      const srcRuntime = path.join(extractedDir, 'runtime');
-      const destRuntime = path.join(process.resourcesPath, 'runtime');
-      const vaultRuntime = getRuntimeVaultDir();
-      const scriptPath = path.join(stageDir, 'apply-update.ps1');
-
-      const psScript = [
-        `$targetPid = ${process.pid}`,
-        `$srcAsar = '${psSingleQuote(newAsarPath)}'`,
-        `$dstAsar = '${psSingleQuote(destAsar)}'`,
-        `$srcRuntime = '${psSingleQuote(srcRuntime)}'`,
-        `$dstRuntime = '${psSingleQuote(destRuntime)}'`,
-        `$vaultRuntime = '${psSingleQuote(vaultRuntime)}'`,
-        `$exe = '${psSingleQuote(process.execPath)}'`,
-        `$stageDir = '${psSingleQuote(stageDir)}'`,
-        `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-        `Start-Sleep -Milliseconds 350`,
-        `for ($i = 0; $i -lt 5; $i++) {`,
-        `  try { Copy-Item -LiteralPath $srcAsar -Destination $dstAsar -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 }`,
-        `}`,
-        `if (Test-Path -LiteralPath $srcRuntime) {`,
-        `  New-Item -ItemType Directory -Force -Path $dstRuntime | Out-Null`,
-        `  New-Item -ItemType Directory -Force -Path $vaultRuntime | Out-Null`,
-        `  Get-ChildItem -LiteralPath $srcRuntime -File | ForEach-Object {`,
-        `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
-        `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $vaultRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
-        `  }`,
-        `}`,
-        `Start-Process -FilePath $exe`,
-        `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
-      ].join('\r\n');
-
-      await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-      spawnDetachedPs(scriptPath);
-      onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
-      setTimeout(() => app.quit(), 250);
-      return { ok: true };
     }
 
     if (latest.updateMode === 'silent-installer' && release.setupExe) {
