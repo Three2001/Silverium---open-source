@@ -12,6 +12,14 @@ import { extractArchiveLinux, IS_LINUX, IS_WINDOWS } from './linuxSupport';
 
 const execFileAsync = promisify(execFile);
 
+let rawFs: typeof fs = fs;
+try {
+  // Bypass Electron's ASAR virtual-fs patches when handling update payloads
+  rawFs = require('original-fs') as typeof fs;
+} catch {
+  rawFs = fs;
+}
+
 const RELEASES_API_URL =
   'https://api.github.com/repos/Wolfkid200444/Silverium---open-source/releases/latest';
 
@@ -40,6 +48,7 @@ interface CachedReleaseInfo {
 interface HotUpdateManifest {
   version?: string;
   electronVersion?: string;
+  payloadFile?: string;
   asarSha256?: string;
   createdAt?: string;
 }
@@ -74,11 +83,48 @@ function psSingleQuote(value: string): string {
 function sha256File(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
-    const stream = fs.createReadStream(filePath);
+    const stream = rawFs.createReadStream(filePath);
     stream.on('data', (chunk) => hash.update(chunk));
     stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
     stream.on('error', reject);
   });
+}
+
+async function removeDirSafe(targetDir: string): Promise<void> {
+  if (!rawFs.existsSync(targetDir)) return;
+  try {
+    await rawFs.promises.rm(targetDir, { recursive: true, force: true });
+    return;
+  } catch {
+    // Fallback to external PowerShell when Electron/AV temporarily holds handles
+  }
+  if (!IS_WINDOWS) return;
+  try {
+    const encoded = Buffer.from(
+      `Remove-Item -LiteralPath '${psSingleQuote(targetDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
+      'utf16le'
+    ).toString('base64');
+    await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+      windowsHide: true,
+      timeout: 15000,
+    });
+  } catch {
+    // Non-fatal; caller extracts into a fresh timestamped directory
+  }
+}
+
+async function cleanupOldExtractedDirs(stageDir: string): Promise<void> {
+  try {
+    if (!rawFs.existsSync(stageDir)) return;
+    const entries = await rawFs.promises.readdir(stageDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory() && entry.name.startsWith('extracted')) {
+        await removeDirSafe(path.join(stageDir, entry.name));
+      }
+    }
+  } catch {
+    // best effort only
+  }
 }
 
 async function downloadFileWithProgress(
@@ -162,9 +208,7 @@ function spawnDetachedSh(scriptPath: string): void {
 }
 
 async function extractZipClean(zipPath: string, destDir: string): Promise<void> {
-  if (fs.existsSync(destDir)) {
-    await fs.promises.rm(destDir, { recursive: true, force: true });
-  }
+  await removeDirSafe(destDir);
   ensureDirSync(destDir);
   const resolved7za = path7za.replace('app.asar', 'app.asar.unpacked');
   if (!IS_WINDOWS) {
@@ -193,17 +237,36 @@ async function extractZipClean(zipPath: string, destDir: string): Promise<void> 
   });
 }
 
-function spawnDetachedPs(scriptPath: string): void {
-  const child = spawn(
-    'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    }
-  );
-  child.unref();
+async function launchDetachedPowerShell(scriptPath: string): Promise<void> {
+  const escaped = psSingleQuote(scriptPath);
+  const cmd = `Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','"${escaped}"')`;
+  const encoded = Buffer.from(cmd, 'utf16le').toString('base64');
+  await execFileAsync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
+    windowsHide: true,
+    timeout: 10000,
+  });
+}
+
+function buildWaitForAppExitLines(targetPid: number, exeVar: string): string[] {
+  return [
+    `Set-Location -LiteralPath $env:TEMP`,
+    `Wait-Process -Id ${targetPid} -Timeout 25 -ErrorAction SilentlyContinue`,
+    `$exeNorm = ''`,
+    `try { $exeNorm = [System.IO.Path]::GetFullPath(${exeVar}).ToLowerInvariant() } catch {}`,
+    `$exeName = [System.IO.Path]::GetFileNameWithoutExtension(${exeVar})`,
+    `$deadline = (Get-Date).AddSeconds(5)`,
+    `while ((Get-Date) -lt $deadline) {`,
+    `  $left = @(Get-Process -Name $exeName -ErrorAction SilentlyContinue | Where-Object {`,
+    `    try { $exeNorm -and ([System.IO.Path]::GetFullPath($_.Path).ToLowerInvariant() -eq $exeNorm) } catch { $false }`,
+    `  })`,
+    `  if ($left.Count -eq 0) { break }`,
+    `  Start-Sleep -Milliseconds 250`,
+    `}`,
+    `Get-Process -Name $exeName -ErrorAction SilentlyContinue | Where-Object {`,
+    `  try { $exeNorm -and ([System.IO.Path]::GetFullPath($_.Path).ToLowerInvariant() -eq $exeNorm) } catch { $false }`,
+    `} | Stop-Process -Force -ErrorAction SilentlyContinue`,
+    `Start-Sleep -Milliseconds 300`,
+  ];
 }
 
 export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
@@ -241,7 +304,7 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
       const size = Number(a.size || 0);
       if (!name || !url) continue;
 
-      if (/^silverium-(?:hot-)?update-.*\.zip$/i.test(name)) {
+      if (/^silverium-(?:bundle|hot-update)-.*\.zip$/i.test(name)) {
         hotBundle = { url, name, size };
       } else if (/\.appimage$/i.test(name)) {
         appImage = { url, name, size };
@@ -334,24 +397,32 @@ async function applySilentInstaller(
   }
 
   onProgress({ stage: 'applying', percent: 96, message: 'Launching silent installer...' });
-  const scriptPath = path.join(stageDir, 'apply-installer.ps1');
+  const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
   const psScript = [
-    `$targetPid = ${process.pid}`,
+    `$ErrorActionPreference = 'Continue'`,
+    `$errLog = Join-Path $env:TEMP 'silverium-updater-error.log'`,
     `$installer = '${psSingleQuote(installerPath)}'`,
     `$exe = '${psSingleQuote(process.execPath)}'`,
     `$stageDir = '${psSingleQuote(stageDir)}'`,
-    `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-    `Start-Sleep -Milliseconds 300`,
-    `$p = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru`,
-    `Start-Sleep -Milliseconds 400`,
-    `if (Test-Path -LiteralPath $exe) {`,
-    `  $running = Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue`,
-    `  if (-not $running) { Start-Process -FilePath $exe }`,
+    `try {`,
+    ...buildWaitForAppExitLines(process.pid, '$exe'),
+    `  try { Unblock-File -LiteralPath $installer -ErrorAction SilentlyContinue } catch {}`,
+    `  $p = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru`,
+    `  Start-Sleep -Milliseconds 400`,
+    `  if (Test-Path -LiteralPath $exe) {`,
+    `    $workDir = Split-Path -Parent $exe`,
+    `    $running = Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue`,
+    `    if (-not $running) { Start-Process -FilePath $exe -WorkingDirectory $workDir }`,
+    `  }`,
+    `} catch {`,
+    `  try { Add-Content -LiteralPath $errLog -Value ("[" + (Get-Date -Format o) + "] installer: " + $_.Exception.Message) } catch {}`,
+    `} finally {`,
+    `  Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+    `  if ($MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue }`,
     `}`,
-    `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
   ].join('\r\n');
-  await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-  spawnDetachedPs(scriptPath);
+  await fs.promises.writeFile(scriptPath, `\uFEFF${psScript}`, 'utf-8');
+  await launchDetachedPowerShell(scriptPath);
   onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
   setTimeout(() => app.quit(), 250);
 }
@@ -449,59 +520,190 @@ export async function installAppUpdate(
         throw new Error('Downloaded portable executable failed integrity check.');
       }
 
-      const scriptPath = path.join(stageDir, 'apply-portable.ps1');
+      const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
       const psScript = [
-        `$targetPid = ${process.pid}`,
+        `$ErrorActionPreference = 'Continue'`,
+        `$errLog = Join-Path $env:TEMP 'silverium-updater-error.log'`,
         `$src = '${psSingleQuote(dlPath)}'`,
         `$dst = '${psSingleQuote(targetExe)}'`,
         `$stageDir = '${psSingleQuote(stageDir)}'`,
-        `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-        `Start-Sleep -Milliseconds 600`,
-        `for ($i = 0; $i -lt 10; $i++) {`,
-        `  try { Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 }`,
+        `try {`,
+        ...buildWaitForAppExitLines(process.pid, '$dst'),
+        `  try { Unblock-File -LiteralPath $src -ErrorAction SilentlyContinue } catch {}`,
+        `  for ($i = 0; $i -lt 15; $i++) {`,
+        `    try { Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 }`,
+        `  }`,
+        `  if (Test-Path -LiteralPath $dst) {`,
+        `    Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)`,
+        `  }`,
+        `} catch {`,
+        `  try { Add-Content -LiteralPath $errLog -Value ("[" + (Get-Date -Format o) + "] portable: " + $_.Exception.Message) } catch {}`,
+        `} finally {`,
+        `  Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+        `  if ($MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue }`,
         `}`,
-        `Start-Process -FilePath $dst`,
-        `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
       ].join('\r\n');
-      await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-      spawnDetachedPs(scriptPath);
+      await fs.promises.writeFile(scriptPath, `\uFEFF${psScript}`, 'utf-8');
+      await launchDetachedPowerShell(scriptPath);
       onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
       setTimeout(() => app.quit(), 250);
       return { ok: true };
     }
 
     if (latest.updateMode === 'hot-bundle' && release.hotBundle) {
-      const zipPath = path.join(stageDir, release.hotBundle.name);
-      await downloadFileWithProgress(
-        release.hotBundle.url,
-        zipPath,
-        release.hotBundle.size,
-        onProgress,
-        release.hotBundle.name
-      );
+      try {
+        await cleanupOldExtractedDirs(stageDir);
+        const zipPath = path.join(stageDir, release.hotBundle.name);
+        await downloadFileWithProgress(
+          release.hotBundle.url,
+          zipPath,
+          release.hotBundle.size,
+          onProgress,
+          release.hotBundle.name
+        );
 
-      onProgress({ stage: 'verifying', percent: 91, message: 'Extracting hot-update bundle...' });
-      const extractedDir = path.join(stageDir, 'extracted');
-      await extractZipClean(zipPath, extractedDir);
+        onProgress({ stage: 'verifying', percent: 91, message: 'Extracting hot-update bundle...' });
+        const extractedDir = path.join(stageDir, `extracted-${Date.now()}`);
+        await extractZipClean(zipPath, extractedDir);
 
-      const manifestPath = path.join(extractedDir, 'update-manifest.json');
-      const newAsarPath = path.join(extractedDir, 'app.asar');
-      if (!fs.existsSync(newAsarPath)) {
-        throw new Error('Hot-update bundle is missing app.asar.');
-      }
+        const manifestPath = path.join(extractedDir, 'update-manifest.json');
+        let manifest: HotUpdateManifest = {};
+        if (rawFs.existsSync(manifestPath)) {
+          manifest = JSON.parse(
+            await rawFs.promises.readFile(manifestPath, 'utf-8')
+          ) as HotUpdateManifest;
+        }
 
-      let manifest: HotUpdateManifest = {};
-      if (fs.existsSync(manifestPath)) {
-        manifest = JSON.parse(await fs.promises.readFile(manifestPath, 'utf-8')) as HotUpdateManifest;
-      }
+        const binCandidate = path.join(extractedDir, manifest.payloadFile || 'app-payload.bin');
+        const legacyCandidate = path.join(extractedDir, 'app.asar');
+        const newAsarPath = rawFs.existsSync(binCandidate)
+          ? binCandidate
+          : rawFs.existsSync(legacyCandidate)
+            ? legacyCandidate
+            : '';
+        if (!newAsarPath) {
+          throw new Error('Update bundle is missing app payload.');
+        }
 
-      // If Electron runtime major/minor changed, fall back automatically to silent Setup.exe
-      if (manifest.electronVersion && manifest.electronVersion !== process.versions.electron) {
-        if (release.setupExe) {
+        // If Electron runtime major/minor changed, fall back automatically to silent Setup.exe
+        if (manifest.electronVersion && manifest.electronVersion !== process.versions.electron) {
+          if (release.setupExe) {
+            onProgress({
+              stage: 'downloading',
+              percent: 10,
+              message: 'Electron runtime updated, switching to full silent installer...',
+            });
+            await applySilentInstaller(
+              release.setupExe.url,
+              release.setupExe.name,
+              release.setupExe.size,
+              stageDir,
+              onProgress
+            );
+            return { ok: true };
+          }
+          throw new Error(
+            `Hot-update requires Electron ${manifest.electronVersion}, current is ${process.versions.electron}. Download the latest Setup.exe from GitHub.`
+          );
+        }
+
+        if (manifest.asarSha256) {
+          const actualHash = await sha256File(newAsarPath);
+          if (actualHash !== manifest.asarSha256.trim().toLowerCase()) {
+            throw new Error('Update payload SHA-256 checksum mismatch.');
+          }
+        }
+
+        onProgress({ stage: 'applying', percent: 96, message: 'Applying update and restarting...' });
+        const destAsar = path.join(process.resourcesPath, 'app.asar');
+        const srcRuntime = path.join(extractedDir, 'runtime');
+        const destRuntime = path.join(process.resourcesPath, 'runtime');
+        const vaultRuntime = getRuntimeVaultDir();
+
+        if (!IS_WINDOWS) {
+          const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.sh`);
+          const shScript = [
+            '#!/bin/sh',
+            `TARGET_PID=${process.pid}`,
+            `SRC_ASAR=${shSingleQuote(newAsarPath)}`,
+            `DST_ASAR=${shSingleQuote(destAsar)}`,
+            `SRC_RT=${shSingleQuote(srcRuntime)}`,
+            `DST_RT=${shSingleQuote(destRuntime)}`,
+            `VAULT_RT=${shSingleQuote(vaultRuntime)}`,
+            `EXE=${shSingleQuote(process.execPath)}`,
+            `STAGE=${shSingleQuote(stageDir)}`,
+            `SELF=${shSingleQuote(scriptPath)}`,
+            'i=0; while kill -0 "$TARGET_PID" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.5; i=$((i+1)); done',
+            'cp -f "$SRC_ASAR" "$DST_ASAR"',
+            'if [ -d "$SRC_RT" ]; then',
+            '  mkdir -p "$DST_RT" "$VAULT_RT"',
+            '  cp -f "$SRC_RT"/* "$DST_RT"/ 2>/dev/null || true',
+            '  cp -f "$SRC_RT"/* "$VAULT_RT"/ 2>/dev/null || true',
+            'fi',
+            '"$EXE" >/dev/null 2>&1 &',
+            'rm -rf "$STAGE" "$SELF"',
+          ].join('\n');
+          await fs.promises.writeFile(scriptPath, shScript, 'utf-8');
+          spawnDetachedSh(scriptPath);
+          onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
+          setTimeout(() => app.quit(), 250);
+          return { ok: true };
+        }
+
+        const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
+
+        const psScript = [
+          `$ErrorActionPreference = 'Continue'`,
+          `$errLog = Join-Path $env:TEMP 'silverium-updater-error.log'`,
+          `$srcAsar = '${psSingleQuote(newAsarPath)}'`,
+          `$dstAsar = '${psSingleQuote(destAsar)}'`,
+          `$srcRuntime = '${psSingleQuote(srcRuntime)}'`,
+          `$dstRuntime = '${psSingleQuote(destRuntime)}'`,
+          `$vaultRuntime = '${psSingleQuote(vaultRuntime)}'`,
+          `$exe = '${psSingleQuote(process.execPath)}'`,
+          `$stageDir = '${psSingleQuote(stageDir)}'`,
+          `try {`,
+          ...buildWaitForAppExitLines(process.pid, '$exe'),
+          `  try { Unblock-File -LiteralPath $srcAsar -ErrorAction SilentlyContinue } catch {}`,
+          `  $copied = $false`,
+          `  for ($i = 0; $i -lt 20; $i++) {`,
+          `    try { Copy-Item -LiteralPath $srcAsar -Destination $dstAsar -Force -ErrorAction Stop; $copied = $true; break } catch { Start-Sleep -Milliseconds 400 }`,
+          `  }`,
+          `  if (-not $copied) { throw 'Timed out replacing app.asar' }`,
+          `  if (Test-Path -LiteralPath $srcRuntime) {`,
+          `    New-Item -ItemType Directory -Force -Path $dstRuntime | Out-Null`,
+          `    New-Item -ItemType Directory -Force -Path $vaultRuntime | Out-Null`,
+          `    Get-ChildItem -LiteralPath $srcRuntime -File | ForEach-Object {`,
+          `      try { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } catch {}`,
+          `      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $vaultRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
+          `    }`,
+          `  }`,
+          `  if (Test-Path -LiteralPath $exe) {`,
+          `    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)`,
+          `  }`,
+          `} catch {`,
+          `  try { Add-Content -LiteralPath $errLog -Value ("[" + (Get-Date -Format o) + "] hot-bundle: " + $_.Exception.Message) } catch {}`,
+          `  if (Test-Path -LiteralPath $exe) {`,
+          `    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)`,
+          `  }`,
+          `} finally {`,
+          `  Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
+          `  if ($MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue }`,
+          `}`,
+        ].join('\r\n');
+
+        await fs.promises.writeFile(scriptPath, `\uFEFF${psScript}`, 'utf-8');
+        await launchDetachedPowerShell(scriptPath);
+        onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
+        setTimeout(() => app.quit(), 250);
+        return { ok: true };
+      } catch (hotErr) {
+        if (IS_WINDOWS && release.setupExe) {
           onProgress({
             stage: 'downloading',
             percent: 10,
-            message: 'Electron runtime updated, switching to full silent installer...',
+            message: 'Fast update bundle failed, switching to full silent installer...',
           });
           await applySilentInstaller(
             release.setupExe.url,
@@ -512,86 +714,8 @@ export async function installAppUpdate(
           );
           return { ok: true };
         }
-        throw new Error(
-          `Hot-update requires Electron ${manifest.electronVersion}, current is ${process.versions.electron}. Download the latest Setup.exe from GitHub.`
-        );
+        throw hotErr;
       }
-
-      if (manifest.asarSha256) {
-        const actualHash = await sha256File(newAsarPath);
-        if (actualHash !== manifest.asarSha256.trim().toLowerCase()) {
-          throw new Error('app.asar SHA-256 checksum mismatch.');
-        }
-      }
-
-      onProgress({ stage: 'applying', percent: 96, message: 'Applying update and restarting...' });
-      const destAsar = path.join(process.resourcesPath, 'app.asar');
-      const srcRuntime = path.join(extractedDir, 'runtime');
-      const destRuntime = path.join(process.resourcesPath, 'runtime');
-      const vaultRuntime = getRuntimeVaultDir();
-
-      if (!IS_WINDOWS) {
-        const scriptPath = path.join(stageDir, 'apply-update.sh');
-        const shScript = [
-          '#!/bin/sh',
-          `TARGET_PID=${process.pid}`,
-          `SRC_ASAR=${shSingleQuote(newAsarPath)}`,
-          `DST_ASAR=${shSingleQuote(destAsar)}`,
-          `SRC_RT=${shSingleQuote(srcRuntime)}`,
-          `DST_RT=${shSingleQuote(destRuntime)}`,
-          `VAULT_RT=${shSingleQuote(vaultRuntime)}`,
-          `EXE=${shSingleQuote(process.execPath)}`,
-          `STAGE=${shSingleQuote(stageDir)}`,
-          'i=0; while kill -0 "$TARGET_PID" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.5; i=$((i+1)); done',
-          'cp -f "$SRC_ASAR" "$DST_ASAR"',
-          'if [ -d "$SRC_RT" ]; then',
-          '  mkdir -p "$DST_RT" "$VAULT_RT"',
-          '  cp -f "$SRC_RT"/* "$DST_RT"/ 2>/dev/null || true',
-          '  cp -f "$SRC_RT"/* "$VAULT_RT"/ 2>/dev/null || true',
-          'fi',
-          '"$EXE" >/dev/null 2>&1 &',
-          'rm -rf "$STAGE"',
-        ].join('\n');
-        await fs.promises.writeFile(scriptPath, shScript, 'utf-8');
-        spawnDetachedSh(scriptPath);
-        onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
-        setTimeout(() => app.quit(), 250);
-        return { ok: true };
-      }
-
-      const scriptPath = path.join(stageDir, 'apply-update.ps1');
-
-      const psScript = [
-        `$targetPid = ${process.pid}`,
-        `$srcAsar = '${psSingleQuote(newAsarPath)}'`,
-        `$dstAsar = '${psSingleQuote(destAsar)}'`,
-        `$srcRuntime = '${psSingleQuote(srcRuntime)}'`,
-        `$dstRuntime = '${psSingleQuote(destRuntime)}'`,
-        `$vaultRuntime = '${psSingleQuote(vaultRuntime)}'`,
-        `$exe = '${psSingleQuote(process.execPath)}'`,
-        `$stageDir = '${psSingleQuote(stageDir)}'`,
-        `Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue`,
-        `Start-Sleep -Milliseconds 350`,
-        `for ($i = 0; $i -lt 5; $i++) {`,
-        `  try { Copy-Item -LiteralPath $srcAsar -Destination $dstAsar -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 }`,
-        `}`,
-        `if (Test-Path -LiteralPath $srcRuntime) {`,
-        `  New-Item -ItemType Directory -Force -Path $dstRuntime | Out-Null`,
-        `  New-Item -ItemType Directory -Force -Path $vaultRuntime | Out-Null`,
-        `  Get-ChildItem -LiteralPath $srcRuntime -File | ForEach-Object {`,
-        `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
-        `    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $vaultRuntime $_.Name) -Force -ErrorAction SilentlyContinue`,
-        `  }`,
-        `}`,
-        `Start-Process -FilePath $exe`,
-        `Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue`,
-      ].join('\r\n');
-
-      await fs.promises.writeFile(scriptPath, psScript, 'utf-8');
-      spawnDetachedPs(scriptPath);
-      onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
-      setTimeout(() => app.quit(), 250);
-      return { ok: true };
     }
 
     if (latest.updateMode === 'silent-installer' && release.setupExe) {

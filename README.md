@@ -1,4 +1,4 @@
-# Silverium (v1.7.0)
+# Silverium (v1.7.1)
 
 Created and maintained by 3.
 
@@ -8,7 +8,7 @@ Silverium is a free Windows mod manager and graphics hub for Silver Palace. Use 
 
 ### 1. First-time install
 
-1. Download **`Silverium Setup 1.7.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium Setup 1.7.1.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects your Silver Palace folder automatically. If it asks for a path, open **Settings** and select your game folder.
 
@@ -40,12 +40,12 @@ You do not need to download a new `Setup.exe` for future updates.
 1. Click **Vanilla** at the top of Silverium.
 2. Silverium removes all staged mod and graphics files from your game folder and saves your loadout for later.
 
-## What is new in v1.7.0
+## What is new in v1.7.1
 
-- **One-click in-app self-updater.** Update Silverium inside the **Updates** tab using compact hot-update bundles, with automatic silent `Setup.exe` fallback when Electron changes.
-- **Built-in `.rar` and RAR5 extraction.** Install `.rar` archives and misnamed `.rar` files saved as `.zip` directly via `node-unrar-js` WebAssembly.
-- **Universal `+` in-game toggle menu.** View detected creator hotkeys in **Active Toggles**, rebind keys inside the overlay, and keep `F7` free for creator menus.
-- **UI polish and faster startup.** Unified obsidian and gold modals, faster initial window load, and a fixed GameBanana **Skins** filter in **Discover**.
+- **Instant hardlink Pak Loader shield.** Stages `winmm.dll` and `SilveriumRuntime.asi` in a same-volume `.silverium-runtime` cache and restores deleted files via NTFS hardlinks in under 1 ms to prevent the `System32` `winmm.dll` fallback race.
+- **One-click Force Close & Repair Loader.** Closes unattached `SilverPalaceClient-Win64-Shipping.exe` and `SilverPalaceClient.exe` processes, removes conflicting files, grants `Binaries\Win64` ACLs even when Silverium runs elevated, strips `Zone.Identifier` blocks, and adds a Windows Security exclusion automatically.
+- **Accurate loader diagnostics.** Detects Windows Smart App Control enforcement, `System32` `winmm.dll` fallback, blocked `.asi` execution, and dual-install launcher binding mismatches using `QueryFullProcessImageNameW`.
+- **Automatic vault sync.** Syncs bundled `SilveriumRuntime.asi` and `winmm.dll` into `%APPDATA%\Silverium\Runtime` before restoration so outdated vault binaries cannot overwrite newer releases.
 
 ## Core features
 

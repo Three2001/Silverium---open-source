@@ -687,7 +687,11 @@ export function LibraryView() {
                     className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
                   >
                     <Zap className="h-3 w-3" />
-                    <span>{t('installPakLoader')}</span>
+                    <span>
+                      {gameStatus.running || gameStatus.pakLoader.gameRunningUnattached
+                        ? t('forceRepairPakLoader')
+                        : t('installPakLoader')}
+                    </span>
                   </button>
                   <button
                     type="button"

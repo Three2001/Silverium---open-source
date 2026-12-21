@@ -42,8 +42,9 @@ rmSync(stageDir, { recursive: true, force: true });
 mkdirSync(stageDir, { recursive: true });
 
 try {
-  const stagedAsar = join(stageDir, 'app.asar');
-  copyFileSync(sourceAsar, stagedAsar);
+  const payloadFile = 'app-payload.bin';
+  const stagedPayload = join(stageDir, payloadFile);
+  copyFileSync(sourceAsar, stagedPayload);
 
   const runtimeSrc = join(rootDir, 'resources', 'runtime');
   const runtimeDest = join(stageDir, 'runtime');
@@ -56,19 +57,23 @@ try {
   }
 
   const asarSha256 = createHash('sha256')
-    .update(readFileSync(stagedAsar))
+    .update(readFileSync(stagedPayload))
     .digest('hex')
     .toLowerCase();
 
   const manifest = {
     version,
     electronVersion,
+    payloadFile,
     asarSha256,
     createdAt: new Date().toISOString(),
   };
   writeFileSync(join(stageDir, 'update-manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8');
 
-  const outZip = join(releaseDir, `silverium-hot-update-${version}.zip`);
+  const legacyZip = join(releaseDir, `silverium-hot-update-${version}.zip`);
+  rmSync(legacyZip, { force: true });
+
+  const outZip = join(releaseDir, `silverium-bundle-${version}.zip`);
   rmSync(outZip, { force: true });
   execFileSync(path7za, ['a', '-tzip', outZip, '*'], {
     cwd: stageDir,

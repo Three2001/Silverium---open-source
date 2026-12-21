@@ -984,6 +984,8 @@ export interface LinuxWineProcessInfo {
   pid?: number;
   zombiePids: number[];
   asiLoadedInProcess: boolean;
+  loadedWinmmSource: 'win64' | 'system32' | 'none' | 'unknown';
+  launcherActive: boolean;
   detectedExePath: string;
   processHasWindow: boolean;
   ageMs: number;
@@ -1040,15 +1042,23 @@ function readProcessWinePrefix(pid: number): string | undefined {
 function inspectProcessMaps(
   pid: number,
   shippingExeLower: string
-): { hasAsi: boolean; exePath: string } {
+): { hasAsi: boolean; exePath: string; winmmSource: 'win64' | 'system32' | 'none' | 'unknown' } {
   let hasAsi = false;
   let exePath = '';
+  let winmmSource: 'win64' | 'system32' | 'none' | 'unknown' = 'none';
   try {
     const maps = fs.readFileSync(`/proc/${pid}/maps`, 'utf-8');
     for (const line of maps.split('\n')) {
       const lower = line.toLowerCase();
       if (!hasAsi && lower.includes('silveriumruntime.asi')) {
         hasAsi = true;
+      }
+      if (lower.includes('winmm.dll')) {
+        if (lower.includes('/binaries/win64/winmm.dll')) {
+          winmmSource = 'win64';
+        } else if (winmmSource !== 'win64') {
+          winmmSource = 'system32';
+        }
       }
       if (!exePath && lower.includes(shippingExeLower)) {
         const pathIdx = line.indexOf('/');
@@ -1059,12 +1069,11 @@ function inspectProcessMaps(
           }
         }
       }
-      if (hasAsi && exePath) break;
     }
   } catch {
-    // ignore
+    winmmSource = 'unknown';
   }
-  return { hasAsi, exePath };
+  return { hasAsi, exePath, winmmSource };
 }
 
 export function queryLinuxWineGameProcess(shippingProcessStem: string): LinuxWineProcessInfo {
@@ -1072,6 +1081,8 @@ export function queryLinuxWineGameProcess(shippingProcessStem: string): LinuxWin
     running: false,
     zombiePids: [],
     asiLoadedInProcess: false,
+    loadedWinmmSource: 'unknown',
+    launcherActive: false,
     detectedExePath: '',
     processHasWindow: false,
     ageMs: 0,
@@ -1080,12 +1091,14 @@ export function queryLinuxWineGameProcess(shippingProcessStem: string): LinuxWin
 
   const targetExeLower = `${shippingProcessStem.toLowerCase()}.exe`;
   const uptimeSec = getSystemUptimeSec();
+  let launcherActive = false;
 
   interface MatchProc {
     pid: number;
     ageMs: number;
     isDefunct: boolean;
     hasAsi: boolean;
+    winmmSource: 'win64' | 'system32' | 'none' | 'unknown';
     exePath: string;
     winePrefix?: string;
     isDirectWineExe: boolean;
@@ -1130,13 +1143,20 @@ export function queryLinuxWineGameProcess(shippingProcessStem: string): LinuxWin
     }
 
     const joinedLower = argv.join(' ').toLowerCase();
+    if (
+      !launcherActive &&
+      (joinedLower.includes('silverpalaceclient.exe') ||
+        (joinedLower.includes('launcher.exe') && joinedLower.includes('silverpalace')))
+    ) {
+      launcherActive = true;
+    }
     if (!joinedLower.includes(targetExeLower)) continue;
 
     const { ageMs, isDefunct } = readProcessStartAgeMs(pid, uptimeSec);
     if (isDefunct) continue;
 
     const winePrefix = readProcessWinePrefix(pid);
-    const { hasAsi, exePath: mappedExePath } = inspectProcessMaps(pid, targetExeLower);
+    const { hasAsi, exePath: mappedExePath, winmmSource } = inspectProcessMaps(pid, targetExeLower);
     let exePath = mappedExePath;
     if (!exePath) {
       const exeArg = argv.find((a) => a.toLowerCase().includes(targetExeLower));
@@ -1154,13 +1174,14 @@ export function queryLinuxWineGameProcess(shippingProcessStem: string): LinuxWin
       ageMs,
       isDefunct,
       hasAsi,
+      winmmSource,
       exePath,
       winePrefix,
       isDirectWineExe,
     });
   }
 
-  if (matches.length === 0) return empty;
+  if (matches.length === 0) return { ...empty, launcherActive };
 
   // Prefer the direct Wine exe process with SilveriumRuntime loaded or newest active process
   matches.sort((a, b) => {
@@ -1177,10 +1198,80 @@ export function queryLinuxWineGameProcess(shippingProcessStem: string): LinuxWin
     pid: active.pid,
     zombiePids,
     asiLoadedInProcess: active.hasAsi,
+    loadedWinmmSource: active.winmmSource,
+    launcherActive,
     detectedExePath: active.exePath,
     processHasWindow: active.ageMs > 5000,
     ageMs: active.ageMs,
     detectedWinePrefix: active.winePrefix,
+  };
+}
+
+export async function forceCloseLinuxSilverPalaceProcesses(
+  shippingProcessStem: string
+): Promise<{ closedCount: number; ok: boolean; error?: string }> {
+  if (!IS_LINUX) return { closedCount: 0, ok: true };
+  const targets = [`${shippingProcessStem.toLowerCase()}.exe`, 'silverpalaceclient.exe'];
+
+  const findMatchingPids = (): number[] => {
+    const pids: number[] = [];
+    let procEntries: string[] = [];
+    try {
+      procEntries = fs.readdirSync('/proc');
+    } catch {
+      return pids;
+    }
+    for (const name of procEntries) {
+      if (!/^\d+$/.test(name)) continue;
+      const pid = Number.parseInt(name, 10);
+      if (pid === process.pid) continue;
+      try {
+        const raw = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf-8');
+        if (!raw) continue;
+        const lower = raw.replace(/\0/g, ' ').toLowerCase();
+        if (targets.some((t) => lower.includes(t))) {
+          pids.push(pid);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return pids;
+  };
+
+  const initial = findMatchingPids();
+  let closedCount = 0;
+  for (const pid of initial) {
+    try {
+      process.kill(pid, 'SIGTERM');
+      closedCount += 1;
+    } catch {
+      // already gone
+    }
+  }
+
+  const deadline = Date.now() + 4500;
+  while (Date.now() < deadline) {
+    const remaining = findMatchingPids();
+    if (remaining.length === 0) {
+      return { closedCount, ok: true };
+    }
+    if (deadline - Date.now() < 1500) {
+      for (const pid of remaining) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+
+  return {
+    closedCount,
+    ok: findMatchingPids().length === 0,
+    error: 'Silver Palace process is still exiting. Wait a moment and try again.',
   };
 }
 

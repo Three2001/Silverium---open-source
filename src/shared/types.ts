@@ -253,6 +253,16 @@ export interface SilveriumConfig {
   linuxRunner?: LinuxRunnerConfig;
 }
 
+export type PakLoaderDiagnosticCode =
+  | 'ok'
+  | 'smart-app-control-blocked'
+  | 'system32-winmm-fallback'
+  | 'asi-blocked-after-winmm'
+  | 'path-mismatch'
+  | 'launcher-binding-mismatch'
+  | 'missing-files'
+  | 'stale-files';
+
 export interface PakLoaderStatus {
   bundledRuntimeAvailable: boolean;
   asiLoaderPresent: boolean;
@@ -269,6 +279,11 @@ export interface PakLoaderStatus {
   mountedPakCount?: number;
   blockedUnmountCount?: number;
   patternMismatch?: boolean;
+  diagnosticCode?: PakLoaderDiagnosticCode;
+  loadedWinmmSource?: 'win64' | 'system32' | 'none' | 'unknown';
+  smartAppControlBlocked?: boolean;
+  gameRunningUnattached?: boolean;
+  mismatchPath?: string;
 }
 
 export interface GameLiveStatus {
@@ -564,6 +579,11 @@ export interface SilveriumAPI {
     deployedFiles: string[];
     status: PakLoaderStatus;
     error?: string;
+    gameClosed?: boolean;
+    closedCount?: number;
+    switchedGamePath?: string;
+    defenderExcluded?: boolean;
+    smartAppControlBlocked?: boolean;
   }>;
 
   // Live game bridge
