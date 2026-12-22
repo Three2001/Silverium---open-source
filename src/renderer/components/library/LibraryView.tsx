@@ -30,6 +30,7 @@ import { ModIniDrawer } from './ModIniDrawer';
 import { PresetsModal } from './PresetsModal';
 import { ClashModal } from './ClashModal';
 import { ModViewerModal } from '../viewer/ModViewerModal';
+import { ModDetailModal } from '../discover/ModDetailModal';
 
 const SUB_TABS: Array<{ id: ModCategoryTab; labelKey: TranslationKeys }> = [
   { id: 'characters', labelKey: 'catCharacters' },
@@ -70,6 +71,7 @@ export function LibraryView() {
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [inspectedModId, setInspectedModId] = useState<string | null>(null);
+  const [downloadModalModId, setDownloadModalModId] = useState<number | null>(null);
   const [clashMod, setClashMod] = useState<ModItem | null>(null);
   const [fixReport, setFixReport] = useState<ModFixReport | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState<Record<string, boolean>>({});
@@ -871,12 +873,23 @@ export function LibraryView() {
         allCharacters={characters}
         modClashes={inspectedMod ? clashesByModId[inspectedMod.id] ?? [] : []}
         onOpenViewer={setViewerMod}
+        onOpenDownload={(mod) => {
+          if (typeof mod.gbModId === 'number') {
+            setDownloadModalModId(mod.gbModId);
+          }
+        }}
         onOpenClash={setClashMod}
         onAutoFix={(m) => handleAutoFix(m.id)}
         onClose={() => setInspectedModId(null)}
       />
       <ClashModal mod={clashMod} clashes={clashes} onClose={() => setClashMod(null)} />
       <ModViewerModal mod={viewerMod} onClose={() => setViewerMod(null)} />
+      {downloadModalModId !== null && (
+        <ModDetailModal
+          modId={downloadModalModId}
+          onClose={() => setDownloadModalModId(null)}
+        />
+      )}
 
       {/* Repair Report Modal */}
       {fixReport && (
