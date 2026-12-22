@@ -106,28 +106,6 @@ std::mutex g_mountMapMutex;
 std::map<std::wstring, MountedPakInfo> g_mountedPaks;
 thread_local bool t_intentionalUnmount = false;
 
-std::wstring NormalizePakKey(std::wstring p) {
-  std::replace(p.begin(), p.end(), L'\\', L'/');
-  return ToLowerWide(std::move(p));
-}
-
-void RecordMountedPak(const std::wstring& normalizedPath, uint32_t priority, bool startup) {
-  std::lock_guard<std::mutex> lock(g_mountMapMutex);
-  std::wstring key = NormalizePakKey(normalizedPath);
-  g_mountedPaks[key] = MountedPakInfo{normalizedPath, priority, startup};
-}
-
-void EraseMountedPak(const std::wstring& path) {
-  std::lock_guard<std::mutex> lock(g_mountMapMutex);
-  g_mountedPaks.erase(NormalizePakKey(path));
-}
-
-void DecrementMountedPakCount() {
-  int cur = g_mountedPakCount.load();
-  while (cur > 0 && !g_mountedPakCount.compare_exchange_weak(cur, cur - 1)) {
-  }
-}
-
 std::string WideToUtf8(const std::wstring& w) {
   if (w.empty()) return {};
   int len = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
@@ -149,6 +127,28 @@ std::wstring Utf8ToWide(const std::string& s) {
 std::wstring ToLowerWide(std::wstring s) {
   std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
   return s;
+}
+
+std::wstring NormalizePakKey(std::wstring p) {
+  std::replace(p.begin(), p.end(), L'\\', L'/');
+  return ToLowerWide(std::move(p));
+}
+
+void RecordMountedPak(const std::wstring& normalizedPath, uint32_t priority, bool startup) {
+  std::lock_guard<std::mutex> lock(g_mountMapMutex);
+  std::wstring key = NormalizePakKey(normalizedPath);
+  g_mountedPaks[key] = MountedPakInfo{normalizedPath, priority, startup};
+}
+
+void EraseMountedPak(const std::wstring& path) {
+  std::lock_guard<std::mutex> lock(g_mountMapMutex);
+  g_mountedPaks.erase(NormalizePakKey(path));
+}
+
+void DecrementMountedPakCount() {
+  int cur = g_mountedPakCount.load();
+  while (cur > 0 && !g_mountedPakCount.compare_exchange_weak(cur, cur - 1)) {
+  }
 }
 
 fs::path ResolveAppDataRuntimeDir() {
