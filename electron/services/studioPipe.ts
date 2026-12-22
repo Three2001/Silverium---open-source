@@ -19,6 +19,11 @@ export interface StudioHotMountResult {
   ok: boolean;
   priority?: number;
   pakPath?: string;
+  refreshedInPlace?: boolean;
+  renamedPackages?: number;
+  reloadedPackages?: number;
+  swappedComponents?: number;
+  updatedMaterials?: number;
   error?: string;
 }
 
@@ -151,6 +156,9 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
   attempted: number;
   mounted: number;
   lastPriority?: number;
+  refreshedInPlace?: boolean;
+  reloadedPackages?: number;
+  swappedComponents?: number;
   error?: string;
 }> {
   const pakFiles = deployedFiles.filter((f) => path.extname(f).toLowerCase() === '.pak');
@@ -160,16 +168,26 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
 
   let mounted = 0;
   let lastPriority: number | undefined;
+  let refreshedInPlace = false;
+  let reloadedPackages = 0;
+  let swappedComponents = 0;
   let lastError: string | undefined;
 
-  for (const pakPath of pakFiles) {
+  for (let i = 0; i < pakFiles.length; i += 1) {
+    const pakPath = pakFiles[i];
+    const isLast = i === pakFiles.length - 1;
     const res = await sendStudioPipeCommand<StudioHotMountResult>(
-      { cmd: 'mount_hot', pakPath },
-      9000
+      { cmd: 'mount_hot', pakPath, refresh: isLast },
+      isLast ? 15000 : 9000
     );
     if (res?.ok) {
       mounted += 1;
       lastPriority = res.priority;
+      reloadedPackages += res.reloadedPackages ?? 0;
+      swappedComponents += res.swappedComponents ?? 0;
+      if (isLast) {
+        refreshedInPlace = res.refreshedInPlace === true;
+      }
     } else if (res?.error) {
       lastError = res.error;
     } else {
@@ -181,6 +199,9 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
     attempted: pakFiles.length,
     mounted,
     lastPriority,
+    refreshedInPlace,
+    reloadedPackages,
+    swappedComponents,
     error: mounted === pakFiles.length ? undefined : lastError,
   };
 }
@@ -188,6 +209,9 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
 export async function unmountPakFiles(paths: string[]): Promise<{
   attempted: number;
   unmounted: number;
+  refreshedInPlace?: boolean;
+  reloadedPackages?: number;
+  swappedComponents?: number;
   error?: string;
 }> {
   const pakFiles = paths.filter((f) => path.extname(f).toLowerCase() === '.pak');
@@ -196,15 +220,25 @@ export async function unmountPakFiles(paths: string[]): Promise<{
   }
 
   let unmounted = 0;
+  let refreshedInPlace = false;
+  let reloadedPackages = 0;
+  let swappedComponents = 0;
   let lastError: string | undefined;
 
-  for (const pakPath of pakFiles) {
-    const res = await sendStudioPipeCommand<{ ok: boolean; pakPath?: string; error?: string }>(
-      { cmd: 'unmount_hot', pakPath },
-      9000
+  for (let i = 0; i < pakFiles.length; i += 1) {
+    const pakPath = pakFiles[i];
+    const isLast = i === pakFiles.length - 1;
+    const res = await sendStudioPipeCommand<StudioHotMountResult>(
+      { cmd: 'unmount_hot', pakPath, refresh: isLast },
+      isLast ? 15000 : 9000
     );
     if (res?.ok) {
       unmounted += 1;
+      reloadedPackages += res.reloadedPackages ?? 0;
+      swappedComponents += res.swappedComponents ?? 0;
+      if (isLast) {
+        refreshedInPlace = res.refreshedInPlace === true;
+      }
     } else if (res?.error) {
       lastError = res.error;
     } else {
@@ -215,6 +249,9 @@ export async function unmountPakFiles(paths: string[]): Promise<{
   return {
     attempted: pakFiles.length,
     unmounted,
+    refreshedInPlace,
+    reloadedPackages,
+    swappedComponents,
     error: unmounted === pakFiles.length ? undefined : lastError,
   };
 }

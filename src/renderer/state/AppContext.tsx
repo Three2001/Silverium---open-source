@@ -498,10 +498,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unsubLiveSwap = window.silverium?.onLiveSwap?.((evt) => {
       if (evt.ok) {
         const stateText = evt.enabled ? 'turned on live' : 'turned off live';
-        notify(
-          `${evt.modName} ${stateText}. If the outfit has not changed yet, use Unstuck once. Auto refresh is coming.`,
-          'success'
-        );
+        if (evt.refreshedInPlace && (evt.swappedComponents ?? 0) > 0) {
+          notify(`${evt.modName} ${stateText} and refreshed in game.`, 'success');
+        } else if (evt.refreshedInPlace) {
+          notify(`${evt.modName} ${stateText}.`, 'success');
+        } else {
+          notify(
+            `${evt.modName} ${stateText}. Use Unstuck once if the outfit has not updated yet.`,
+            'success'
+          );
+        }
       } else {
         notify(evt.error || `Live swap failed for ${evt.modName}.`, 'warning');
       }

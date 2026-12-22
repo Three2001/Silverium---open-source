@@ -453,6 +453,9 @@ export interface LiveSwapEvent {
   enabled: boolean;
   paks: string[];
   ok: boolean;
+  refreshedInPlace?: boolean;
+  reloadedPackages?: number;
+  swappedComponents?: number;
   error?: string;
 }
 

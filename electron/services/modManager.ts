@@ -1324,6 +1324,9 @@ async function deployModFiles(
             enabled: true,
             paks: pakOnly,
             ok: mountRes.mounted > 0,
+            refreshedInPlace: mountRes.refreshedInPlace,
+            reloadedPackages: mountRes.reloadedPackages,
+            swappedComponents: mountRes.swappedComponents,
             error: mountRes.mounted > 0 ? undefined : mountRes.error || 'Live mount failed.',
           });
         }
@@ -1354,6 +1357,9 @@ async function deployModFiles(
               enabled: false,
               paks: pakPaths,
               ok: unmountRes.unmounted > 0 && !unmountRes.error,
+              refreshedInPlace: unmountRes.refreshedInPlace,
+              reloadedPackages: unmountRes.reloadedPackages,
+              swappedComponents: unmountRes.swappedComponents,
               error: unmountRes.error,
             });
           }
