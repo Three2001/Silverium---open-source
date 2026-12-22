@@ -1178,7 +1178,8 @@ export async function sweepOrphanedPakFolders(cfgInput?: SilveriumConfig): Promi
 async function deployModFiles(
   mod: ModItem,
   enabled: boolean,
-  cfg: SilveriumConfig
+  cfg: SilveriumConfig,
+  options?: { silentLiveToast?: boolean }
 ): Promise<string | undefined> {
   const roster = getFullRoster(cfg.customCharacters);
 
@@ -1297,8 +1298,16 @@ async function deployModFiles(
           const ext = path.extname(file).toLowerCase();
           const dest = path.join(modPakDir, `${targetStem}${ext}`);
           if (gameRunning && fs.existsSync(dest)) {
-            deployed.push(dest);
-            continue;
+            let sameSize = false;
+            try {
+              sameSize = fs.statSync(dest).size === fs.statSync(file).size;
+            } catch {
+              sameSize = false;
+            }
+            if (sameSize) {
+              deployed.push(dest);
+              continue;
+            }
           }
           const res = await copyFileWithElevation(file, dest);
           if (res.ok) deployed.push(dest);
@@ -1309,16 +1318,13 @@ async function deployModFiles(
       if (gameRunning && deployed.length > 0) {
         const mountRes = await hotMountPakFiles(deployed);
         const pakOnly = deployed.filter((f) => path.extname(f).toLowerCase() === '.pak');
-        if (pakOnly.length > 0) {
+        if (pakOnly.length > 0 && !options?.silentLiveToast) {
           onLiveSwapCallback?.({
             modName: mod.name,
             enabled: true,
             paks: pakOnly,
             ok: mountRes.mounted > 0,
-            error:
-              mountRes.mounted > 0
-                ? undefined
-                : 'Live mount did not succeed. Game pak platform may not be ready yet.',
+            error: mountRes.mounted > 0 ? undefined : mountRes.error || 'Live mount failed.',
           });
         }
       }
@@ -1342,22 +1348,19 @@ async function deployModFiles(
         const pakPaths = Array.from(pakSet.values());
         if (pakPaths.length > 0) {
           const unmountRes = await unmountPakFiles(pakPaths);
-          onLiveSwapCallback?.({
-            modName: mod.name,
-            enabled: false,
-            paks: pakPaths,
-            ok: unmountRes.unmounted > 0 && !unmountRes.error,
-            error: unmountRes.error,
-          });
+          if (!options?.silentLiveToast) {
+            onLiveSwapCallback?.({
+              modName: mod.name,
+              enabled: false,
+              paks: pakPaths,
+              ok: unmountRes.unmounted > 0 && !unmountRes.error,
+              error: unmountRes.error,
+            });
+          }
         }
 
-        try {
-          if (fs.existsSync(modPakDir)) {
-            fs.rmSync(modPakDir, { recursive: true, force: true });
-          }
-        } catch {
-          // Locked by active FIoDispatcher — swept automatically when game closes
-        }
+        // Keep staged files intact while the game runs for instant re-enable and zero partial-delete races.
+        // sweepOrphanedPakFolders() removes disabled mod folders cleanly after game exit.
         mod.deployedFiles = [];
         return undefined;
       }
@@ -1667,7 +1670,7 @@ export async function disableAllMods(): Promise<LibrarySnapshot> {
     if (mod.enabled && !mod.locked) {
       mod.enabled = false;
       mod.suspendedByMode = false;
-      mod.deployedPath = await deployModFiles(mod, false, cfg);
+      mod.deployedPath = await deployModFiles(mod, false, cfg, { silentLiveToast: true });
       mod.updatedAt = new Date().toISOString();
     }
   }
@@ -1708,13 +1711,17 @@ export async function randomizeMods(): Promise<LibrarySnapshot> {
         targetMod.enabled = shouldEnable;
         if (!shouldEnable) {
           targetMod.suspendedByMode = false;
-          targetMod.deployedPath = await deployModFiles(targetMod, false, cfg);
+          targetMod.deployedPath = await deployModFiles(targetMod, false, cfg, {
+            silentLiveToast: true,
+          });
         } else if (isModAllowedInMode(targetMod.format, activeMode)) {
           targetMod.suspendedByMode = false;
-          targetMod.deployedPath = await deployModFiles(targetMod, true, cfg);
+          targetMod.deployedPath = await deployModFiles(targetMod, true, cfg, {
+            silentLiveToast: true,
+          });
         } else {
           targetMod.suspendedByMode = true;
-          await deployModFiles(targetMod, false, cfg);
+          await deployModFiles(targetMod, false, cfg, { silentLiveToast: true });
           targetMod.deployedPath = undefined;
         }
         targetMod.updatedAt = new Date().toISOString();
@@ -2162,13 +2169,13 @@ export async function applyPreset(presetId: string): Promise<LibrarySnapshot> {
       mod.enabled = shouldEnable;
       if (!shouldEnable) {
         mod.suspendedByMode = false;
-        mod.deployedPath = await deployModFiles(mod, false, cfg);
+        mod.deployedPath = await deployModFiles(mod, false, cfg, { silentLiveToast: true });
       } else if (isModAllowedInMode(mod.format, activeMode)) {
         mod.suspendedByMode = false;
-        mod.deployedPath = await deployModFiles(mod, true, cfg);
+        mod.deployedPath = await deployModFiles(mod, true, cfg, { silentLiveToast: true });
       } else {
         mod.suspendedByMode = true;
-        await deployModFiles(mod, false, cfg);
+        await deployModFiles(mod, false, cfg, { silentLiveToast: true });
         mod.deployedPath = undefined;
       }
       mod.updatedAt = new Date().toISOString();
@@ -2217,10 +2224,10 @@ export async function setModdingMode(mode: ModdingMode): Promise<{
     try {
       if (allowed) {
         mod.suspendedByMode = false;
-        mod.deployedPath = await deployModFiles(mod, true, cfg);
+        mod.deployedPath = await deployModFiles(mod, true, cfg, { silentLiveToast: true });
         deployed += 1;
       } else {
-        await deployModFiles(mod, false, cfg);
+        await deployModFiles(mod, false, cfg, { silentLiveToast: true });
         mod.deployedPath = undefined;
         mod.suspendedByMode = true;
         withheld += 1;

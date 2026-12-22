@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -55,12 +56,49 @@ using FnFPakMount = bool(__fastcall*)(
     bool bLoadIndex,
     void* outPakListEntry);
 
-using FnFPakUnmount = bool(__fastcall*)(
+struct UeFString {
+  const wchar_t* data = nullptr;
+  int32_t num = 0;
+  int32_t max = 0;
+};
+
+UeFString MakeUeFString(const std::wstring& s) {
+  if (s.empty()) return {};
+  const int32_t n = static_cast<int32_t>(s.size() + 1);
+  return {s.c_str(), n, n};
+}
+
+const wchar_t* ReadUeFStringPtr(const UeFString* s) {
+  if (!s || !s->data || s->num <= 0) return nullptr;
+  return s->data;
+}
+
+using FnFPakUnmountDelegate = bool(__fastcall*)(
+    void* thisPtr,
+    const UeFString* inPakFilename);
+
+using FnFPakUnmountRaw = bool(__fastcall*)(
     void* thisPtr,
     const wchar_t* inPakFilename);
 
 FnFPakMount g_origMount = nullptr;
-FnFPakUnmount g_origUnmount = nullptr;
+FnFPakUnmountDelegate g_origUnmountDelegate = nullptr;
+FnFPakUnmountRaw g_origUnmountRaw = nullptr;
+
+bool HasUnmountHook() {
+  return g_origUnmountDelegate != nullptr || g_origUnmountRaw != nullptr;
+}
+
+bool CallOrigUnmount(void* pakPlatform, const std::wstring& normalized) {
+  if (g_origUnmountDelegate) {
+    UeFString fstr = MakeUeFString(normalized);
+    return g_origUnmountDelegate(pakPlatform, &fstr);
+  }
+  if (g_origUnmountRaw) {
+    return g_origUnmountRaw(pakPlatform, normalized.c_str());
+  }
+  return false;
+}
 
 std::mutex g_mutex;
 fs::path g_exePath;
@@ -85,7 +123,12 @@ std::atomic<int> g_blockedUnmountCount{0};
 std::atomic<bool> g_shuttingDown{false};
 
 HWND g_gameHwnd = nullptr;
-WNDPROC g_origWndProc = nullptr;
+std::atomic<WNDPROC> g_origWndProc{nullptr};
+std::mutex g_wndHookMutex;
+std::mutex g_pakOpMutex;
+std::mutex g_pendingReqMutex;
+std::atomic<uint64_t> g_nextReqId{1};
+std::atomic<int> g_activePipeClients{0};
 HANDLE g_workerThread = nullptr;
 
 bool g_fpakPatched = false;
@@ -151,6 +194,47 @@ void DecrementMountedPakCount() {
   }
 }
 
+uint32_t ClampPakOrderForPatchSuffix(const std::wstring& pakPath, uint32_t requestedOrder) {
+  size_t slashPos = pakPath.find_last_of(L"/\\");
+  std::wstring fileName = ToLowerWide(slashPos == std::wstring::npos ? pakPath : pakPath.substr(slashPos + 1));
+  constexpr const wchar_t* kPatchSuffix = L"_p.pak";
+  constexpr size_t kSuffixLen = 6;
+  if (fileName.size() <= kSuffixLen || fileName.compare(fileName.size() - kSuffixLen, kSuffixLen, kPatchSuffix) != 0) {
+    return requestedOrder;
+  }
+
+  std::wstring stem = fileName.substr(0, fileName.size() - kSuffixLen);
+  size_t usPos = stem.find_last_of(L'_');
+  if (usPos == std::wstring::npos || usPos + 1 >= stem.size()) {
+    return requestedOrder;
+  }
+
+  std::wstring numStr = stem.substr(usPos + 1);
+  uint64_t patchNum = 0;
+  constexpr uint64_t kMaxSafePatch = UINT64_MAX / 100ULL;
+  for (wchar_t c : numStr) {
+    if (c < L'0' || c > L'9') {
+      return requestedOrder;
+    }
+    uint64_t digit = static_cast<uint64_t>(c - L'0');
+    if (patchNum > (kMaxSafePatch - digit) / 10ULL) {
+      patchNum = kMaxSafePatch;
+      break;
+    }
+    patchNum = patchNum * 10ULL + digit;
+  }
+
+  uint64_t boost = patchNum * 100ULL;
+  constexpr uint64_t kSafeInt32Max = 2147483600ULL;
+  if (boost >= kSafeInt32Max) {
+    return 1u;
+  }
+  if (boost + requestedOrder > kSafeInt32Max) {
+    return static_cast<uint32_t>(kSafeInt32Max - boost);
+  }
+  return requestedOrder;
+}
+
 fs::path ResolveAppDataRuntimeDir() {
   wchar_t buf[MAX_PATH * 2]{};
   DWORD n = GetEnvironmentVariableW(L"APPDATA", buf, MAX_PATH * 2);
@@ -212,7 +296,7 @@ void WriteTelemetry() {
       {"iostorePatched", g_iostorePatched},
       {"mountHooked", g_mountHooked},
       {"unmountHooked", g_unmountHooked},
-      {"liveSwapReady", g_mountHooked && g_origUnmount != nullptr},
+      {"liveSwapReady", g_mountHooked && HasUnmountHook()},
       {"mountedPaks", g_mountedPakCount.load()},
       {"hotMountedPaks", g_hotMountedCount.load()},
       {"blockedUnmounts", g_blockedUnmountCount.load()},
@@ -476,7 +560,12 @@ void MountStagedSilveriumPaks(void* pakPlatformFile) {
   for (const auto& pak : pakFiles) {
     std::wstring full = pak.wstring();
     std::replace(full.begin(), full.end(), L'\\', L'/');
-    uint32_t usedOrder = order++;
+    uint32_t requestedOrder = order++;
+    uint32_t usedOrder = ClampPakOrderForPatchSuffix(full, requestedOrder);
+    if (usedOrder != requestedOrder) {
+      LogLine("[Mount] Clamped pak order for '" + WideToUtf8(full) + "' from " +
+              std::to_string(requestedOrder) + " to " + std::to_string(usedOrder));
+    }
     bool ok = g_origMount(pakPlatformFile, full.c_str(), usedOrder, nullptr, true, nullptr);
     if (ok) {
       ++mountedNow;
@@ -499,9 +588,12 @@ struct PakOpRequest {
   enum class Op { Mount, Unmount } op = Op::Mount;
   std::wstring pakPath;
   uint32_t priority = 0;
+  std::atomic<bool> claimed{false};
   bool ok = false;
   std::string error;
 };
+
+std::map<uint64_t, std::shared_ptr<PakOpRequest>> g_pendingReqs;
 
 void ExecuteHotMountDirect(PakOpRequest* req) {
   if (!req) return;
@@ -526,9 +618,9 @@ void ExecuteHotMountDirect(PakOpRequest* req) {
     }
   }
 
-  if (alreadyMounted && g_origUnmount != nullptr) {
+  if (alreadyMounted && HasUnmountHook()) {
     t_intentionalUnmount = true;
-    bool unmounted = g_origUnmount(pakPlatform, existingPath.c_str());
+    bool unmounted = CallOrigUnmount(pakPlatform, existingPath);
     t_intentionalUnmount = false;
     if (unmounted) {
       EraseMountedPak(existingPath);
@@ -539,14 +631,20 @@ void ExecuteHotMountDirect(PakOpRequest* req) {
     }
   }
 
-  bool ok = g_origMount(pakPlatform, normalized.c_str(), req->priority, nullptr, true, nullptr);
+  uint32_t mountOrder = ClampPakOrderForPatchSuffix(normalized, req->priority);
+  if (mountOrder != req->priority) {
+    LogLine("[StudioHotMount] Clamped pak order for '" + WideToUtf8(normalized) + "' from " +
+            std::to_string(req->priority) + " to " + std::to_string(mountOrder));
+  }
+
+  bool ok = g_origMount(pakPlatform, normalized.c_str(), mountOrder, nullptr, true, nullptr);
   req->ok = ok;
   if (ok) {
-    RecordMountedPak(normalized, req->priority, false);
+    RecordMountedPak(normalized, mountOrder, false);
     g_hotMountedCount.fetch_add(1);
     g_mountedPakCount.fetch_add(1);
     LogLine("[StudioHotMount] Mounted '" + WideToUtf8(normalized) + "' at priority " +
-            std::to_string(req->priority));
+            std::to_string(mountOrder));
     WriteTelemetry();
   } else {
     req->error = "FPakPlatformFile::Mount returned false.";
@@ -557,7 +655,7 @@ void ExecuteHotMountDirect(PakOpRequest* req) {
 void ExecuteUnmountDirect(PakOpRequest* req) {
   if (!req) return;
   void* pakPlatform = g_pakPlatformFile.load();
-  if (!pakPlatform || !g_origUnmount) {
+  if (!pakPlatform || !HasUnmountHook()) {
     req->ok = false;
     req->error = "Unmount hook not available on this game build";
     return;
@@ -565,34 +663,86 @@ void ExecuteUnmountDirect(PakOpRequest* req) {
 
   std::wstring normalized = req->pakPath;
   std::replace(normalized.begin(), normalized.end(), L'\\', L'/');
+  std::wstring key = NormalizePakKey(normalized);
+
+  bool wasTracked = false;
+  std::wstring trackedPath;
+  {
+    std::lock_guard<std::mutex> lock(g_mountMapMutex);
+    auto it = g_mountedPaks.find(key);
+    if (it != g_mountedPaks.end()) {
+      wasTracked = true;
+      trackedPath = it->second.path;
+    } else {
+      size_t slashPos = key.find_last_of(L'/');
+      std::wstring targetName = slashPos == std::wstring::npos ? key : key.substr(slashPos + 1);
+      int matchCount = 0;
+      std::wstring singleMatch;
+      for (const auto& kv : g_mountedPaks) {
+        if (kv.first.find(L"silveriummods") == std::wstring::npos) continue;
+        size_t s = kv.first.find_last_of(L'/');
+        std::wstring entryName = s == std::wstring::npos ? kv.first : kv.first.substr(s + 1);
+        if (entryName == targetName) {
+          ++matchCount;
+          singleMatch = kv.second.path;
+        }
+      }
+      if (matchCount == 1) {
+        wasTracked = true;
+        trackedPath = singleMatch;
+      }
+    }
+  }
+
+  std::wstring targetPath = wasTracked ? trackedPath : normalized;
 
   t_intentionalUnmount = true;
-  bool ok = g_origUnmount(pakPlatform, normalized.c_str());
+  bool ok = CallOrigUnmount(pakPlatform, targetPath);
   t_intentionalUnmount = false;
 
-  req->ok = ok;
   if (ok) {
+    EraseMountedPak(targetPath);
     EraseMountedPak(normalized);
-    DecrementMountedPakCount();
-    LogLine("[StudioHotUnmount] Unmounted '" + WideToUtf8(normalized) + "'");
+    if (wasTracked) {
+      DecrementMountedPakCount();
+    }
+    req->ok = true;
+    LogLine("[StudioHotUnmount] Unmounted '" + WideToUtf8(targetPath) + "'");
     WriteTelemetry();
+  } else if (!wasTracked) {
+    req->ok = true;
+    LogLine("[StudioHotUnmount] Already unmounted '" + WideToUtf8(targetPath) + "'");
   } else {
+    req->ok = false;
     req->error = "FPakPlatformFile::Unmount returned false.";
-    LogLine("[StudioHotUnmount] Failed to unmount '" + WideToUtf8(normalized) + "'");
+    LogLine("[StudioHotUnmount] Failed to unmount '" + WideToUtf8(targetPath) + "'");
   }
 }
 
 LRESULT CALLBACK SilveriumSubclassWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-  if (msg == kWmSilveriumExec && wParam == 0x517E && lParam != 0) {
-    auto* req = reinterpret_cast<PakOpRequest*>(lParam);
-    if (req->op == PakOpRequest::Op::Unmount) {
-      ExecuteUnmountDirect(req);
-    } else {
-      ExecuteHotMountDirect(req);
+  if (msg == kWmSilveriumExec && wParam == 0x517E) {
+    std::shared_ptr<PakOpRequest> req;
+    const uint64_t reqId = static_cast<uint64_t>(lParam);
+    {
+      std::lock_guard<std::mutex> lock(g_pendingReqMutex);
+      auto it = g_pendingReqs.find(reqId);
+      if (it != g_pendingReqs.end()) {
+        req = it->second;
+        g_pendingReqs.erase(it);
+      }
+    }
+    if (req && !req->claimed.exchange(true)) {
+      if (req->op == PakOpRequest::Op::Unmount) {
+        ExecuteUnmountDirect(req.get());
+      } else {
+        ExecuteHotMountDirect(req.get());
+      }
     }
     return 1;
   }
-  return CallWindowProcW(g_origWndProc, hwnd, msg, wParam, lParam);
+  WNDPROC orig = g_origWndProc.load();
+  return orig ? CallWindowProcW(orig, hwnd, msg, wParam, lParam)
+              : DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 BOOL CALLBACK FindProcessWindowCallback(HWND hwnd, LPARAM) {
@@ -606,14 +756,19 @@ BOOL CALLBACK FindProcessWindowCallback(HWND hwnd, LPARAM) {
 }
 
 void EnsureGameWindowHooked() {
-  if (g_gameHwnd && IsWindow(g_gameHwnd) && g_origWndProc) return;
+  std::lock_guard<std::mutex> lock(g_wndHookMutex);
+  if (g_gameHwnd && IsWindow(g_gameHwnd) && g_origWndProc.load() != nullptr) return;
   g_gameHwnd = nullptr;
   EnumWindows(FindProcessWindowCallback, 0);
-  if (g_gameHwnd && !g_origWndProc) {
-    auto prev = reinterpret_cast<WNDPROC>(
-        SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(SilveriumSubclassWndProc)));
-    if (prev) {
-      g_origWndProc = prev;
+  if (g_gameHwnd) {
+    auto cur = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC));
+    if (cur && cur != &SilveriumSubclassWndProc) {
+      g_origWndProc.store(cur);
+      auto prev = reinterpret_cast<WNDPROC>(
+          SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&SilveriumSubclassWndProc)));
+      if (prev && prev != &SilveriumSubclassWndProc) {
+        g_origWndProc.store(prev);
+      }
       LogLine("[StudioPipe] Subclassed main game window for Game-Thread execution.");
     }
   }
@@ -624,35 +779,55 @@ bool DispatchPakOpGameThread(
     const std::wstring& pakPath,
     uint32_t priority,
     std::string& outErr) {
-  PakOpRequest req{};
-  req.op = op;
-  req.pakPath = pakPath;
-  req.priority = priority;
+  std::lock_guard<std::mutex> opLock(g_pakOpMutex);
+
+  auto req = std::make_shared<PakOpRequest>();
+  req->op = op;
+  req->pakPath = pakPath;
+  req->priority = priority;
 
   EnsureGameWindowHooked();
-  if (g_gameHwnd && g_origWndProc) {
+  if (g_gameHwnd && IsWindow(g_gameHwnd) && g_origWndProc.load() != nullptr) {
+    const uint64_t reqId = g_nextReqId.fetch_add(1);
+    {
+      std::lock_guard<std::mutex> lock(g_pendingReqMutex);
+      g_pendingReqs[reqId] = req;
+    }
+
     DWORD_PTR result = 0;
     LRESULT sent = SendMessageTimeoutW(
         g_gameHwnd,
         kWmSilveriumExec,
         0x517E,
-        reinterpret_cast<LPARAM>(&req),
+        static_cast<LPARAM>(reqId),
         SMTO_NORMAL,
-        4000,
+        8000,
         &result);
-    if (sent != 0 && result == 1) {
-      outErr = req.error;
-      return req.ok;
+
+    {
+      std::lock_guard<std::mutex> lock(g_pendingReqMutex);
+      g_pendingReqs.erase(reqId);
     }
+
+    if ((sent != 0 && result == 1) || req->claimed.load()) {
+      outErr = req->error;
+      return req->ok;
+    }
+
+    outErr = "Game thread busy (SendMessageTimeout timed out)";
+    LogLine("[StudioPipe] " + outErr);
+    return false;
   }
 
-  if (op == PakOpRequest::Op::Unmount) {
-    ExecuteUnmountDirect(&req);
-  } else {
-    ExecuteHotMountDirect(&req);
+  if (!req->claimed.exchange(true)) {
+    if (op == PakOpRequest::Op::Unmount) {
+      ExecuteUnmountDirect(req.get());
+    } else {
+      ExecuteHotMountDirect(req.get());
+    }
   }
-  outErr = req.error;
-  return req.ok;
+  outErr = req->error;
+  return req->ok;
 }
 
 // ============================================================================
@@ -966,6 +1141,10 @@ __declspec(noinline) static void RunReflectionProbeSeh(
       const uint8_t* code = reinterpret_cast<const uint8_t*>(base);
       size_t limit = size - sizeof(kObjAob);
       for (size_t i = 0; i <= limit; ++i) {
+        if (!IsRangeReadable(base + i, sizeof(kObjAob), &cache)) {
+          i += 0xFF0;
+          continue;
+        }
         bool match = true;
         for (size_t j = 0; j < sizeof(kObjAob); ++j) {
           if (kObjMask[j] && code[i + j] != kObjAob[j]) {
@@ -1211,7 +1390,7 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"runtimeVersion", kRuntimeVersion},
           {"pid", static_cast<uint32_t>(GetCurrentProcessId())},
           {"pakPlatformReady", g_pakPlatformFile.load() != nullptr},
-          {"unmountReady", g_origUnmount != nullptr},
+          {"unmountReady", HasUnmountHook()},
           {"mountedPaks", g_mountedPakCount.load()},
           {"hotMountedPaks", g_hotMountedCount.load()},
           {"nextPriority", g_hotReloadOrder.load()},
@@ -1305,6 +1484,39 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
   }
 }
 
+HANDLE CreateStudioPipeInstance(SECURITY_ATTRIBUTES* saPtr) {
+  return CreateNamedPipeW(
+      kStudioPipeName,
+      PIPE_ACCESS_DUPLEX,
+      PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+      PIPE_UNLIMITED_INSTANCES,
+      64 * 1024,
+      64 * 1024,
+      1000,
+      saPtr);
+}
+
+void ServeStudioPipeClient(HANDLE hPipe) {
+  std::vector<char> buf(64 * 1024);
+  DWORD bytesRead = 0;
+  if (ReadFile(hPipe, buf.data(), static_cast<DWORD>(buf.size() - 1), &bytesRead, nullptr) && bytesRead > 0) {
+    std::string reqStr(buf.data(), bytesRead);
+    std::string respStr = HandleStudioCommandJson(reqStr) + "\n";
+    DWORD bytesWritten = 0;
+    WriteFile(hPipe, respStr.data(), static_cast<DWORD>(respStr.size()), &bytesWritten, nullptr);
+    FlushFileBuffers(hPipe);
+  }
+  DisconnectNamedPipe(hPipe);
+  CloseHandle(hPipe);
+}
+
+DWORD WINAPI PipeClientThreadProc(LPVOID param) {
+  HANDLE hPipe = static_cast<HANDLE>(param);
+  ServeStudioPipeClient(hPipe);
+  g_activePipeClients.fetch_sub(1);
+  return 0;
+}
+
 DWORD WINAPI RuntimeWorkerThreadProc(LPVOID) {
   g_appDataRuntimeDir = ResolveAppDataRuntimeDir();
   if (!g_appDataRuntimeDir.empty()) {
@@ -1341,36 +1553,37 @@ DWORD WINAPI RuntimeWorkerThreadProc(LPVOID) {
   }
 
   LogLine("[StudioPipe] Listening on \\\\.\\pipe\\silverium-studio");
+  HANDLE hNextPipe = CreateStudioPipeInstance(saPtr);
   while (!g_shuttingDown.load()) {
-    HANDLE hPipe = CreateNamedPipeW(
-        kStudioPipeName,
-        PIPE_ACCESS_DUPLEX,
-        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-        8,
-        64 * 1024,
-        64 * 1024,
-        1000,
-        saPtr);
-
-    if (hPipe == INVALID_HANDLE_VALUE) {
-      Sleep(500);
+    if (hNextPipe == INVALID_HANDLE_VALUE) {
+      Sleep(100);
+      hNextPipe = CreateStudioPipeInstance(saPtr);
       continue;
     }
 
+    HANDLE hPipe = hNextPipe;
     BOOL connected = ConnectNamedPipe(hPipe, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
+    hNextPipe = g_shuttingDown.load() ? INVALID_HANDLE_VALUE : CreateStudioPipeInstance(saPtr);
+
     if (connected && !g_shuttingDown.load()) {
-      std::vector<char> buf(64 * 1024);
-      DWORD bytesRead = 0;
-      if (ReadFile(hPipe, buf.data(), static_cast<DWORD>(buf.size() - 1), &bytesRead, nullptr) && bytesRead > 0) {
-        std::string reqStr(buf.data(), bytesRead);
-        std::string respStr = HandleStudioCommandJson(reqStr) + "\n";
-        DWORD bytesWritten = 0;
-        WriteFile(hPipe, respStr.data(), static_cast<DWORD>(respStr.size()), &bytesWritten, nullptr);
-        FlushFileBuffers(hPipe);
+      if (g_activePipeClients.load() < 8) {
+        g_activePipeClients.fetch_add(1);
+        HANDLE hClient = CreateThread(nullptr, 0, PipeClientThreadProc, hPipe, 0, nullptr);
+        if (hClient) {
+          CloseHandle(hClient);
+        } else {
+          ServeStudioPipeClient(hPipe);
+          g_activePipeClients.fetch_sub(1);
+        }
+      } else {
+        ServeStudioPipeClient(hPipe);
       }
-      DisconnectNamedPipe(hPipe);
+    } else {
+      CloseHandle(hPipe);
     }
-    CloseHandle(hPipe);
+  }
+  if (hNextPipe != INVALID_HANDLE_VALUE) {
+    CloseHandle(hNextPipe);
   }
   return 0;
 }
@@ -1401,7 +1614,27 @@ bool __fastcall Detour_FPakMount(
   return res;
 }
 
-bool __fastcall Detour_FPakUnmount(void* thisPtr, const wchar_t* inPakFilename) {
+bool __fastcall Detour_FPakUnmountDelegate(void* thisPtr, const UeFString* inPakFilename) {
+  if (thisPtr && !g_pakPlatformFile.load()) {
+    g_pakPlatformFile.store(thisPtr);
+  }
+
+  const wchar_t* rawPath = ReadUeFStringPtr(inPakFilename);
+  if (IsSilveriumProtectedPakPath(rawPath) && !t_intentionalUnmount) {
+    g_blockedUnmountCount.fetch_add(1);
+    LogLine("[UnmountShield] Blocked unmount sweep for: " + WideToUtf8(rawPath));
+    WriteTelemetry();
+    return true;
+  }
+
+  bool res = g_origUnmountDelegate(thisPtr, inPakFilename);
+  if (res && rawPath) {
+    EraseMountedPak(rawPath);
+  }
+  return res;
+}
+
+bool __fastcall Detour_FPakUnmountRaw(void* thisPtr, const wchar_t* inPakFilename) {
   if (thisPtr && !g_pakPlatformFile.load()) {
     g_pakPlatformFile.store(thisPtr);
   }
@@ -1413,7 +1646,7 @@ bool __fastcall Detour_FPakUnmount(void* thisPtr, const wchar_t* inPakFilename) 
     return true;
   }
 
-  bool res = g_origUnmount(thisPtr, inPakFilename);
+  bool res = g_origUnmountRaw(thisPtr, inPakFilename);
   if (res && inPakFilename) {
     EraseMountedPak(inPakFilename);
   }
@@ -1539,7 +1772,7 @@ void InitializeRuntime(HMODULE hSelf) {
           g_matchedTargets.push_back(id);
         }
       } else if (action == "hook_unmount") {
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakUnmount, reinterpret_cast<void**>(&g_origUnmount)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakUnmountRaw, reinterpret_cast<void**>(&g_origUnmountRaw)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           g_unmountHooked = true;
           g_matchedTargets.push_back(id);
@@ -1596,10 +1829,10 @@ void InitializeRuntime(HMODULE hSelf) {
       for (uintptr_t xr : unmountXrefs) {
         auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
         if (bounds.start == 0 || bounds.start == g_mountFuncStart) continue;
-        if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakUnmount, reinterpret_cast<void**>(&g_origUnmount)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakUnmountDelegate, reinterpret_cast<void**>(&g_origUnmountDelegate)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
           std::ostringstream ulog;
-          ulog << "[XREF] Hooked FPakPlatformFile::Unmount at RVA +0x" << std::hex << (bounds.start - baseAddr);
+          ulog << "[XREF] Hooked FPakPlatformFile::HandleUnmountPakDelegate at RVA +0x" << std::hex << (bounds.start - baseAddr);
           LogLine(ulog.str());
           g_unmountHooked = true;
           g_matchedTargets.push_back("fpak_unmount(xref)");
@@ -1632,8 +1865,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
         CloseHandle(g_workerThread);
         g_workerThread = nullptr;
       }
-      if (g_gameHwnd && g_origWndProc && IsWindow(g_gameHwnd)) {
-        SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_origWndProc));
+      WNDPROC origProc = g_origWndProc.load();
+      if (g_gameHwnd && origProc && IsWindow(g_gameHwnd)) {
+        SetWindowLongPtrW(g_gameHwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(origProc));
       }
       MH_Uninitialize();
     }

@@ -36,28 +36,41 @@ export interface LiveSwapProbeResponse {
   error?: string;
 }
 
-function sendStudioPipeCommand<T>(
+const RETRY_DELAYS_MS = [15, 35, 70, 140];
+const RETRYABLE_ERROR_CODES = new Set(['ENOENT', 'EBUSY', 'EAGAIN', 'EPIPE']);
+
+interface PipeAttemptResult<T> {
+  data: T | null;
+  retryableError?: boolean;
+  errorCode?: string;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function sendStudioPipeCommandOnce<T>(
   payload: Record<string, unknown>,
-  timeoutMs = 3000
-): Promise<T | null> {
+  timeoutMs: number
+): Promise<PipeAttemptResult<T>> {
   return new Promise((resolve) => {
     let data = '';
     let settled = false;
 
-    const finish = () => {
+    const finish = (retryableError = false, errorCode?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       client.destroy();
       const trimmed = data.trim();
       if (!trimmed) {
-        resolve(null);
+        resolve({ data: null, retryableError, errorCode });
         return;
       }
       try {
-        resolve(JSON.parse(trimmed) as T);
+        resolve({ data: JSON.parse(trimmed) as T });
       } catch {
-        resolve(null);
+        resolve({ data: null, retryableError: false, errorCode: 'INVALID_JSON' });
       }
     };
 
@@ -69,9 +82,9 @@ function sendStudioPipeCommand<T>(
       if (!settled) {
         settled = true;
         client.destroy();
-        resolve(null);
+        resolve({ data: null, retryableError: false, errorCode: 'TIMEOUT' });
       }
-    }, timeoutMs);
+    }, Math.max(100, timeoutMs));
 
     client.on('data', (chunk) => {
       data += chunk.toString('utf-8');
@@ -80,18 +93,40 @@ function sendStudioPipeCommand<T>(
       }
     });
 
-    client.on('end', finish);
-    client.on('close', finish);
-    client.on('error', () => {
+    client.on('end', () => finish());
+    client.on('close', () => finish());
+    client.on('error', (err: NodeJS.ErrnoException) => {
       if (data.trim()) {
         finish();
-      } else if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(null);
+      } else {
+        const code = err?.code || '';
+        const retryable = RETRYABLE_ERROR_CODES.has(code);
+        finish(retryable, code || 'PIPE_ERROR');
       }
     });
   });
+}
+
+async function sendStudioPipeCommand<T>(
+  payload: Record<string, unknown>,
+  timeoutMs = 3000
+): Promise<T | null> {
+  const deadline = Date.now() + timeoutMs;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const res = await sendStudioPipeCommandOnce<T>(payload, remaining);
+    if (res.data !== null) return res.data;
+    if (!res.retryableError || attempt >= RETRY_DELAYS_MS.length) {
+      return null;
+    }
+    const waitMs = RETRY_DELAYS_MS[attempt];
+    if (Date.now() + waitMs >= deadline) {
+      return null;
+    }
+    await sleep(waitMs);
+  }
+  return null;
 }
 
 export async function getStudioPipeStatus(): Promise<StudioPipeStatus | null> {
@@ -116,28 +151,29 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
   attempted: number;
   mounted: number;
   lastPriority?: number;
+  error?: string;
 }> {
   const pakFiles = deployedFiles.filter((f) => path.extname(f).toLowerCase() === '.pak');
   if (pakFiles.length === 0) {
     return { attempted: 0, mounted: 0 };
   }
 
-  const pipeStatus = await getStudioPipeStatus();
-  if (!pipeStatus?.ok || !pipeStatus.pakPlatformReady) {
-    return { attempted: pakFiles.length, mounted: 0 };
-  }
-
   let mounted = 0;
   let lastPriority: number | undefined;
+  let lastError: string | undefined;
 
   for (const pakPath of pakFiles) {
     const res = await sendStudioPipeCommand<StudioHotMountResult>(
       { cmd: 'mount_hot', pakPath },
-      4500
+      9000
     );
     if (res?.ok) {
       mounted += 1;
       lastPriority = res.priority;
+    } else if (res?.error) {
+      lastError = res.error;
+    } else {
+      lastError = 'Studio pipe unavailable or timed out (verify Silver Palace is still running).';
     }
   }
 
@@ -145,6 +181,7 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
     attempted: pakFiles.length,
     mounted,
     lastPriority,
+    error: mounted === pakFiles.length ? undefined : lastError,
   };
 }
 
@@ -158,32 +195,20 @@ export async function unmountPakFiles(paths: string[]): Promise<{
     return { attempted: 0, unmounted: 0 };
   }
 
-  const pipeStatus = await getStudioPipeStatus();
-  if (!pipeStatus?.ok) {
-    return { attempted: pakFiles.length, unmounted: 0, error: 'Studio pipe unavailable' };
-  }
-  if (!pipeStatus.unmountReady) {
-    return {
-      attempted: pakFiles.length,
-      unmounted: 0,
-      error: 'Unmount hook not available on this game build',
-    };
-  }
-
   let unmounted = 0;
   let lastError: string | undefined;
 
   for (const pakPath of pakFiles) {
     const res = await sendStudioPipeCommand<{ ok: boolean; pakPath?: string; error?: string }>(
       { cmd: 'unmount_hot', pakPath },
-      4500
+      9000
     );
     if (res?.ok) {
       unmounted += 1;
     } else if (res?.error) {
       lastError = res.error;
     } else {
-      lastError = 'Unmount request timed out';
+      lastError = 'Studio pipe unavailable or timed out (verify Silver Palace is still running).';
     }
   }
 
