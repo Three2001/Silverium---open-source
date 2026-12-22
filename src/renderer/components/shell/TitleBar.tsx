@@ -48,6 +48,7 @@ export function TitleBar() {
     t,
     config,
     updateConfig,
+    mods,
     gameStatus,
     handleSetModdingMode,
     openTransparencyModal,
@@ -66,6 +67,8 @@ export function TitleBar() {
   const remoteCleanVersion = config?.latestRemoteVersion?.replace(/^v/i, '');
   const preferredTarget: LaunchTarget = config?.preferredLaunchTarget || 'auto';
   const activeMode: ModdingMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
+  const pausedCount = mods.filter((m) => m.enabled && m.suspendedByMode).length;
+  const restoreTargetMode: ModdingMode = config?.lastModdedMode || 'hybrid';
   const spmiReady = Boolean(gameStatus.spmiReady);
   const pakRuntimeActive = Boolean(gameStatus.pakLoader?.canLoadUnsignedPaks);
   const overlayHotkey = config?.overlayHotkey || '+';
@@ -238,7 +241,12 @@ export function TitleBar() {
                   backgroundColor: isCurrent ? opt.dotColor : 'rgba(155,163,181,0.35)',
                 }}
               />
-              <span>{opt.label}</span>
+              <span>
+                {opt.label}
+                {activeMode === 'safe' && opt.id === restoreTargetMode && pausedCount > 0
+                  ? ` (${pausedCount})`
+                  : ''}
+              </span>
             </button>
           );
         })}

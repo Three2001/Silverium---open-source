@@ -247,6 +247,7 @@ export interface SilveriumConfig {
   overlayOpacity?: number;
   overlayBounds?: { x: number; y: number };
   moddingMode?: ModdingMode;
+  lastModdedMode?: 'hybrid' | 'xxmi-only';
   pakDeployFolder?: '~mods' | 'SilveriumMods';
   runtimePatterns?: RuntimePatternConfig;
   graphics?: GraphicsEnhancerConfig;
@@ -487,6 +488,35 @@ export interface ModInspectionData {
   previewSource?: 'xxmi-buffers' | 'ue5-skeletal-mesh' | 'procedural';
 }
 
+export interface LiveSwapEvent {
+  modName: string;
+  enabled: boolean;
+  paks: string[];
+  ok: boolean;
+  refreshedInPlace?: boolean;
+  reloadedPackages?: number;
+  swappedComponents?: number;
+  error?: string;
+}
+
+export interface LiveRefreshTriggerResult {
+  ok: boolean;
+  method: string;
+  pakRefreshed?: boolean;
+  f10Sent?: boolean;
+  reloadedPackages?: number;
+  swappedComponents?: number;
+  error?: string;
+}
+
+export interface LiveSwapProbeResult {
+  ok: boolean;
+  objectCount?: number;
+  functionMatches?: number;
+  logPath?: string;
+  error?: string;
+}
+
 export interface SilveriumAPI {
   // Window chrome controls
   minimizeWindow(): Promise<void>;
@@ -592,6 +622,7 @@ export interface SilveriumAPI {
   triggerF10Reload(
     mode?: 'postmessage' | 'sendinput'
   ): Promise<{ ok: boolean; method: string; error?: string }>;
+  triggerLiveRefresh(options?: { forceF10?: boolean }): Promise<LiveRefreshTriggerResult>;
   launchGame(target?: LaunchTarget): Promise<{
     ok: boolean;
     launchedExe?: string;
@@ -599,6 +630,7 @@ export interface SilveriumAPI {
     note?: string;
     error?: string;
   }>;
+  runLiveSwapProbe(): Promise<LiveSwapProbeResult>;
 
   // GameBanana integration
   gbGetCategories(): Promise<GbCategory[]>;
@@ -673,6 +705,7 @@ export interface SilveriumAPI {
   onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;
   onGraphicsProgress(cb: (event: GraphicsInstallProgress) => void): () => void;
   onAppUpdateProgress(cb: (event: AppUpdateProgress) => void): () => void;
+  onLiveSwap(cb: (event: LiveSwapEvent) => void): () => void;
 }
 
 declare global {

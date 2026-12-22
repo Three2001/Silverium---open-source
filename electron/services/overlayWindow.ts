@@ -22,10 +22,15 @@ function notifyState(): void {
 function startTopmostKeepAlive(): void {
   if (topmostKeepAlive) clearInterval(topmostKeepAlive);
   topmostKeepAlive = setInterval(() => {
-    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
+    if (
+      overlayWin &&
+      !overlayWin.isDestroyed() &&
+      overlayWin.isVisible() &&
+      !overlayWin.isFocused()
+    ) {
       overlayWin.setAlwaysOnTop(true, 'screen-saver', 1);
     }
-  }, 1500);
+  }, 2500);
 }
 
 function stopTopmostKeepAlive(): void {
@@ -46,8 +51,8 @@ function createOverlayWindow(): BrowserWindow {
   }
   const workArea = display.bounds;
 
-  const width = 390;
-  const height = 540;
+  const width = 420;
+  const height = 600;
   const defaultX = Math.max(workArea.x + 24, workArea.x + workArea.width - width - 36);
   const defaultY = workArea.y + 48;
 
@@ -59,8 +64,8 @@ function createOverlayWindow(): BrowserWindow {
     height,
     x,
     y,
-    minWidth: 340,
-    minHeight: 420,
+    minWidth: 360,
+    minHeight: 460,
     frame: false,
     transparent: true,
     alwaysOnTop: true,

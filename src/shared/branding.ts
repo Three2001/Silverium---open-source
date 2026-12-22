@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.7.1',
+  version: '2.0.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.0.0',
+    date: '2026-12-22',
+    title: 'Instant Live .PAK Outfit Swapping, Redesigned In-Game Overlay & 1-Click Vanilla',
+    highlights: [
+      'Instant Live In-Game .PAK Outfit Swapping (No Unstuck or Restart Needed): Turn UE5 .pak / .utoc / .ucas skins on or off while playing and watch outfits swap live on your character in under a second. Selecting a new skin for a character automatically swaps out the previous one.',
+      '1-Click Vanilla Pause & Restore: Switch all active mods off to pure Vanilla in a single pass and restore your exact active loadout in one click.',
+      'Redesigned In-Game + Overlay: Rebuilt to match the main Silverium interface with custom character portrait filtering, search, artwork thumbnails, inline outfit hotkeys, and smart live sync.',
+      'Clean Lifecycle, Reinstall & Uninstall: Guaranteed clean background shutdown on window close, elevated installer and uninstaller process handling with zero Task Manager hangs, and automatic runtime cleanup on uninstall.',
+    ],
+  },
   {
     version: '1.7.1',
     date: '2026-12-21',

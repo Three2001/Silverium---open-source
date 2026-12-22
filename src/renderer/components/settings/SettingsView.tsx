@@ -96,8 +96,7 @@ const PATH_CARDS: PathCardConfig[] = [
   {
     key: 'ue5PakModsPath',
     label: 'UE5 SilveriumMods (.pak / .utoc / .ucas)',
-    description:
-      'SilverPalace/Binaries/Win64/SilveriumMods unmount-safe staging folder for 1.0.1.11+.',
+    description: 'SilverPalace/Binaries/Win64/SilveriumMods folder where active .pak mods are staged.',
     detectKey: 'ue5Paks',
   },
   {
@@ -115,8 +114,8 @@ const PATH_CARDS: PathCardConfig[] = [
   },
   {
     key: 'managedLibraryPath',
-    label: 'Silverium Managed Mod Vault',
-    description: 'Safe staging vault in AppData where extracted archives & backups live.',
+    label: 'Installed Mods Storage',
+    description: 'Safe folder in AppData where your installed mods and backups are kept.',
     detectKey: 'managedLibrary',
   },
 ];

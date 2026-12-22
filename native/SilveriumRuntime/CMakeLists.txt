@@ -45,6 +45,11 @@ target_link_libraries(SilveriumRuntime PRIVATE
 )
 
 if(MINGW)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(SilveriumRuntime PRIVATE
+      -fms-extensions
+    )
+  endif()
   target_link_options(SilveriumRuntime PRIVATE
     -static
     -static-libgcc

@@ -10,6 +10,7 @@ import type {
   GraphicsInstallProgress,
   LaunchTarget,
   LibrarySnapshot,
+  LiveSwapEvent,
   ModdingMode,
   ModItem,
   SilveriumConfig,
@@ -42,6 +43,7 @@ import {
   savePreset,
   scanDisk,
   setLibraryChangeListener,
+  setLiveSwapListener,
   setModConstantValue,
   setModdingMode,
   setModThumbnail,
@@ -51,6 +53,7 @@ import {
   syncCloudDb,
   syncModGbControls,
   toggleMod,
+  triggerLiveRefresh,
   updateModMeta,
 } from './services/modManager';
 import {
@@ -64,7 +67,9 @@ import {
   startGameStatusPolling,
   stopGameStatusPolling,
   triggerF10Reload,
+  withdrawBundledPakRuntime,
 } from './services/liveReload';
+import { runLiveSwapProbe } from './services/studioPipe';
 import { syncPatternsToDisk } from './services/runtimePatterns';
 import {
   gbDownloadAndInstall,
@@ -108,6 +113,32 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+let servicesStopped = false;
+
+function shutdownAllBackgroundServices(): void {
+  if (servicesStopped) return;
+  servicesStopped = true;
+  try {
+    stopLibraryWatcher();
+  } catch {
+    // ignore
+  }
+  try {
+    stopGameStatusPolling();
+  } catch {
+    // ignore
+  }
+  try {
+    stopDiscordRpc();
+  } catch {
+    // ignore
+  }
+  try {
+    closeOverlayWindow();
+  } catch {
+    // ignore
+  }
+}
 
 function sendToRenderer<T>(channel: string, payload: T): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -443,12 +474,18 @@ function registerIpcHandlers(): void {
       sendToRenderer('game:status', status);
     })
   );
+  ipcMain.handle('game:triggerLiveRefresh', async (_e, options?: { forceF10?: boolean }) => {
+    const res = await triggerLiveRefresh(options);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
   ipcMain.handle('game:launch', async (_e, target?: LaunchTarget) => {
     await ensureActiveModsStaged();
     const res = await launchGame(target);
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
   });
+  ipcMain.handle('game:liveSwapProbe', () => runLiveSwapProbe());
 
   // GameBanana integration
   ipcMain.handle('gb:getCategories', () => gbGetCategories());
@@ -618,7 +655,7 @@ function createMainWindow(): void {
     show: isScreenshotMode,
     paintWhenInitiallyHidden: true,
     backgroundColor: '#0D0E12',
-    title: 'Silverium — Silver Palace Mod Hub',
+    title: 'Silverium',
     icon: appIcon && !appIcon.isEmpty() ? appIcon : iconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -627,17 +664,28 @@ function createMainWindow(): void {
     },
   });
 
+  let showTimer: NodeJS.Timeout | null = null;
   if (!isScreenshotMode) {
     let shown = false;
     const showSafe = () => {
+      if (showTimer) {
+        clearTimeout(showTimer);
+        showTimer = null;
+      }
       if (shown || !mainWindow || mainWindow.isDestroyed()) return;
       shown = true;
       mainWindow.show();
       mainWindow.focus();
     };
     mainWindow.once('ready-to-show', showSafe);
-    setTimeout(showSafe, 1200);
+    showTimer = setTimeout(showSafe, 1200);
   }
+
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.reload();
+    }
+  });
 
   if (appIcon && !appIcon.isEmpty()) {
     mainWindow.setIcon(appIcon);
@@ -667,8 +715,15 @@ function createMainWindow(): void {
   }
 
   mainWindow.on('closed', () => {
+    if (showTimer) {
+      clearTimeout(showTimer);
+      showTimer = null;
+    }
     mainWindow = null;
-    closeOverlayWindow();
+    shutdownAllBackgroundServices();
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
   });
 }
 
@@ -695,12 +750,15 @@ if (isVerifyScreenshotRun) {
     app.quit();
   } else {
     app.on('second-instance', () => {
+      if (!app.isReady()) return;
       if (!mainWindow || mainWindow.isDestroyed()) {
+        servicesStopped = false;
         createMainWindow();
         return;
       }
-      if (!mainWindow.isVisible()) mainWindow.show();
       if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.moveTop();
       mainWindow.focus();
     });
   }
@@ -715,6 +773,9 @@ if (shouldBootMainApp) {
       sendToRenderer('mods:updated', snapshot);
       sendToRenderer('game:status', getCachedGameStatus());
       refreshDiscordRpc();
+    });
+    setLiveSwapListener((evt: LiveSwapEvent) => {
+      sendToRenderer('mods:liveSwap', evt);
     });
 
     createMainWindow();
@@ -735,6 +796,9 @@ if (shouldBootMainApp) {
       startGameStatusPolling((status: GameLiveStatus) => {
         if (wasGameRunning && !status.running) {
           void sweepOrphanedPakFolders();
+          if ((loadConfig().moddingMode || 'hybrid') !== 'hybrid') {
+            void withdrawBundledPakRuntime();
+          }
         }
         wasGameRunning = status.running;
         sendToRenderer('game:status', status);
@@ -773,11 +837,19 @@ if (shouldBootMainApp) {
   });
 }
 
+app.on('before-quit', () => {
+  shutdownAllBackgroundServices();
+});
+
+app.on('will-quit', () => {
+  const forceExit = setTimeout(() => {
+    app.exit(0);
+  }, 1500);
+  forceExit.unref();
+});
+
 app.on('window-all-closed', () => {
-  stopLibraryWatcher();
-  stopGameStatusPolling();
-  stopDiscordRpc();
-  closeOverlayWindow();
+  shutdownAllBackgroundServices();
   if (process.platform !== 'darwin') {
     app.quit();
   }
