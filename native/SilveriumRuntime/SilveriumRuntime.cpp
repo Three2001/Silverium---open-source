@@ -775,51 +775,246 @@ FuncBounds LookupFunctionBounds(uintptr_t codeAddr, uintptr_t moduleBase, size_t
 }
 #endif
 
+struct ProbeRegionCache {
+  uintptr_t base;
+  uintptr_t end;
+  bool readable;
+};
+
+static bool IsReadableProtect(DWORD protect) {
+  if (protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+  DWORD baseProt = protect & 0xFF;
+  return baseProt == PAGE_READONLY ||
+         baseProt == PAGE_READWRITE ||
+         baseProt == PAGE_WRITECOPY ||
+         baseProt == PAGE_EXECUTE_READ ||
+         baseProt == PAGE_EXECUTE_READWRITE ||
+         baseProt == PAGE_EXECUTE_WRITECOPY;
+}
+
+static bool IsWritableProtect(DWORD protect) {
+  if (protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+  DWORD baseProt = protect & 0xFF;
+  return baseProt == PAGE_READWRITE ||
+         baseProt == PAGE_WRITECOPY ||
+         baseProt == PAGE_EXECUTE_READWRITE ||
+         baseProt == PAGE_EXECUTE_WRITECOPY;
+}
+
+static bool IsRangeReadable(uintptr_t addr, size_t len, ProbeRegionCache* cache) {
+  if (addr < 0x10000 || len == 0) return false;
+  uintptr_t endAddr = addr + len;
+  if (endAddr < addr) return false;
+
+  uintptr_t cur = addr;
+  while (cur < endAddr) {
+    if (cache && cur >= cache->base && cur < cache->end) {
+      if (!cache->readable) return false;
+      cur = cache->end;
+      continue;
+    }
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0) {
+      return false;
+    }
+    uintptr_t regBase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    uintptr_t regEnd = regBase + mbi.RegionSize;
+    bool ok = (mbi.State == MEM_COMMIT) && IsReadableProtect(mbi.Protect);
+    if (cache) {
+      cache->base = regBase;
+      cache->end = regEnd;
+      cache->readable = ok;
+    }
+    if (!ok) return false;
+    if (regEnd <= cur) return false;
+    cur = regEnd;
+  }
+  return true;
+}
+
+static bool IsRangeWritable(uintptr_t addr, size_t len) {
+  if (addr < 0x10000 || len == 0) return false;
+  uintptr_t endAddr = addr + len;
+  if (endAddr < addr) return false;
+
+  uintptr_t cur = addr;
+  while (cur < endAddr) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0) {
+      return false;
+    }
+    uintptr_t regBase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    uintptr_t regEnd = regBase + mbi.RegionSize;
+    if (mbi.State != MEM_COMMIT || !IsWritableProtect(mbi.Protect)) return false;
+    if (regEnd <= cur) return false;
+    cur = regEnd;
+  }
+  return true;
+}
+
+static bool SafeCopyBytes(void* dst, uintptr_t addr, size_t len, ProbeRegionCache* cache) {
+  if (!IsRangeReadable(addr, len, cache)) return false;
+  std::memcpy(dst, reinterpret_cast<const void*>(addr), len);
+  return true;
+}
+
+template <typename Fn>
+static void ForEachReadableRegionInSection(const SectionRange& sec, Fn&& cb) {
+  uintptr_t cur = sec.base;
+  uintptr_t secEnd = sec.base + sec.size;
+  if (secEnd <= cur) return;
+  while (cur < secEnd) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0) break;
+    uintptr_t regBase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    uintptr_t regEnd = regBase + mbi.RegionSize;
+    if (regEnd <= cur) break;
+    uintptr_t sliceStart = std::max(cur, regBase);
+    uintptr_t sliceEnd = std::min(secEnd, regEnd);
+    if (mbi.State == MEM_COMMIT && IsReadableProtect(mbi.Protect) && sliceEnd > sliceStart) {
+      cb(sliceStart, sliceEnd - sliceStart);
+    }
+    cur = regEnd;
+  }
+}
+
 std::vector<uintptr_t> FindWideStringXrefs(
     const std::vector<SectionRange>& rdataSecs,
     const std::vector<SectionRange>& textSecs,
     const std::wstring& needle,
-    bool requireNullTerminator) {
+    bool requireNullTerminator,
+    bool includePointerRecords = true,
+    const std::vector<SectionRange>* extraRecordSecs = nullptr) {
   std::vector<uintptr_t> xrefs;
   const size_t charCount = needle.size() + (requireNullTerminator ? 1 : 0);
   const size_t byteLen = charCount * sizeof(wchar_t);
-  if (byteLen == 0) return xrefs;
+  if (byteLen == 0 || needle.empty()) return xrefs;
+
+  const uint16_t firstChar = static_cast<uint16_t>(needle[0]);
+  const size_t lastIdx = needle.size() - 1;
+  const uint16_t lastChar = static_cast<uint16_t>(needle[lastIdx]);
 
   std::set<uintptr_t> strHits;
   for (const auto& r : rdataSecs) {
     if (r.size < byteLen) continue;
-    const auto* bytes = reinterpret_cast<const uint8_t*>(r.base);
-    for (size_t i = 0; i + byteLen <= r.size; i += 2) {
-      if (std::memcmp(bytes + i, needle.c_str(), byteLen) == 0) {
-        if (requireNullTerminator && i >= 2) {
-          uint16_t prev = *reinterpret_cast<const uint16_t*>(bytes + i - 2);
-          if ((prev >= '0' && prev <= '9') || (prev >= 'A' && prev <= 'Z') ||
-              (prev >= 'a' && prev <= 'z') || prev == '_') {
-            continue;
+    ForEachReadableRegionInSection(r, [&](uintptr_t regStart, size_t regSize) {
+      if (regSize < byteLen) return;
+      const auto* bytes = reinterpret_cast<const uint8_t*>(regStart);
+      for (size_t i = 0; i + byteLen <= regSize; i += 2) {
+        if (*reinterpret_cast<const uint16_t*>(bytes + i) != firstChar) continue;
+        if (*reinterpret_cast<const uint16_t*>(bytes + i + lastIdx * 2) != lastChar) continue;
+        if (std::memcmp(bytes + i, needle.c_str(), byteLen) == 0) {
+          if (requireNullTerminator && i >= 2) {
+            uint16_t prev = *reinterpret_cast<const uint16_t*>(bytes + i - 2);
+            if ((prev >= '0' && prev <= '9') || (prev >= 'A' && prev <= 'Z') ||
+                (prev >= 'a' && prev <= 'z') || prev == '_') {
+              continue;
+            }
           }
+          strHits.insert(regStart + i);
         }
-        strHits.insert(r.base + i);
       }
-    }
+    });
   }
   if (strHits.empty()) return xrefs;
 
+  std::set<uintptr_t> targetAddrs = strHits;
+  if (includePointerRecords) {
+    auto scanRecords = [&](const std::vector<SectionRange>& secs) {
+      for (const auto& s : secs) {
+        if (s.size < sizeof(uintptr_t)) continue;
+        ForEachReadableRegionInSection(s, [&](uintptr_t regStart, size_t regSize) {
+          if (regSize < sizeof(uintptr_t)) return;
+          uintptr_t aligned = (regStart + (sizeof(uintptr_t) - 1)) & ~(sizeof(uintptr_t) - 1);
+          if (aligned >= regStart + regSize) return;
+          size_t rem = (regStart + regSize) - aligned;
+          const auto* ptrs = reinterpret_cast<const uintptr_t*>(aligned);
+          size_t count = rem / sizeof(uintptr_t);
+          for (size_t k = 0; k < count; ++k) {
+            if (strHits.count(ptrs[k]) > 0) {
+              targetAddrs.insert(aligned + k * sizeof(uintptr_t));
+            }
+          }
+        });
+      }
+    };
+    scanRecords(rdataSecs);
+    if (extraRecordSecs) {
+      scanRecords(*extraRecordSecs);
+    }
+  }
+
   for (const auto& t : textSecs) {
     if (t.size < 7) continue;
-    const auto* code = reinterpret_cast<const uint8_t*>(t.base);
-    for (size_t i = 0; i + 7 <= t.size; ++i) {
-      if ((code[i] == 0x48 || code[i] == 0x4C) && code[i + 1] == 0x8D && (code[i + 2] & 0xC7) == 0x05) {
-        int32_t disp = 0;
-        std::memcpy(&disp, code + i + 3, sizeof(int32_t));
-        uintptr_t target = t.base + i + 7 + static_cast<intptr_t>(disp);
-        if (strHits.count(target) > 0) {
-          xrefs.push_back(t.base + i);
+    ForEachReadableRegionInSection(t, [&](uintptr_t regStart, size_t regSize) {
+      if (regSize < 7) return;
+      const auto* start = reinterpret_cast<const uint8_t*>(regStart);
+      const auto* end = start + regSize;
+      const uint8_t* cur = start + 1;
+      while (cur + 6 <= end) {
+        const auto* hit = static_cast<const uint8_t*>(
+            std::memchr(cur, 0x8D, static_cast<size_t>((end - 6) - cur + 1)));
+        if (!hit) break;
+        uint8_t rex = hit[-1];
+        if ((rex == 0x48 || rex == 0x4C) && (hit[1] & 0xC7) == 0x05) {
+          int32_t disp = 0;
+          std::memcpy(&disp, hit + 2, sizeof(int32_t));
+          uintptr_t leaAddr = reinterpret_cast<uintptr_t>(hit - 1);
+          uintptr_t target = leaAddr + 7 + static_cast<intptr_t>(disp);
+          if (targetAddrs.count(target) > 0) {
+            xrefs.push_back(leaAddr);
+          }
         }
+        cur = hit + 1;
       }
-    }
+    });
   }
   return xrefs;
 }
+
+#ifdef _M_X64
+static uintptr_t FindDirectCallerBySize(
+    const std::vector<SectionRange>& textSecs,
+    uintptr_t targetFuncStart,
+    size_t minSize,
+    size_t maxSize,
+    uintptr_t moduleBase,
+    size_t imageSize) {
+  if (targetFuncStart == 0) return 0;
+  for (const auto& t : textSecs) {
+    if (t.size < 5) continue;
+    uintptr_t found = 0;
+    ForEachReadableRegionInSection(t, [&](uintptr_t regStart, size_t regSize) {
+      if (found != 0 || regSize < 5) return;
+      const auto* start = reinterpret_cast<const uint8_t*>(regStart);
+      const auto* end = start + regSize;
+      const uint8_t* cur = start;
+      while (cur + 5 <= end) {
+        const auto* hit = static_cast<const uint8_t*>(
+            std::memchr(cur, 0xE8, static_cast<size_t>((end - 5) - cur + 1)));
+        if (!hit) break;
+        int32_t rel = 0;
+        std::memcpy(&rel, hit + 1, sizeof(int32_t));
+        uintptr_t callAddr = reinterpret_cast<uintptr_t>(hit);
+        uintptr_t callTarget = callAddr + 5 + static_cast<intptr_t>(rel);
+        if (callTarget == targetFuncStart) {
+          auto bounds = LookupFunctionBounds(callAddr, moduleBase, imageSize);
+          if (bounds.start != 0 && bounds.start != targetFuncStart && bounds.end > bounds.start) {
+            size_t fnSize = bounds.end - bounds.start;
+            if (fnSize >= minSize && fnSize <= maxSize) {
+              found = bounds.start;
+              return;
+            }
+          }
+        }
+        cur = hit + 1;
+      }
+    });
+    if (found != 0) return found;
+  }
+  return 0;
+}
+#endif
 
 bool IsSilveriumProtectedPakPath(const wchar_t* pakPath) {
   if (!pakPath) return false;
@@ -1229,12 +1424,6 @@ struct ProbeSection {
   DWORD characteristics;
 };
 
-struct ProbeRegionCache {
-  uintptr_t base;
-  uintptr_t end;
-  bool readable;
-};
-
 struct ProbeStats {
   bool ok;
   bool faulted;
@@ -1248,54 +1437,6 @@ struct ProbeStats {
   char error[192];
 };
 
-static bool IsReadableProtect(DWORD protect) {
-  if (protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
-  DWORD baseProt = protect & 0xFF;
-  return baseProt == PAGE_READONLY ||
-         baseProt == PAGE_READWRITE ||
-         baseProt == PAGE_WRITECOPY ||
-         baseProt == PAGE_EXECUTE_READ ||
-         baseProt == PAGE_EXECUTE_READWRITE ||
-         baseProt == PAGE_EXECUTE_WRITECOPY;
-}
-
-static bool IsRangeReadable(uintptr_t addr, size_t len, ProbeRegionCache* cache) {
-  if (addr < 0x10000 || len == 0) return false;
-  uintptr_t endAddr = addr + len;
-  if (endAddr < addr) return false;
-
-  uintptr_t cur = addr;
-  while (cur < endAddr) {
-    if (cache && cur >= cache->base && cur < cache->end) {
-      if (!cache->readable) return false;
-      cur = cache->end;
-      continue;
-    }
-    MEMORY_BASIC_INFORMATION mbi{};
-    if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0) {
-      return false;
-    }
-    uintptr_t regBase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
-    uintptr_t regEnd = regBase + mbi.RegionSize;
-    bool ok = (mbi.State == MEM_COMMIT) && IsReadableProtect(mbi.Protect);
-    if (cache) {
-      cache->base = regBase;
-      cache->end = regEnd;
-      cache->readable = ok;
-    }
-    if (!ok) return false;
-    if (regEnd <= cur) return false;
-    cur = regEnd;
-  }
-  return true;
-}
-
-static bool SafeCopyBytes(void* dst, uintptr_t addr, size_t len, ProbeRegionCache* cache) {
-  if (!IsRangeReadable(addr, len, cache)) return false;
-  std::memcpy(dst, reinterpret_cast<const void*>(addr), len);
-  return true;
-}
-
 static bool ReadFNameEntryAt(
     uintptr_t entryAddr,
     char* out,
@@ -1306,7 +1447,7 @@ static bool ReadFNameEntryAt(
   if (!SafeCopyBytes(&header, entryAddr, sizeof(header), cache)) return false;
   bool isWide = (header & 1) != 0;
   uint32_t len = (header >> 6) & 0x3FFu;
-  if (len == 0 || len >= 256 || len + 1 > outCap) return false;
+  if (len == 0 || len > 1023 || len + 1 > outCap) return false;
 
   if (!isWide) {
     if (!SafeCopyBytes(out, entryAddr + 2, len, cache)) return false;
@@ -1322,8 +1463,8 @@ static bool ReadFNameEntryAt(
     return true;
   }
 
-  wchar_t wbuf[256];
-  if (len >= 256) return false;
+  wchar_t wbuf[1024];
+  if (len > 1023) return false;
   if (!SafeCopyBytes(wbuf, entryAddr + 2, static_cast<size_t>(len) * 2, cache)) return false;
   for (uint32_t i = 0; i < len; ++i) {
     wchar_t wc = wbuf[i];
@@ -1789,8 +1930,30 @@ using FnLoadPackage = void*(__fastcall*)(
     const void* inInstancingContext);
 
 using FnFlushAsyncLoading = void(__fastcall*)(const UeConstInt32ArrayView* requestIds);
+using FnStaticFindObject = void*(__fastcall*)(
+    void* cls,
+    void* inOuter,
+    const wchar_t* inName,
+    bool exactClass);
 using FnProcessEvent = void(__fastcall*)(void* obj, void* ufunc, void* parms);
 using FnSetSkinnedAssetVtbl = void(__fastcall*)(void* comp, void* newMesh, bool bReinitPose);
+
+__declspec(noinline) static void SafeCallStaticFindObjectSeh(
+    FnStaticFindObject fn,
+    void* cls,
+    void* inOuter,
+    const wchar_t* inName,
+    bool exactClass,
+    void** outObj,
+    uint32_t* outSehCode) {
+  *outObj = nullptr;
+  *outSehCode = 0;
+  __try {
+    *outObj = fn(cls, inOuter, inName, exactClass);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    *outSehCode = GetExceptionCode();
+  }
+}
 
 __declspec(noinline) static void SafeCallFlushAsyncLoadingSeh(
     FnFlushAsyncLoading fn,
@@ -1865,6 +2028,7 @@ __declspec(noinline) static void SafeCallSetSkinnedAssetVtblSeh(
 struct LiveRefreshEngine {
   bool attempted = false;
   bool ready = false;
+  bool verifiedSp54Profile = false;
   uintptr_t moduleBase = 0;
   uintptr_t fnamePoolAddr = 0;
   uintptr_t objObjectsAddr = 0;
@@ -1889,10 +2053,12 @@ struct LiveRefreshEngine {
   uintptr_t ufnGetNumMaterials = 0;
   uintptr_t ufnGetMaterial = 0;
   uintptr_t ufnSetMaterial = 0;
+  uintptr_t ufnCleanUpOverrideMaterials = 0;
 
   FnUObjectRename fnRename = nullptr;
   FnLoadPackage fnLoadPackage = nullptr;
   FnFlushAsyncLoading fnFlushAsync = nullptr;
+  FnStaticFindObject fnStaticFindObject = nullptr;
 
   int32_t processEventSlot = -1;
   int32_t setSkinnedAssetVtblSlot = -1;
@@ -1901,6 +2067,12 @@ struct LiveRefreshEngine {
 
 LiveRefreshEngine g_liveEngine;
 std::atomic<uint64_t> g_renameCounter{1};
+std::map<uintptr_t, std::wstring> g_hiddenModOnlyComps;
+
+constexpr size_t kSp54OverrideMaterialsOffset = 0x05F8;
+constexpr size_t kSp54SpmiEffectEntriesOffset = 0x0258;
+constexpr size_t kSp54SpmiEffectEntryStride = 0x18;
+constexpr uint32_t kSp54SetSkinnedAssetVtblOffset = 0x0AF8;
 
 bool IsAddrInExecSections(uintptr_t addr, const std::vector<SectionRange>& textSecs) {
   for (const auto& s : textSecs) {
@@ -1918,7 +2090,7 @@ bool ResolveObjectNameWithNumber(
   uint32_t num = 0;
   if (!SafeCopyBytes(&compIdx, objAddr + 0x18, sizeof(compIdx), cache)) return false;
   if (!SafeCopyBytes(&num, objAddr + 0x1C, sizeof(num), cache)) return false;
-  char base[256]{};
+  char base[1024]{};
   if (!ResolveFNameFromPool(fnamePoolAddr, compIdx, base, sizeof(base), cache)) return false;
   out = base;
   if (num > 0) {
@@ -2057,41 +2229,68 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   }
   g_liveEngine.fnamePoolAddr = fnamePoolAddr;
 
-  // 2. Locate GUObjectArray.ObjObjects
+  // 2 & 3. .pdata-verified UE 5.4.1 fast-path, with fast memchr + FStaticBasicLogRecord fallback
   uintptr_t objObjectsAddr = 0;
   uint32_t stride = 0;
   uintptr_t chunksPtr = 0;
   int32_t numElements = 0;
-  static const uint8_t kObjAob[] = {
-      0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00,
-      0x48, 0x8B, 0x0C, 0xC8,
-      0x48, 0x8D, 0x04, 0xD1,
-  };
-  static const uint8_t kObjMask[] = {1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1};
-  for (const auto& sec : textSecs) {
-    if (objObjectsAddr != 0 || sec.size < sizeof(kObjAob)) break;
-    size_t limit = sec.size - sizeof(kObjAob);
-    for (size_t i = 0; i <= limit; ++i) {
-      if (!IsRangeReadable(sec.base + i, sizeof(kObjAob), &cache)) {
-        i += 0xFF0;
-        continue;
-      }
-      const uint8_t* code = reinterpret_cast<const uint8_t*>(sec.base + i);
-      bool match = true;
-      for (size_t j = 0; j < sizeof(kObjAob); ++j) {
-        if (kObjMask[j] && code[j] != kObjAob[j]) {
-          match = false;
-          break;
+
+#ifdef _M_X64
+  auto bFlush = LookupFunctionBounds(baseAddr + 0x01507CE0, baseAddr, imageSize);
+  auto bRename = LookupFunctionBounds(baseAddr + 0x015E4910, baseAddr, imageSize);
+  auto bLoad = LookupFunctionBounds(baseAddr + 0x0167F8E0, baseAddr, imageSize);
+  auto bFind = LookupFunctionBounds(baseAddr + 0x0168BBD0, baseAddr, imageSize);
+  bool profileBoundsMatch =
+      bFlush.start == baseAddr + 0x01507CE0 && bFlush.end == baseAddr + 0x01507D30 &&
+      bRename.start == baseAddr + 0x015E4910 && bRename.end == baseAddr + 0x015E4D9F &&
+      bLoad.start == baseAddr + 0x0167F8E0 && bLoad.end == baseAddr + 0x0167FC1C &&
+      bFind.start == baseAddr + 0x0168BBD0 && bFind.end == baseAddr + 0x0168BD6B &&
+      IsRangeReadable(bFlush.start, 16, &cache) &&
+      IsRangeReadable(bRename.start, 16, &cache) &&
+      IsRangeReadable(bLoad.start, 16, &cache) &&
+      IsRangeReadable(bFind.start, 16, &cache);
+  if (profileBoundsMatch &&
+      ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
+    g_liveEngine.verifiedSp54Profile = true;
+    objObjectsAddr = baseAddr + 0x0C60B460;
+    g_liveEngine.fnFlushAsync = reinterpret_cast<FnFlushAsyncLoading>(bFlush.start);
+    g_liveEngine.fnRename = reinterpret_cast<FnUObjectRename>(bRename.start);
+    g_liveEngine.fnLoadPackage = reinterpret_cast<FnLoadPackage>(bLoad.start);
+    g_liveEngine.fnStaticFindObject = reinterpret_cast<FnStaticFindObject>(bFind.start);
+  }
+#endif
+
+  if (objObjectsAddr == 0) {
+    static const uint8_t kObjAob[] = {
+        0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00,
+        0x48, 0x8B, 0x0C, 0xC8,
+        0x48, 0x8D, 0x04, 0xD1,
+    };
+    for (const auto& sec : textSecs) {
+      if (objObjectsAddr != 0 || sec.size < sizeof(kObjAob)) break;
+      ForEachReadableRegionInSection(sec, [&](uintptr_t regStart, size_t regSize) {
+        if (objObjectsAddr != 0 || regSize < sizeof(kObjAob)) return;
+        const auto* start = reinterpret_cast<const uint8_t*>(regStart);
+        const auto* end = start + regSize;
+        const uint8_t* cur = start + 1;
+        while (cur + 14 <= end) {
+          const auto* hit = static_cast<const uint8_t*>(
+              std::memchr(cur, 0x8B, static_cast<size_t>((end - 14) - cur + 1)));
+          if (!hit) break;
+          if (hit[-1] == 0x48 && hit[1] == 0x05 &&
+              std::memcmp(hit + 6, kObjAob + 7, sizeof(kObjAob) - 7) == 0) {
+            int32_t disp = 0;
+            std::memcpy(&disp, hit + 2, sizeof(disp));
+            uintptr_t insnStart = reinterpret_cast<uintptr_t>(hit - 1);
+            uintptr_t target = insnStart + 7 + static_cast<intptr_t>(disp);
+            if (ValidateChunkedObjectArray(target, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
+              objObjectsAddr = target;
+              return;
+            }
+          }
+          cur = hit + 1;
         }
-      }
-      if (!match) continue;
-      int32_t disp = 0;
-      std::memcpy(&disp, code + 3, sizeof(disp));
-      uintptr_t target = sec.base + i + 7 + static_cast<intptr_t>(disp);
-      if (ValidateChunkedObjectArray(target, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
-        objObjectsAddr = target;
-        break;
-      }
+      });
     }
   }
   if (objObjectsAddr == 0) {
@@ -2118,79 +2317,152 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   g_liveEngine.objObjectsAddr = objObjectsAddr;
   g_liveEngine.itemStride = stride;
 
-  // 3. Resolve Rename, LoadPackage, FlushAsyncLoading via wide-string xrefs
 #ifdef _M_X64
   auto resolveXrefFunc = [&](const wchar_t* needle) -> uintptr_t {
-    auto xrefs = FindWideStringXrefs(rdataSecs, textSecs, needle, false);
+    auto xrefs = FindWideStringXrefs(rdataSecs, textSecs, needle, false, true, &dataSecs);
     for (uintptr_t xr : xrefs) {
       auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
       if (bounds.start != 0) return bounds.start;
     }
     return 0;
   };
-  g_liveEngine.fnRename = reinterpret_cast<FnUObjectRename>(
-      resolveXrefFunc(L"Renaming an object (%s) on top of an existing object (%s) is not allowed"));
-  g_liveEngine.fnLoadPackage = reinterpret_cast<FnLoadPackage>(
-      resolveXrefFunc(L"LoadPackage can't find package %s."));
-  g_liveEngine.fnFlushAsync = reinterpret_cast<FnFlushAsyncLoading>(
-      resolveXrefFunc(L"FlushAsyncLoading(%s): %d QueuedPackages, %d AsyncPackages"));
+  if (!g_liveEngine.fnRename) {
+    g_liveEngine.fnRename = reinterpret_cast<FnUObjectRename>(
+        resolveXrefFunc(L"Renaming an object (%s) on top of an existing object (%s) is not allowed"));
+  }
+  if (!g_liveEngine.fnLoadPackage) {
+    uintptr_t loadInternal = resolveXrefFunc(L"LoadPackage can't find package %s.");
+    if (loadInternal != 0) {
+      uintptr_t wrapper = FindDirectCallerBySize(textSecs, loadInternal, 0x180, 0x600, baseAddr, imageSize);
+      g_liveEngine.fnLoadPackage = reinterpret_cast<FnLoadPackage>(wrapper ? wrapper : loadInternal);
+    }
+  }
+  if (!g_liveEngine.fnFlushAsync) {
+    uintptr_t flushInternal = resolveXrefFunc(L"FlushAsyncLoading(%s): %d QueuedPackages, %d AsyncPackages");
+    if (flushInternal != 0) {
+      uintptr_t wrapper = FindDirectCallerBySize(textSecs, flushInternal, 0x20, 0xC0, baseAddr, imageSize);
+      g_liveEngine.fnFlushAsync = reinterpret_cast<FnFlushAsyncLoading>(wrapper ? wrapper : flushInternal);
+    }
+  }
+  if (!g_liveEngine.fnStaticFindObject) {
+    uintptr_t findFast = resolveXrefFunc(
+        L"Illegal call to StaticFindObjectFast() while serializing object data or garbage collecting!");
+    if (findFast != 0) {
+      uintptr_t wrapper = FindDirectCallerBySize(textSecs, findFast, 0xC0, 0x350, baseAddr, imageSize);
+      if (wrapper != 0) {
+        g_liveEngine.fnStaticFindObject = reinterpret_cast<FnStaticFindObject>(wrapper);
+      }
+    }
+  }
 #endif
   if (!g_liveEngine.fnRename || !g_liveEngine.fnLoadPackage || !g_liveEngine.fnFlushAsync) {
-    outErr = "Could not resolve Rename/LoadPackage/FlushAsyncLoading xrefs";
+    std::ostringstream oss;
+    oss << "Could not resolve required engine functions"
+        << " Rename=+0x" << std::hex << (g_liveEngine.fnRename ? (reinterpret_cast<uintptr_t>(g_liveEngine.fnRename) - baseAddr) : 0)
+        << " LoadPackage=+0x" << (g_liveEngine.fnLoadPackage ? (reinterpret_cast<uintptr_t>(g_liveEngine.fnLoadPackage) - baseAddr) : 0)
+        << " FlushAsync=+0x" << (g_liveEngine.fnFlushAsync ? (reinterpret_cast<uintptr_t>(g_liveEngine.fnFlushAsync) - baseAddr) : 0)
+        << " StaticFindObject=+0x" << (g_liveEngine.fnStaticFindObject ? (reinterpret_cast<uintptr_t>(g_liveEngine.fnStaticFindObject) - baseAddr) : 0);
+    outErr = oss.str();
     LogLine("[LiveRefresh] " + outErr);
     return false;
   }
 
-  // 4. Walk GUObjectArray once to cache UE classes, CDO, and UFunctions
-  int32_t numChunks = (numElements + 65535) / 65536;
-  std::string objName, clsName, outerName;
-  for (int32_t c = 0; c < numChunks; ++c) {
-    uintptr_t chunkPtr = 0;
-    if (!SafeCopyBytes(&chunkPtr, chunksPtr + static_cast<size_t>(c) * sizeof(uintptr_t), sizeof(chunkPtr), &cache) ||
-        chunkPtr < 0x10000) {
-      continue;
+  // 4. Resolve UE classes, CDO, and UFunctions (O(1) via StaticFindObject first, GUObjectArray fallback)
+  if (g_liveEngine.fnStaticFindObject) {
+    auto findObj = [&](const wchar_t* fullPath) -> uintptr_t {
+      void* found = nullptr;
+      uint32_t seh = 0;
+      SafeCallStaticFindObjectSeh(g_liveEngine.fnStaticFindObject, nullptr, nullptr, fullPath, false, &found, &seh);
+      return (seh == 0 && found != nullptr) ? reinterpret_cast<uintptr_t>(found) : 0;
+    };
+    g_liveEngine.clsPackage = findObj(L"/Script/CoreUObject.Package");
+    g_liveEngine.clsMetaData = findObj(L"/Script/CoreUObject.MetaData");
+    g_liveEngine.clsSkinnedAsset = findObj(L"/Script/Engine.SkinnedAsset");
+    g_liveEngine.clsSkeletalMesh = findObj(L"/Script/Engine.SkeletalMesh");
+    g_liveEngine.clsSkinnedMeshComponent = findObj(L"/Script/Engine.SkinnedMeshComponent");
+    g_liveEngine.clsSkeletalMeshComponent = findObj(L"/Script/Engine.SkeletalMeshComponent");
+    g_liveEngine.clsMaterialInterface = findObj(L"/Script/Engine.MaterialInterface");
+    g_liveEngine.clsMaterialInstance = findObj(L"/Script/Engine.MaterialInstance");
+    g_liveEngine.clsTexture = findObj(L"/Script/Engine.Texture");
+    g_liveEngine.clsSkeleton = findObj(L"/Script/Engine.Skeleton");
+    g_liveEngine.clsPhysicsAsset = findObj(L"/Script/Engine.PhysicsAsset");
+    g_liveEngine.cdoSkeletalMeshComponent = findObj(L"/Script/Engine.Default__SkeletalMeshComponent");
+    g_liveEngine.ufnGetSkinnedAsset = findObj(L"/Script/Engine.SkinnedMeshComponent:GetSkinnedAsset");
+    g_liveEngine.ufnSetSkinnedAssetAndUpdate = findObj(L"/Script/Engine.SkinnedMeshComponent:SetSkinnedAssetAndUpdate");
+    g_liveEngine.ufnGetNumMaterials = findObj(L"/Script/Engine.PrimitiveComponent:GetNumMaterials");
+    if (!g_liveEngine.ufnGetNumMaterials) {
+      g_liveEngine.ufnGetNumMaterials = findObj(L"/Script/Engine.MeshComponent:GetNumMaterials");
     }
-    int32_t count = std::min<int32_t>(65536, numElements - c * 65536);
-    for (int32_t i = 0; i < count; ++i) {
-      uintptr_t obj = 0;
-      if (!SafeCopyBytes(&obj, chunkPtr + static_cast<size_t>(i) * stride, sizeof(obj), &cache) || obj < 0x10000) {
+    g_liveEngine.ufnGetMaterial = findObj(L"/Script/Engine.PrimitiveComponent:GetMaterial");
+    if (!g_liveEngine.ufnGetMaterial) {
+      g_liveEngine.ufnGetMaterial = findObj(L"/Script/Engine.MeshComponent:GetMaterial");
+    }
+    g_liveEngine.ufnSetMaterial = findObj(L"/Script/Engine.PrimitiveComponent:SetMaterial");
+    if (!g_liveEngine.ufnSetMaterial) {
+      g_liveEngine.ufnSetMaterial = findObj(L"/Script/Engine.MeshComponent:SetMaterial");
+    }
+    g_liveEngine.ufnCleanUpOverrideMaterials = findObj(L"/Script/Engine.MeshComponent:CleanUpOverrideMaterials");
+  }
+
+  bool missingCoreObjs =
+      !g_liveEngine.clsPackage || !g_liveEngine.clsSkinnedAsset || !g_liveEngine.clsSkinnedMeshComponent ||
+      !g_liveEngine.clsSkeletalMeshComponent || !g_liveEngine.clsMaterialInterface ||
+      !g_liveEngine.clsTexture || !g_liveEngine.cdoSkeletalMeshComponent ||
+      !g_liveEngine.ufnGetSkinnedAsset || !g_liveEngine.ufnSetSkinnedAssetAndUpdate ||
+      !g_liveEngine.ufnGetNumMaterials || !g_liveEngine.ufnGetMaterial || !g_liveEngine.ufnSetMaterial;
+
+  if (missingCoreObjs) {
+    int32_t numChunks = (numElements + 65535) / 65536;
+    std::string objName, clsName, outerName;
+    for (int32_t c = 0; c < numChunks; ++c) {
+      uintptr_t chunkPtr = 0;
+      if (!SafeCopyBytes(&chunkPtr, chunksPtr + static_cast<size_t>(c) * sizeof(uintptr_t), sizeof(chunkPtr), &cache) ||
+          chunkPtr < 0x10000) {
         continue;
       }
-      uintptr_t cls = 0;
-      uintptr_t outer = 0;
-      if (!SafeCopyBytes(&cls, obj + 0x10, sizeof(cls), &cache) || cls < 0x10000) continue;
-      if (!SafeCopyBytes(&outer, obj + 0x20, sizeof(outer), &cache) || outer < 0x10000) continue;
-      if (!ResolveObjectNameWithNumber(fnamePoolAddr, cls, clsName, &cache)) continue;
-      if (clsName != "Class" && clsName != "Function" && clsName != "SkeletalMeshComponent") continue;
-      if (!ResolveObjectNameWithNumber(fnamePoolAddr, obj, objName, &cache)) continue;
-      if (!ResolveObjectNameWithNumber(fnamePoolAddr, outer, outerName, &cache)) continue;
-
-      if (clsName == "Class") {
-        if (outerName == "/Script/CoreUObject") {
-          if (objName == "Package") g_liveEngine.clsPackage = obj;
-          else if (objName == "MetaData") g_liveEngine.clsMetaData = obj;
-        } else if (outerName == "/Script/Engine") {
-          if (objName == "SkinnedAsset") g_liveEngine.clsSkinnedAsset = obj;
-          else if (objName == "SkeletalMesh") g_liveEngine.clsSkeletalMesh = obj;
-          else if (objName == "SkinnedMeshComponent") g_liveEngine.clsSkinnedMeshComponent = obj;
-          else if (objName == "SkeletalMeshComponent") g_liveEngine.clsSkeletalMeshComponent = obj;
-          else if (objName == "MaterialInterface") g_liveEngine.clsMaterialInterface = obj;
-          else if (objName == "MaterialInstance") g_liveEngine.clsMaterialInstance = obj;
-          else if (objName == "Texture") g_liveEngine.clsTexture = obj;
-          else if (objName == "Skeleton") g_liveEngine.clsSkeleton = obj;
-          else if (objName == "PhysicsAsset") g_liveEngine.clsPhysicsAsset = obj;
+      int32_t count = std::min<int32_t>(65536, numElements - c * 65536);
+      for (int32_t i = 0; i < count; ++i) {
+        uintptr_t obj = 0;
+        if (!SafeCopyBytes(&obj, chunkPtr + static_cast<size_t>(i) * stride, sizeof(obj), &cache) || obj < 0x10000) {
+          continue;
         }
-      } else if (clsName == "SkeletalMeshComponent" && outerName == "/Script/Engine" &&
-                 objName == "Default__SkeletalMeshComponent") {
-        g_liveEngine.cdoSkeletalMeshComponent = obj;
-      } else if (clsName == "Function") {
-        if (outerName == "SkinnedMeshComponent") {
-          if (objName == "GetSkinnedAsset") g_liveEngine.ufnGetSkinnedAsset = obj;
-          else if (objName == "SetSkinnedAssetAndUpdate") g_liveEngine.ufnSetSkinnedAssetAndUpdate = obj;
-        } else if (outerName == "PrimitiveComponent" || outerName == "MeshComponent") {
-          if (objName == "GetNumMaterials") g_liveEngine.ufnGetNumMaterials = obj;
-          else if (objName == "GetMaterial") g_liveEngine.ufnGetMaterial = obj;
-          else if (objName == "SetMaterial") g_liveEngine.ufnSetMaterial = obj;
+        uintptr_t cls = 0;
+        uintptr_t outer = 0;
+        if (!SafeCopyBytes(&cls, obj + 0x10, sizeof(cls), &cache) || cls < 0x10000) continue;
+        if (!SafeCopyBytes(&outer, obj + 0x20, sizeof(outer), &cache) || outer < 0x10000) continue;
+        if (!ResolveObjectNameWithNumber(fnamePoolAddr, cls, clsName, &cache)) continue;
+        if (clsName != "Class" && clsName != "Function" && clsName != "SkeletalMeshComponent") continue;
+        if (!ResolveObjectNameWithNumber(fnamePoolAddr, obj, objName, &cache)) continue;
+        if (!ResolveObjectNameWithNumber(fnamePoolAddr, outer, outerName, &cache)) continue;
+
+        if (clsName == "Class") {
+          if (outerName == "/Script/CoreUObject") {
+            if (objName == "Package" && !g_liveEngine.clsPackage) g_liveEngine.clsPackage = obj;
+            else if (objName == "MetaData" && !g_liveEngine.clsMetaData) g_liveEngine.clsMetaData = obj;
+          } else if (outerName == "/Script/Engine") {
+            if (objName == "SkinnedAsset" && !g_liveEngine.clsSkinnedAsset) g_liveEngine.clsSkinnedAsset = obj;
+            else if (objName == "SkeletalMesh" && !g_liveEngine.clsSkeletalMesh) g_liveEngine.clsSkeletalMesh = obj;
+            else if (objName == "SkinnedMeshComponent" && !g_liveEngine.clsSkinnedMeshComponent) g_liveEngine.clsSkinnedMeshComponent = obj;
+            else if (objName == "SkeletalMeshComponent" && !g_liveEngine.clsSkeletalMeshComponent) g_liveEngine.clsSkeletalMeshComponent = obj;
+            else if (objName == "MaterialInterface" && !g_liveEngine.clsMaterialInterface) g_liveEngine.clsMaterialInterface = obj;
+            else if (objName == "MaterialInstance" && !g_liveEngine.clsMaterialInstance) g_liveEngine.clsMaterialInstance = obj;
+            else if (objName == "Texture" && !g_liveEngine.clsTexture) g_liveEngine.clsTexture = obj;
+            else if (objName == "Skeleton" && !g_liveEngine.clsSkeleton) g_liveEngine.clsSkeleton = obj;
+            else if (objName == "PhysicsAsset" && !g_liveEngine.clsPhysicsAsset) g_liveEngine.clsPhysicsAsset = obj;
+          }
+        } else if (clsName == "SkeletalMeshComponent" && outerName == "/Script/Engine" &&
+                   objName == "Default__SkeletalMeshComponent" && !g_liveEngine.cdoSkeletalMeshComponent) {
+          g_liveEngine.cdoSkeletalMeshComponent = obj;
+        } else if (clsName == "Function") {
+          if (outerName == "SkinnedMeshComponent") {
+            if (objName == "GetSkinnedAsset" && !g_liveEngine.ufnGetSkinnedAsset) g_liveEngine.ufnGetSkinnedAsset = obj;
+            else if (objName == "SetSkinnedAssetAndUpdate" && !g_liveEngine.ufnSetSkinnedAssetAndUpdate) g_liveEngine.ufnSetSkinnedAssetAndUpdate = obj;
+          } else if (outerName == "PrimitiveComponent" || outerName == "MeshComponent") {
+            if (objName == "GetNumMaterials" && !g_liveEngine.ufnGetNumMaterials) g_liveEngine.ufnGetNumMaterials = obj;
+            else if (objName == "GetMaterial" && !g_liveEngine.ufnGetMaterial) g_liveEngine.ufnGetMaterial = obj;
+            else if (objName == "SetMaterial" && !g_liveEngine.ufnSetMaterial) g_liveEngine.ufnSetMaterial = obj;
+            else if (objName == "CleanUpOverrideMaterials" && !g_liveEngine.ufnCleanUpOverrideMaterials) g_liveEngine.ufnCleanUpOverrideMaterials = obj;
+          }
         }
       }
     }
@@ -2237,7 +2509,8 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   SafeCopyBytes(&vtblPkg, g_liveEngine.clsPackage, sizeof(vtblPkg), &cache);
   SafeCopyBytes(&vtblCdo, g_liveEngine.cdoSkeletalMeshComponent, sizeof(vtblCdo), &cache);
 
-  auto cbnXrefs = FindWideStringXrefs(rdataSecs, textSecs, L"CallFunctionByNameWithArguments: Not Parsed '%s'", false);
+  auto cbnXrefs = FindWideStringXrefs(
+      rdataSecs, textSecs, L"CallFunctionByNameWithArguments: Not Parsed '%s'", false, true, &dataSecs);
   for (uintptr_t xr : cbnXrefs) {
     if (g_liveEngine.processEventSlot >= 0) break;
     auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
@@ -2293,42 +2566,54 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
     return false;
   }
 
-  // 6. Optional direct vtable thunk scan for SetSkinnedAssetAndUpdate
-  for (int32_t slot = 0x100; slot <= 0x200; ++slot) {
+  // 6. Direct vtable slot for SetSkinnedAssetAndUpdate (verified UE5.4 profile slot, else thunk-1)
+  if (g_liveEngine.verifiedSp54Profile) {
     uintptr_t fnPtr = 0;
-    if (!SafeCopyBytes(&fnPtr, vtblCdo + static_cast<size_t>(slot) * sizeof(uintptr_t), sizeof(fnPtr), &cache)) {
-      break;
+    if (SafeCopyBytes(&fnPtr, vtblCdo + kSp54SetSkinnedAssetVtblOffset, sizeof(fnPtr), &cache) &&
+        IsAddrInExecSections(fnPtr, textSecs)) {
+      g_liveEngine.setSkinnedAssetVtblSlot = static_cast<int32_t>(kSp54SetSkinnedAssetVtblOffset / sizeof(uintptr_t));
     }
-    if (!IsAddrInExecSections(fnPtr, textSecs)) continue;
-    uint8_t stub[24]{};
-    if (!SafeCopyBytes(stub, fnPtr, sizeof(stub), &cache)) continue;
-    if (stub[0] == 0x48 && stub[1] == 0x8B && stub[2] == 0x01) {
-      uint32_t disp = 0;
-      bool isThunk = false;
-      if (stub[3] == 0x48 && stub[4] == 0x8B && stub[5] == 0x80) {
-        std::memcpy(&disp, stub + 6, 4);
-        isThunk = true;
-      } else if (stub[3] == 0x48 && stub[4] == 0xFF && stub[5] == 0xA0) {
-        std::memcpy(&disp, stub + 6, 4);
-        isThunk = true;
-      }
-      if (isThunk && disp == static_cast<uint32_t>((slot - 1) * 8)) {
-        g_liveEngine.setSkinnedAssetVtblSlot = slot;
+  }
+  if (g_liveEngine.setSkinnedAssetVtblSlot < 0) {
+    for (int32_t slot = 0x100; slot <= 0x200; ++slot) {
+      uintptr_t fnPtr = 0;
+      if (!SafeCopyBytes(&fnPtr, vtblCdo + static_cast<size_t>(slot) * sizeof(uintptr_t), sizeof(fnPtr), &cache)) {
         break;
+      }
+      if (!IsAddrInExecSections(fnPtr, textSecs)) continue;
+      uint8_t stub[24]{};
+      if (!SafeCopyBytes(stub, fnPtr, sizeof(stub), &cache)) continue;
+      if (stub[0] == 0x48 && stub[1] == 0x8B && stub[2] == 0x01) {
+        uint32_t disp = 0;
+        bool isThunk = false;
+        if (stub[3] == 0x48 && stub[4] == 0x8B && stub[5] == 0x80) {
+          std::memcpy(&disp, stub + 6, 4);
+          isThunk = true;
+        } else if (stub[3] == 0x48 && stub[4] == 0xFF && stub[5] == 0xA0) {
+          std::memcpy(&disp, stub + 6, 4);
+          isThunk = true;
+        }
+        if (isThunk && disp == static_cast<uint32_t>((slot - 1) * 8)) {
+          g_liveEngine.setSkinnedAssetVtblSlot = slot - 1;
+          break;
+        }
       }
     }
   }
 
   g_liveEngine.ready = true;
   std::ostringstream readyLog;
-  readyLog << "[LiveRefresh] Engine ready: FNamePool=+0x" << std::hex << (g_liveEngine.fnamePoolAddr - baseAddr)
+  readyLog << "[LiveRefresh] Engine ready (" << (g_liveEngine.verifiedSp54Profile ? "sp54-profile" : "dynamic")
+           << "): FNamePool=+0x" << std::hex << (g_liveEngine.fnamePoolAddr - baseAddr)
            << " GUObjectArray=+0x" << ((g_liveEngine.objObjectsAddr - 0x10) - baseAddr)
            << " Rename=+0x" << (reinterpret_cast<uintptr_t>(g_liveEngine.fnRename) - baseAddr)
            << " LoadPackage=+0x" << (reinterpret_cast<uintptr_t>(g_liveEngine.fnLoadPackage) - baseAddr)
            << " FlushAsync=+0x" << (reinterpret_cast<uintptr_t>(g_liveEngine.fnFlushAsync) - baseAddr)
+           << " StaticFindObject=+0x" << (g_liveEngine.fnStaticFindObject ? (reinterpret_cast<uintptr_t>(g_liveEngine.fnStaticFindObject) - baseAddr) : 0)
            << std::dec << " ProcessEvent=vtbl[" << g_liveEngine.processEventSlot << "]"
            << " SuperOff=0x" << std::hex << g_liveEngine.superStructOffset
-           << std::dec << " SetSkinnedSlot=" << g_liveEngine.setSkinnedAssetVtblSlot;
+           << std::dec << " SetSkinnedSlot=" << g_liveEngine.setSkinnedAssetVtblSlot
+           << " CleanOverrideUfn=" << (g_liveEngine.ufnCleanUpOverrideMaterials != 0 ? "yes" : "no");
   LogLine(readyLog.str());
   return true;
 }
@@ -2418,9 +2703,13 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   std::vector<std::pair<uintptr_t, uintptr_t>> matObjs;   // (obj, outerPkg)
   std::vector<std::pair<uintptr_t, uintptr_t>> meshObjs;  // (obj, outerPkg)
   std::vector<uintptr_t> skinnedComps;
+  std::vector<uintptr_t> spmiManagers;
+  int clearedOverrides = 0;
+  int updatedSpmiMats = 0;
 
   int32_t numChunks = (numElements + 65535) / 65536;
   std::string objName, pkgName;
+  char clsBaseName[192]{};
 
   for (int32_t c = 0; c < numChunks; ++c) {
     uintptr_t chunkPtr = 0;
@@ -2444,6 +2733,20 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
         continue;
       }
 
+      uintptr_t cls = 0;
+      if (SafeCopyBytes(&cls, obj + 0x10, sizeof(cls), &cache) && cls >= 0x10000) {
+        uint32_t clsNameIdx = 0;
+        if (SafeCopyBytes(&clsNameIdx, cls + 0x18, sizeof(clsNameIdx), &cache) &&
+            ResolveFNameFromPool(g_liveEngine.fnamePoolAddr, clsNameIdx, clsBaseName, sizeof(clsBaseName), &cache)) {
+          if (std::strcmp(clsBaseName, "SPMIEffectManager") == 0 && (objFlags & 0x10u) == 0) {
+            spmiManagers.push_back(obj);
+          }
+        }
+      }
+
+      uintptr_t directOuter = 0;
+      SafeCopyBytes(&directOuter, obj + 0x20, sizeof(directOuter), &cache);
+
       uintptr_t outerPkg = GetOutermostPackage(obj, &cache);
       if (!outerPkg) continue;
       if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, outerPkg, pkgName, &cache)) continue;
@@ -2464,6 +2767,11 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
         info.pkgId = ComputeUePackageId(info.origPathWide);
       }
       if (isPkgObj) continue;
+
+      // Only top-level exports directly owned by the package define reload safety.
+      // Sub-objects (MorphTarget, SkeletalMeshSocket, ClothingAssetCommon, etc.)
+      // have directOuter == mesh/material and must not mark the package non-render.
+      if (directOuter != outerPkg) continue;
 
       bool isTex = IsObjectA(obj, g_liveEngine.clsTexture, &cache);
       bool isMat = !isTex && IsObjectA(obj, g_liveEngine.clsMaterialInterface, &cache);
@@ -2490,10 +2798,30 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     }
   }
 
+  // Prune stale hidden mod-only component records and identify any to restore
+  std::set<uintptr_t> liveSkinnedSet(skinnedComps.begin(), skinnedComps.end());
+  for (auto it = g_hiddenModOnlyComps.begin(); it != g_hiddenModOnlyComps.end();) {
+    if (liveSkinnedSet.count(it->first) == 0) {
+      it = g_hiddenModOnlyComps.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  std::vector<std::pair<uintptr_t, std::wstring>> hiddenToRestore;
+  std::set<std::wstring> hiddenRestorePaths;
+  for (const auto& kv : g_hiddenModOnlyComps) {
+    if (targetPkgIds.count(ComputeUePackageId(kv.second)) > 0) {
+      hiddenToRestore.push_back(kv);
+      hiddenRestorePaths.insert(kv.second);
+    }
+  }
+
   // Seed ReloadPkgs from targetPkgIds
   std::set<uintptr_t> reloadPkgSet;
   std::set<uintptr_t> oldRenderObjs;
   std::map<uintptr_t, OldRenderObjInfo> oldObjMeta;
+  int matchedIdsCount = 0;
+  int skippedNonRenderCount = 0;
 
   auto addPkgToReload = [&](const PkgInfo& p) {
     if (reloadPkgSet.count(p.ptr) > 0) return;
@@ -2517,13 +2845,19 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   for (const auto& kv : pkgByPtr) {
     const auto& p = kv.second;
     if (targetPkgIds.count(p.pkgId) == 0) continue;
-    if (p.kind == PkgKind::Unknown || p.hasNonRenderExport) continue;
+    ++matchedIdsCount;
+    if (p.renderExports.empty() || p.hasNonRenderExport) {
+      ++skippedNonRenderCount;
+      continue;
+    }
     addPkgToReload(p);
   }
 
-  if (reloadPkgSet.empty()) {
+  if (reloadPkgSet.empty() && hiddenRestorePaths.empty()) {
     result.ok = true;
     LogLine("[LiveRefresh] seedIds=" + std::to_string(targetPkgIds.size()) +
+            " matched=" + std::to_string(matchedIdsCount) +
+            " skipped=" + std::to_string(skippedNonRenderCount) +
             " resident=0 (assets will load updated version on next demand)");
     return result;
   }
@@ -2574,11 +2908,21 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   struct CompSnap {
     uintptr_t comp = 0;
     bool swapMesh = false;
+    bool isHiddenRestore = false;
     std::wstring meshOrigPkgPathLower;
     std::string meshOrigObjNameLower;
     std::vector<MatSlotSnap> matSlots;
   };
   std::vector<CompSnap> compSnaps;
+
+  for (const auto& hkv : hiddenToRestore) {
+    CompSnap hsnap{};
+    hsnap.comp = hkv.first;
+    hsnap.swapMesh = true;
+    hsnap.isHiddenRestore = true;
+    hsnap.meshOrigPkgPathLower = hkv.second;
+    compSnaps.push_back(std::move(hsnap));
+  }
 
   struct GetNumMaterialsParms { int32_t returnValue = 0; };
   struct GetMaterialParms { int32_t elementIndex = 0; uint32_t pad = 0; void* returnValue = nullptr; };
@@ -2663,6 +3007,15 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       ++result.reloadedPackages;
     }
   }
+  for (const auto& hPath : hiddenRestorePaths) {
+    if (reloadedPkgByPath.count(hPath) > 0) continue;
+    void* newPkg = nullptr;
+    SafeCallLoadPackageSeh(g_liveEngine.fnLoadPackage, hPath.c_str(), &newPkg, &sehCode);
+    if (sehCode == 0 && newPkg != nullptr) {
+      reloadedPkgByPath[hPath] = reinterpret_cast<uintptr_t>(newPkg);
+      ++result.reloadedPackages;
+    }
+  }
 
   SafeCallFlushAsyncLoadingSeh(g_liveEngine.fnFlushAsync, &sehCode);
 
@@ -2728,7 +3081,59 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     }
   }
 
+  auto clearComponentOverrideMaterials = [&](uintptr_t comp, FnProcessEvent pe) {
+    if (!g_liveEngine.verifiedSp54Profile && g_liveEngine.ufnCleanUpOverrideMaterials == 0) return;
+    uintptr_t arrData = 0;
+    int32_t arrNum = 0, arrMax = 0;
+    if (!SafeCopyBytes(&arrData, comp + kSp54OverrideMaterialsOffset, sizeof(arrData), &cache) ||
+        !SafeCopyBytes(&arrNum, comp + kSp54OverrideMaterialsOffset + 8, sizeof(arrNum), &cache) ||
+        !SafeCopyBytes(&arrMax, comp + kSp54OverrideMaterialsOffset + 12, sizeof(arrMax), &cache)) {
+      return;
+    }
+    if (arrNum <= 0 || arrNum > arrMax || arrMax > 128 || arrData < 0x10000 || (arrData & 7) != 0) return;
+    if (!IsRangeReadable(arrData, static_cast<size_t>(arrNum) * sizeof(uintptr_t), &cache)) return;
+    if (!IsRangeWritable(comp + kSp54OverrideMaterialsOffset + 8, sizeof(int32_t))) return;
+
+    int32_t beforeNum = arrNum;
+    if (g_liveEngine.ufnCleanUpOverrideMaterials != 0 && pe) {
+      uint32_t cuSeh = 0;
+      SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(comp),
+                              reinterpret_cast<void*>(g_liveEngine.ufnCleanUpOverrideMaterials), nullptr, &cuSeh);
+    }
+    int32_t afterNum = 0;
+    if (SafeCopyBytes(&afterNum, comp + kSp54OverrideMaterialsOffset + 8, sizeof(afterNum), &cache) &&
+        afterNum > 0 && g_liveEngine.verifiedSp54Profile &&
+        IsRangeWritable(comp + kSp54OverrideMaterialsOffset + 8, sizeof(int32_t))) {
+      int32_t zero = 0;
+      std::memcpy(reinterpret_cast<void*>(comp + kSp54OverrideMaterialsOffset + 8), &zero, sizeof(zero));
+      clearedOverrides += afterNum;
+    } else if (afterNum < beforeNum) {
+      clearedOverrides += (beforeNum - afterNum);
+    }
+  };
+
+  auto hasOldOverrideMaterial = [&](uintptr_t comp) -> bool {
+    if (!g_liveEngine.verifiedSp54Profile && g_liveEngine.ufnCleanUpOverrideMaterials == 0) return false;
+    uintptr_t arrData = 0;
+    int32_t arrNum = 0, arrMax = 0;
+    if (!SafeCopyBytes(&arrData, comp + kSp54OverrideMaterialsOffset, sizeof(arrData), &cache) ||
+        !SafeCopyBytes(&arrNum, comp + kSp54OverrideMaterialsOffset + 8, sizeof(arrNum), &cache) ||
+        !SafeCopyBytes(&arrMax, comp + kSp54OverrideMaterialsOffset + 12, sizeof(arrMax), &cache)) {
+      return false;
+    }
+    if (arrNum <= 0 || arrNum > arrMax || arrMax > 128 || arrData < 0x10000 || (arrData & 7) != 0) return false;
+    for (int32_t k = 0; k < arrNum; ++k) {
+      uintptr_t m = 0;
+      if (SafeCopyBytes(&m, arrData + static_cast<size_t>(k) * sizeof(uintptr_t), sizeof(m), &cache) &&
+          oldRenderObjs.count(m) > 0) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   // Rebind live components to newly loaded meshes & materials
+  std::map<uintptr_t, uintptr_t> swappedCompToNewMesh;
   for (const auto& snap : compSnaps) {
     FnProcessEvent pe = GetObjectProcessEventFn(snap.comp, &cache);
     if (!pe) continue;
@@ -2741,6 +3146,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
         newMesh = (nit != bit->second.meshesByName.end()) ? nit->second : bit->second.firstMesh;
       }
       if (newMesh != 0) {
+        clearComponentOverrideMaterials(snap.comp, pe);
         FnSetSkinnedAssetVtbl directFn = GetSetSkinnedAssetVtblFn(snap.comp, &cache);
         uint32_t swapSeh = 0;
         if (directFn) {
@@ -2753,9 +3159,30 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
                                   &sp, &swapSeh);
         }
         if (swapSeh == 0) {
+          swappedCompToNewMesh[snap.comp] = newMesh;
+          g_hiddenModOnlyComps.erase(snap.comp);
+          ++result.swappedComponents;
+        }
+      } else if (!snap.isHiddenRestore && reloadedPkgByPath.count(snap.meshOrigPkgPathLower) == 0) {
+        clearComponentOverrideMaterials(snap.comp, pe);
+        FnSetSkinnedAssetVtbl directFn = GetSetSkinnedAssetVtblFn(snap.comp, &cache);
+        uint32_t hideSeh = 0;
+        if (directFn) {
+          SafeCallSetSkinnedAssetVtblSeh(directFn, reinterpret_cast<void*>(snap.comp),
+                                         nullptr, false, &hideSeh);
+        } else {
+          SetSkinnedAssetParms sp{nullptr, false, {}};
+          SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(snap.comp),
+                                  reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate),
+                                  &sp, &hideSeh);
+        }
+        if (hideSeh == 0) {
+          g_hiddenModOnlyComps[snap.comp] = snap.meshOrigPkgPathLower;
           ++result.swappedComponents;
         }
       }
+    } else if (!snap.matSlots.empty() && hasOldOverrideMaterial(snap.comp)) {
+      clearComponentOverrideMaterials(snap.comp, pe);
     }
 
     GetNumMaterialsParms nm{};
@@ -2815,13 +3242,90 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     }
   }
 
+  // Synchronize Silver Palace SPMIEffectManager cached original material pointers
+  if (!spmiManagers.empty() && g_liveEngine.verifiedSp54Profile) {
+    for (uintptr_t mgr : spmiManagers) {
+      uintptr_t mgrData = 0;
+      int32_t mgrNum = 0, mgrMax = 0;
+      if (!SafeCopyBytes(&mgrData, mgr + kSp54SpmiEffectEntriesOffset, sizeof(mgrData), &cache) ||
+          !SafeCopyBytes(&mgrNum, mgr + kSp54SpmiEffectEntriesOffset + 8, sizeof(mgrNum), &cache) ||
+          !SafeCopyBytes(&mgrMax, mgr + kSp54SpmiEffectEntriesOffset + 12, sizeof(mgrMax), &cache)) {
+        continue;
+      }
+      if (mgrNum <= 0 || mgrNum > mgrMax || mgrMax > 64 || mgrData < 0x10000 || (mgrData & 7) != 0) continue;
+      if (!IsRangeReadable(mgrData, static_cast<size_t>(mgrNum) * kSp54SpmiEffectEntryStride, &cache)) continue;
+
+      for (int32_t e = 0; e < mgrNum; ++e) {
+        uintptr_t entryAddr = mgrData + static_cast<size_t>(e) * kSp54SpmiEffectEntryStride;
+        uintptr_t entryComp = 0, matsData = 0;
+        int32_t matsNum = 0, matsMax = 0;
+        if (!SafeCopyBytes(&entryComp, entryAddr, sizeof(entryComp), &cache) ||
+            !SafeCopyBytes(&matsData, entryAddr + 0x08, sizeof(matsData), &cache) ||
+            !SafeCopyBytes(&matsNum, entryAddr + 0x10, sizeof(matsNum), &cache) ||
+            !SafeCopyBytes(&matsMax, entryAddr + 0x14, sizeof(matsMax), &cache)) {
+          continue;
+        }
+        if (entryComp < 0x10000 || matsNum <= 0 || matsNum > matsMax || matsMax > 128 ||
+            matsData < 0x10000 || (matsData & 7) != 0) {
+          continue;
+        }
+        if (!IsRangeWritable(matsData, static_cast<size_t>(matsNum) * sizeof(uintptr_t))) continue;
+
+        bool compSwapped = swappedCompToNewMesh.count(entryComp) > 0;
+        bool hasOldSavedMat = false;
+        if (!compSwapped) {
+          for (int32_t s = 0; s < matsNum; ++s) {
+            uintptr_t curSaved = 0;
+            if (SafeCopyBytes(&curSaved, matsData + static_cast<size_t>(s) * sizeof(uintptr_t), sizeof(curSaved), &cache) &&
+                oldRenderObjs.count(curSaved) > 0) {
+              hasOldSavedMat = true;
+              break;
+            }
+          }
+          if (!hasOldSavedMat) continue;
+        }
+
+        FnProcessEvent pe = GetObjectProcessEventFn(entryComp, &cache);
+        if (!pe) continue;
+        GetNumMaterialsParms nm{};
+        uint32_t seh = 0;
+        SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(entryComp),
+                                reinterpret_cast<void*>(g_liveEngine.ufnGetNumMaterials), &nm, &seh);
+        int32_t newNumMats = (seh == 0) ? std::max<int32_t>(0, std::min<int32_t>(nm.returnValue, 128)) : 0;
+
+        for (int32_t s = 0; s < matsNum; ++s) {
+          uintptr_t curSaved = 0;
+          if (!SafeCopyBytes(&curSaved, matsData + static_cast<size_t>(s) * sizeof(uintptr_t), sizeof(curSaved), &cache)) {
+            continue;
+          }
+          if (!compSwapped && oldRenderObjs.count(curSaved) == 0) continue;
+
+          uintptr_t freshMat = 0;
+          if (s < newNumMats) {
+            GetMaterialParms mp{s, 0, nullptr};
+            SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(entryComp),
+                                    reinterpret_cast<void*>(g_liveEngine.ufnGetMaterial), &mp, &seh);
+            if (seh == 0) {
+              freshMat = reinterpret_cast<uintptr_t>(mp.returnValue);
+            }
+          }
+          std::memcpy(reinterpret_cast<void*>(matsData + static_cast<size_t>(s) * sizeof(uintptr_t)),
+                      &freshMat, sizeof(freshMat));
+          ++updatedSpmiMats;
+        }
+      }
+    }
+  }
+
   result.ok = true;
   std::ostringstream log;
   log << "[LiveRefresh] seedIds=" << targetPkgIds.size()
       << " renamed=" << result.renamedPackages
       << " reloaded=" << result.reloadedPackages
       << " swappedComps=" << result.swappedComponents
-      << " updatedMats=" << result.updatedMaterials;
+      << " updatedMats=" << result.updatedMaterials
+      << " clearedOverrides=" << clearedOverrides
+      << " spmiMats=" << updatedSpmiMats;
   LogLine(log.str());
   return result;
 }
