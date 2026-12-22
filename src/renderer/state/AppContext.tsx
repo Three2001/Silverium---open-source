@@ -495,12 +495,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notify(`Download error for ${evt.modName}: ${evt.error ?? 'Unknown error'}`, 'error');
       }
     });
+    const unsubLiveSwap = window.silverium?.onLiveSwap?.((evt) => {
+      if (evt.ok) {
+        const stateText = evt.enabled ? 'turned on live' : 'turned off live';
+        notify(
+          `${evt.modName} ${stateText}. If the outfit has not changed yet, use Unstuck once. Auto refresh is coming.`,
+          'success'
+        );
+      } else {
+        notify(evt.error || `Live swap failed for ${evt.modName}.`, 'warning');
+      }
+    });
 
     return () => {
       active = false;
       unsubMods?.();
       unsubStatus?.();
       unsubDl?.();
+      unsubLiveSwap?.();
     };
   }, [applySnapshot, notify]);
 

@@ -10,6 +10,7 @@ import type {
   GraphicsInstallProgress,
   LaunchTarget,
   LibrarySnapshot,
+  LiveSwapEvent,
   ModdingMode,
   ModItem,
   SilveriumConfig,
@@ -42,6 +43,7 @@ import {
   savePreset,
   scanDisk,
   setLibraryChangeListener,
+  setLiveSwapListener,
   setModConstantValue,
   setModdingMode,
   setModThumbnail,
@@ -64,7 +66,9 @@ import {
   startGameStatusPolling,
   stopGameStatusPolling,
   triggerF10Reload,
+  withdrawBundledPakRuntime,
 } from './services/liveReload';
+import { runLiveSwapProbe } from './services/studioPipe';
 import { syncPatternsToDisk } from './services/runtimePatterns';
 import {
   gbDownloadAndInstall,
@@ -439,6 +443,7 @@ function registerIpcHandlers(): void {
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
   });
+  ipcMain.handle('game:liveSwapProbe', () => runLiveSwapProbe());
 
   // GameBanana integration
   ipcMain.handle('gb:getCategories', () => gbGetCategories());
@@ -693,6 +698,9 @@ if (shouldBootMainApp) {
       sendToRenderer('game:status', getCachedGameStatus());
       refreshDiscordRpc();
     });
+    setLiveSwapListener((evt: LiveSwapEvent) => {
+      sendToRenderer('mods:liveSwap', evt);
+    });
 
     createMainWindow();
 
@@ -712,6 +720,9 @@ if (shouldBootMainApp) {
       startGameStatusPolling((status: GameLiveStatus) => {
         if (wasGameRunning && !status.running) {
           void sweepOrphanedPakFolders();
+          if ((loadConfig().moddingMode || 'hybrid') !== 'hybrid') {
+            void withdrawBundledPakRuntime();
+          }
         }
         wasGameRunning = status.running;
         sendToRenderer('game:status', status);

@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '1.7.1',
+  version: '1.8.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,15 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.8.0',
+    date: '2026-12-21',
+    title: '1.8.0 beta, live pak on and off',
+    highlights: [
+      'Real FPakPlatformFile::Unmount hook and mounted pak registry so toggling .pak mods off and on works live while Silver Palace runs.',
+      'Read-only Live Swap Probe button writes Binaries\\Win64\\SilveriumReflection.log so automatic outfit refresh can be wired in next.',
+    ],
+  },
   {
     version: '1.7.1',
     date: '2026-12-21',

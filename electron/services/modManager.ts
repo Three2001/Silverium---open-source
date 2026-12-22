@@ -9,6 +9,7 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import type {
   CharacterDef,
   LibrarySnapshot,
+  LiveSwapEvent,
   ModCategoryTab,
   ModClash,
   ModdingMode,
@@ -54,7 +55,12 @@ import {
   isLikelyReshadePresetIni,
   syncGraphicsStackForMode,
 } from './graphicsEnhancer';
-import { getStudioPipeStatus, hotMountPakFiles } from './studioPipe';
+import {
+  getStudioPipeStatus,
+  hotMountPakFiles,
+  listMountedPaks,
+  unmountPakFiles,
+} from './studioPipe';
 
 const execFileAsync = promisify(execFile);
 
@@ -96,7 +102,12 @@ const CATEGORY_FOLDER_NAMES = new Set([
 
 let libraryWatcher: FSWatcher | null = null;
 let onLibraryChangedCallback: ((snapshot: LibrarySnapshot) => void) | null = null;
+let onLiveSwapCallback: ((evt: LiveSwapEvent) => void) | null = null;
 let didInitialEmptyScan = false;
+
+export function setLiveSwapListener(cb: (evt: LiveSwapEvent) => void): void {
+  onLiveSwapCallback = cb;
+}
 
 function isModAllowedInMode(format: ModFormat, mode: ModdingMode): boolean {
   if (mode === 'safe') return false;
@@ -1296,12 +1307,50 @@ async function deployModFiles(
       mod.deployedFiles = deployed;
 
       if (gameRunning && deployed.length > 0) {
-        await hotMountPakFiles(deployed);
+        const mountRes = await hotMountPakFiles(deployed);
+        const pakOnly = deployed.filter((f) => path.extname(f).toLowerCase() === '.pak');
+        if (pakOnly.length > 0) {
+          onLiveSwapCallback?.({
+            modName: mod.name,
+            enabled: true,
+            paks: pakOnly,
+            ok: mountRes.mounted > 0,
+            error:
+              mountRes.mounted > 0
+                ? undefined
+                : 'Live mount did not succeed. Game pak platform may not be ready yet.',
+          });
+        }
       }
 
       return modPakDir;
     } else {
       if (gameRunning) {
+        const pakSet = new Map<string, string>();
+        for (const f of mod.deployedFiles ?? []) {
+          if (path.extname(f).toLowerCase() === '.pak') {
+            pakSet.set(f.toLowerCase(), f);
+          }
+        }
+        if (fs.existsSync(modPakDir)) {
+          for (const f of getAllFilesRecursive(modPakDir, 6)) {
+            if (path.extname(f).toLowerCase() === '.pak') {
+              pakSet.set(f.toLowerCase(), f);
+            }
+          }
+        }
+        const pakPaths = Array.from(pakSet.values());
+        if (pakPaths.length > 0) {
+          const unmountRes = await unmountPakFiles(pakPaths);
+          onLiveSwapCallback?.({
+            modName: mod.name,
+            enabled: false,
+            paks: pakPaths,
+            ok: unmountRes.unmounted > 0 && !unmountRes.error,
+            error: unmountRes.error,
+          });
+        }
+
         try {
           if (fs.existsSync(modPakDir)) {
             fs.rmSync(modPakDir, { recursive: true, force: true });
@@ -2182,9 +2231,22 @@ export async function setModdingMode(mode: ModdingMode): Promise<{
     }
   }
 
+  const pipeStatus = await getStudioPipeStatus();
+  const isGameLive = getCachedGameStatus().running || Boolean(pipeStatus?.ok);
+
   if (mode === 'safe' || mode === 'xxmi-only') {
-    await withdrawBundledPakRuntime(cfg);
-  } else if (mode === 'hybrid' && !getCachedGameStatus().running) {
+    if (isGameLive && pipeStatus?.ok) {
+      const mounted = await listMountedPaks();
+      const silveriumPaks = (mounted ?? [])
+        .map((p) => p.path)
+        .filter((p) => p.toLowerCase().includes('silveriummods'));
+      if (silveriumPaks.length > 0) {
+        await unmountPakFiles(silveriumPaks);
+      }
+    } else if (!isGameLive) {
+      await withdrawBundledPakRuntime(cfg);
+    }
+  } else if (mode === 'hybrid' && !isGameLive) {
     const hasActivePak = db.mods.some(
       (m) => m.enabled && !m.suspendedByMode && m.format === 'ue5-pak'
     );

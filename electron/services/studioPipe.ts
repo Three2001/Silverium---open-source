@@ -8,6 +8,7 @@ export interface StudioPipeStatus {
   runtimeVersion?: string;
   pid?: number;
   pakPlatformReady?: boolean;
+  unmountReady?: boolean;
   mountedPaks?: number;
   hotMountedPaks?: number;
   nextPriority?: number;
@@ -18,6 +19,20 @@ export interface StudioHotMountResult {
   ok: boolean;
   priority?: number;
   pakPath?: string;
+  error?: string;
+}
+
+export interface MountedPakEntry {
+  path: string;
+  priority: number;
+  startup: boolean;
+}
+
+export interface LiveSwapProbeResponse {
+  ok: boolean;
+  objectCount?: number;
+  functionMatches?: number;
+  logPath?: string;
   error?: string;
 }
 
@@ -131,4 +146,69 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
     mounted,
     lastPriority,
   };
+}
+
+export async function unmountPakFiles(paths: string[]): Promise<{
+  attempted: number;
+  unmounted: number;
+  error?: string;
+}> {
+  const pakFiles = paths.filter((f) => path.extname(f).toLowerCase() === '.pak');
+  if (pakFiles.length === 0) {
+    return { attempted: 0, unmounted: 0 };
+  }
+
+  const pipeStatus = await getStudioPipeStatus();
+  if (!pipeStatus?.ok) {
+    return { attempted: pakFiles.length, unmounted: 0, error: 'Studio pipe unavailable' };
+  }
+  if (!pipeStatus.unmountReady) {
+    return {
+      attempted: pakFiles.length,
+      unmounted: 0,
+      error: 'Unmount hook not available on this game build',
+    };
+  }
+
+  let unmounted = 0;
+  let lastError: string | undefined;
+
+  for (const pakPath of pakFiles) {
+    const res = await sendStudioPipeCommand<{ ok: boolean; pakPath?: string; error?: string }>(
+      { cmd: 'unmount_hot', pakPath },
+      4500
+    );
+    if (res?.ok) {
+      unmounted += 1;
+    } else if (res?.error) {
+      lastError = res.error;
+    } else {
+      lastError = 'Unmount request timed out';
+    }
+  }
+
+  return {
+    attempted: pakFiles.length,
+    unmounted,
+    error: unmounted === pakFiles.length ? undefined : lastError,
+  };
+}
+
+export async function listMountedPaks(): Promise<MountedPakEntry[] | null> {
+  const res = await sendStudioPipeCommand<{ ok: boolean; paks?: MountedPakEntry[] }>(
+    { cmd: 'list_mounted' },
+    3000
+  );
+  if (!res?.ok || !Array.isArray(res.paks)) {
+    return null;
+  }
+  return res.paks;
+}
+
+export async function runLiveSwapProbe(): Promise<LiveSwapProbeResponse> {
+  const res = await sendStudioPipeCommand<LiveSwapProbeResponse>({ cmd: 'ue_probe' }, 20000);
+  if (!res) {
+    return { ok: false, error: 'Studio pipe unavailable or probe timed out' };
+  }
+  return res;
 }

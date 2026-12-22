@@ -5,13 +5,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -23,7 +26,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "1.7.0-studio";
+constexpr const char* kRuntimeVersion = "1.8.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
 
@@ -89,8 +92,41 @@ bool g_fpakPatched = false;
 bool g_iostorePatched = false;
 bool g_mountHooked = false;
 bool g_unmountHooked = false;
+uintptr_t g_mountFuncStart = 0;
 std::vector<std::string> g_matchedTargets;
 std::vector<std::string> g_unmatchedTargets;
+
+struct MountedPakInfo {
+  std::wstring path;
+  uint32_t priority = 0;
+  bool startup = false;
+};
+
+std::mutex g_mountMapMutex;
+std::map<std::wstring, MountedPakInfo> g_mountedPaks;
+thread_local bool t_intentionalUnmount = false;
+
+std::wstring NormalizePakKey(std::wstring p) {
+  std::replace(p.begin(), p.end(), L'\\', L'/');
+  return ToLowerWide(std::move(p));
+}
+
+void RecordMountedPak(const std::wstring& normalizedPath, uint32_t priority, bool startup) {
+  std::lock_guard<std::mutex> lock(g_mountMapMutex);
+  std::wstring key = NormalizePakKey(normalizedPath);
+  g_mountedPaks[key] = MountedPakInfo{normalizedPath, priority, startup};
+}
+
+void EraseMountedPak(const std::wstring& path) {
+  std::lock_guard<std::mutex> lock(g_mountMapMutex);
+  g_mountedPaks.erase(NormalizePakKey(path));
+}
+
+void DecrementMountedPakCount() {
+  int cur = g_mountedPakCount.load();
+  while (cur > 0 && !g_mountedPakCount.compare_exchange_weak(cur, cur - 1)) {
+  }
+}
 
 std::string WideToUtf8(const std::wstring& w) {
   if (w.empty()) return {};
@@ -176,6 +212,7 @@ void WriteTelemetry() {
       {"iostorePatched", g_iostorePatched},
       {"mountHooked", g_mountHooked},
       {"unmountHooked", g_unmountHooked},
+      {"liveSwapReady", g_mountHooked && g_origUnmount != nullptr},
       {"mountedPaks", g_mountedPakCount.load()},
       {"hotMountedPaks", g_hotMountedCount.load()},
       {"blockedUnmounts", g_blockedUnmountCount.load()},
@@ -439,9 +476,11 @@ void MountStagedSilveriumPaks(void* pakPlatformFile) {
   for (const auto& pak : pakFiles) {
     std::wstring full = pak.wstring();
     std::replace(full.begin(), full.end(), L'\\', L'/');
-    bool ok = g_origMount(pakPlatformFile, full.c_str(), order++, nullptr, true, nullptr);
+    uint32_t usedOrder = order++;
+    bool ok = g_origMount(pakPlatformFile, full.c_str(), usedOrder, nullptr, true, nullptr);
     if (ok) {
       ++mountedNow;
+      RecordMountedPak(full, usedOrder, true);
       LogLine("[Mount] Mounted staged mod container: " + WideToUtf8(full));
     } else {
       LogLine("[Mount] Mount returned false for: " + WideToUtf8(full));
@@ -456,18 +495,19 @@ void MountStagedSilveriumPaks(void* pakPlatformFile) {
 // ============================================================================
 // GAME-THREAD DISPATCHER (Via Main Game HWND WndProc)
 // ============================================================================
-struct HotMountRequest {
+struct PakOpRequest {
+  enum class Op { Mount, Unmount } op = Op::Mount;
   std::wstring pakPath;
   uint32_t priority = 0;
-  bool mountedOk = false;
+  bool ok = false;
   std::string error;
 };
 
-void ExecuteHotMountDirect(HotMountRequest* req) {
+void ExecuteHotMountDirect(PakOpRequest* req) {
   if (!req) return;
   void* pakPlatform = g_pakPlatformFile.load();
   if (!pakPlatform || !g_origMount) {
-    req->mountedOk = false;
+    req->ok = false;
     req->error = "FPakPlatformFile instance not ready yet.";
     return;
   }
@@ -475,9 +515,34 @@ void ExecuteHotMountDirect(HotMountRequest* req) {
   std::wstring normalized = req->pakPath;
   std::replace(normalized.begin(), normalized.end(), L'\\', L'/');
 
+  std::wstring existingPath;
+  bool alreadyMounted = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mountMapMutex);
+    auto it = g_mountedPaks.find(NormalizePakKey(normalized));
+    if (it != g_mountedPaks.end()) {
+      alreadyMounted = true;
+      existingPath = it->second.path;
+    }
+  }
+
+  if (alreadyMounted && g_origUnmount != nullptr) {
+    t_intentionalUnmount = true;
+    bool unmounted = g_origUnmount(pakPlatform, existingPath.c_str());
+    t_intentionalUnmount = false;
+    if (unmounted) {
+      EraseMountedPak(existingPath);
+      DecrementMountedPakCount();
+      LogLine("[StudioHotMount] Unmounted existing '" + WideToUtf8(existingPath) + "' before remount.");
+    } else {
+      LogLine("[StudioHotMount] Existing unmount returned false for '" + WideToUtf8(existingPath) + "', continuing remount.");
+    }
+  }
+
   bool ok = g_origMount(pakPlatform, normalized.c_str(), req->priority, nullptr, true, nullptr);
-  req->mountedOk = ok;
+  req->ok = ok;
   if (ok) {
+    RecordMountedPak(normalized, req->priority, false);
     g_hotMountedCount.fetch_add(1);
     g_mountedPakCount.fetch_add(1);
     LogLine("[StudioHotMount] Mounted '" + WideToUtf8(normalized) + "' at priority " +
@@ -489,10 +554,42 @@ void ExecuteHotMountDirect(HotMountRequest* req) {
   }
 }
 
+void ExecuteUnmountDirect(PakOpRequest* req) {
+  if (!req) return;
+  void* pakPlatform = g_pakPlatformFile.load();
+  if (!pakPlatform || !g_origUnmount) {
+    req->ok = false;
+    req->error = "Unmount hook not available on this game build";
+    return;
+  }
+
+  std::wstring normalized = req->pakPath;
+  std::replace(normalized.begin(), normalized.end(), L'\\', L'/');
+
+  t_intentionalUnmount = true;
+  bool ok = g_origUnmount(pakPlatform, normalized.c_str());
+  t_intentionalUnmount = false;
+
+  req->ok = ok;
+  if (ok) {
+    EraseMountedPak(normalized);
+    DecrementMountedPakCount();
+    LogLine("[StudioHotUnmount] Unmounted '" + WideToUtf8(normalized) + "'");
+    WriteTelemetry();
+  } else {
+    req->error = "FPakPlatformFile::Unmount returned false.";
+    LogLine("[StudioHotUnmount] Failed to unmount '" + WideToUtf8(normalized) + "'");
+  }
+}
+
 LRESULT CALLBACK SilveriumSubclassWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
   if (msg == kWmSilveriumExec && wParam == 0x517E && lParam != 0) {
-    auto* req = reinterpret_cast<HotMountRequest*>(lParam);
-    ExecuteHotMountDirect(req);
+    auto* req = reinterpret_cast<PakOpRequest*>(lParam);
+    if (req->op == PakOpRequest::Op::Unmount) {
+      ExecuteUnmountDirect(req);
+    } else {
+      ExecuteHotMountDirect(req);
+    }
     return 1;
   }
   return CallWindowProcW(g_origWndProc, hwnd, msg, wParam, lParam);
@@ -522,8 +619,13 @@ void EnsureGameWindowHooked() {
   }
 }
 
-bool DispatchHotMountGameThread(const std::wstring& pakPath, uint32_t priority, std::string& outErr) {
-  HotMountRequest req{};
+bool DispatchPakOpGameThread(
+    PakOpRequest::Op op,
+    const std::wstring& pakPath,
+    uint32_t priority,
+    std::string& outErr) {
+  PakOpRequest req{};
+  req.op = op;
   req.pakPath = pakPath;
   req.priority = priority;
 
@@ -540,13 +642,559 @@ bool DispatchHotMountGameThread(const std::wstring& pakPath, uint32_t priority, 
         &result);
     if (sent != 0 && result == 1) {
       outErr = req.error;
-      return req.mountedOk;
+      return req.ok;
     }
   }
 
-  ExecuteHotMountDirect(&req);
+  if (op == PakOpRequest::Op::Unmount) {
+    ExecuteUnmountDirect(&req);
+  } else {
+    ExecuteHotMountDirect(&req);
+  }
   outErr = req.error;
-  return req.mountedOk;
+  return req.ok;
+}
+
+// ============================================================================
+// READ-ONLY UE5 REFLECTION PROBE (Runs ONLY on explicit `ue_probe` pipe cmd)
+// ============================================================================
+struct ProbeSection {
+  uintptr_t base;
+  size_t size;
+  DWORD characteristics;
+};
+
+struct ProbeRegionCache {
+  uintptr_t base;
+  uintptr_t end;
+  bool readable;
+};
+
+struct ProbeStats {
+  bool ok;
+  bool faulted;
+  uintptr_t fnamePoolRva;
+  uintptr_t guObjectArrayRva;
+  uint32_t itemStride;
+  uint32_t objectCount;
+  uint32_t functionMatches;
+  uint32_t pakMountMatches;
+  uint32_t linesWritten;
+  char error[192];
+};
+
+static bool IsReadableProtect(DWORD protect) {
+  if (protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+  DWORD baseProt = protect & 0xFF;
+  return baseProt == PAGE_READONLY ||
+         baseProt == PAGE_READWRITE ||
+         baseProt == PAGE_WRITECOPY ||
+         baseProt == PAGE_EXECUTE_READ ||
+         baseProt == PAGE_EXECUTE_READWRITE ||
+         baseProt == PAGE_EXECUTE_WRITECOPY;
+}
+
+static bool IsRangeReadable(uintptr_t addr, size_t len, ProbeRegionCache* cache) {
+  if (addr < 0x10000 || len == 0) return false;
+  uintptr_t endAddr = addr + len;
+  if (endAddr < addr) return false;
+
+  uintptr_t cur = addr;
+  while (cur < endAddr) {
+    if (cache && cur >= cache->base && cur < cache->end) {
+      if (!cache->readable) return false;
+      cur = cache->end;
+      continue;
+    }
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0) {
+      return false;
+    }
+    uintptr_t regBase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    uintptr_t regEnd = regBase + mbi.RegionSize;
+    bool ok = (mbi.State == MEM_COMMIT) && IsReadableProtect(mbi.Protect);
+    if (cache) {
+      cache->base = regBase;
+      cache->end = regEnd;
+      cache->readable = ok;
+    }
+    if (!ok) return false;
+    if (regEnd <= cur) return false;
+    cur = regEnd;
+  }
+  return true;
+}
+
+static bool SafeCopyBytes(void* dst, uintptr_t addr, size_t len, ProbeRegionCache* cache) {
+  if (!IsRangeReadable(addr, len, cache)) return false;
+  std::memcpy(dst, reinterpret_cast<const void*>(addr), len);
+  return true;
+}
+
+static bool ReadFNameEntryAt(
+    uintptr_t entryAddr,
+    char* out,
+    size_t outCap,
+    size_t* outEntrySize,
+    ProbeRegionCache* cache) {
+  uint16_t header = 0;
+  if (!SafeCopyBytes(&header, entryAddr, sizeof(header), cache)) return false;
+  bool isWide = (header & 1) != 0;
+  uint32_t len = (header >> 6) & 0x3FFu;
+  if (len == 0 || len >= 256 || len + 1 > outCap) return false;
+
+  if (!isWide) {
+    if (!SafeCopyBytes(out, entryAddr + 2, len, cache)) return false;
+    for (uint32_t i = 0; i < len; ++i) {
+      unsigned char c = static_cast<unsigned char>(out[i]);
+      if (c < 0x20 || c > 0x7E) return false;
+    }
+    out[len] = '\0';
+    if (outEntrySize) {
+      size_t sz = 2 + len;
+      *outEntrySize = (sz + 1) & ~static_cast<size_t>(1);
+    }
+    return true;
+  }
+
+  wchar_t wbuf[256];
+  if (len >= 256) return false;
+  if (!SafeCopyBytes(wbuf, entryAddr + 2, static_cast<size_t>(len) * 2, cache)) return false;
+  for (uint32_t i = 0; i < len; ++i) {
+    wchar_t wc = wbuf[i];
+    if (wc < 0x20 || wc > 0x7E) return false;
+    out[i] = static_cast<char>(wc);
+  }
+  out[len] = '\0';
+  if (outEntrySize) {
+    *outEntrySize = 2 + static_cast<size_t>(len) * 2;
+  }
+  return true;
+}
+
+static bool ResolveFNameFromPool(
+    uintptr_t fnamePoolAddr,
+    uint32_t compIndex,
+    char* out,
+    size_t outCap,
+    ProbeRegionCache* cache) {
+  uint32_t block = compIndex >> 16;
+  uint32_t offset = (compIndex & 0xFFFFu) * 2u;
+  if (block >= 8192) return false;
+  uintptr_t blockPtr = 0;
+  if (!SafeCopyBytes(&blockPtr, fnamePoolAddr + 0x10 + static_cast<size_t>(block) * sizeof(uintptr_t), sizeof(blockPtr), cache)) {
+    return false;
+  }
+  if (blockPtr < 0x10000) return false;
+  return ReadFNameEntryAt(blockPtr + offset, out, outCap, nullptr, cache);
+}
+
+static bool ContainsIgnoreCaseAscii(const char* hay, const char* needle) {
+  if (!hay || !needle || needle[0] == '\0') return false;
+  size_t nlen = std::strlen(needle);
+  for (const char* p = hay; *p != '\0'; ++p) {
+    size_t i = 0;
+    while (i < nlen && p[i] != '\0') {
+      int a = std::tolower(static_cast<unsigned char>(p[i]));
+      int b = std::tolower(static_cast<unsigned char>(needle[i]));
+      if (a != b) break;
+      ++i;
+    }
+    if (i == nlen) return true;
+  }
+  return false;
+}
+
+static bool AppendProbeLine(char* buf, size_t cap, size_t* used, const char* line) {
+  size_t len = std::strlen(line);
+  if (*used + len + 2 >= cap) return false;
+  std::memcpy(buf + *used, line, len);
+  *used += len;
+  buf[(*used)++] = '\n';
+  buf[*used] = '\0';
+  return true;
+}
+
+static bool ValidateChunkedObjectArray(
+    uintptr_t candidateObjObjectsAddr,
+    uintptr_t fnamePoolAddr,
+    uint32_t* outStride,
+    uintptr_t* outChunksPtr,
+    int32_t* outNumElements,
+    ProbeRegionCache* cache) {
+  struct RawChunked {
+    uintptr_t objects;
+    uintptr_t preAllocated;
+    int32_t maxElements;
+    int32_t numElements;
+    int32_t maxChunks;
+    int32_t numChunks;
+  } arr{};
+  if (!SafeCopyBytes(&arr, candidateObjObjectsAddr, sizeof(arr), cache)) return false;
+  if (arr.numElements < 10000 || arr.numElements > 10000000) return false;
+  if (arr.maxElements < arr.numElements || arr.maxElements > 20000000) return false;
+  int32_t expectedChunks = (arr.numElements + 65535) / 65536;
+  if (arr.numChunks != expectedChunks || arr.maxChunks < arr.numChunks || arr.maxChunks > 512) return false;
+  if (arr.objects < 0x10000) return false;
+
+  uintptr_t chunk0 = 0;
+  if (!SafeCopyBytes(&chunk0, arr.objects, sizeof(chunk0), cache)) return false;
+  if (chunk0 < 0x10000) return false;
+
+  const uint32_t strides[2] = {24u, 16u};
+  for (int si = 0; si < 2; ++si) {
+    uint32_t stride = strides[si];
+    uintptr_t obj0 = 0;
+    uintptr_t obj1 = 0;
+    if (!SafeCopyBytes(&obj0, chunk0, sizeof(obj0), cache)) continue;
+    if (!SafeCopyBytes(&obj1, chunk0 + stride, sizeof(obj1), cache)) continue;
+    if (obj0 < 0x10000 || obj1 < 0x10000) continue;
+
+    uintptr_t cls0 = 0, cls1 = 0;
+    uint32_t name0 = 0, name1 = 0, clsName0 = 0, clsName1 = 0;
+    if (!SafeCopyBytes(&cls0, obj0 + 0x10, sizeof(cls0), cache)) continue;
+    if (!SafeCopyBytes(&name0, obj0 + 0x18, sizeof(name0), cache)) continue;
+    if (!SafeCopyBytes(&cls1, obj1 + 0x10, sizeof(cls1), cache)) continue;
+    if (!SafeCopyBytes(&name1, obj1 + 0x18, sizeof(name1), cache)) continue;
+    if (cls0 < 0x10000 || cls1 < 0x10000) continue;
+    if (!SafeCopyBytes(&clsName0, cls0 + 0x18, sizeof(clsName0), cache)) continue;
+    if (!SafeCopyBytes(&clsName1, cls1 + 0x18, sizeof(clsName1), cache)) continue;
+
+    char n0[128]{}, n1[128]{}, c0[128]{}, c1[128]{};
+    if (!ResolveFNameFromPool(fnamePoolAddr, name0, n0, sizeof(n0), cache)) continue;
+    if (!ResolveFNameFromPool(fnamePoolAddr, name1, n1, sizeof(n1), cache)) continue;
+    if (!ResolveFNameFromPool(fnamePoolAddr, clsName0, c0, sizeof(c0), cache)) continue;
+    if (!ResolveFNameFromPool(fnamePoolAddr, clsName1, c1, sizeof(c1), cache)) continue;
+
+    if (ContainsIgnoreCaseAscii(n0, "CoreUObject") ||
+        ContainsIgnoreCaseAscii(c0, "Package") ||
+        ContainsIgnoreCaseAscii(c0, "Class")) {
+      *outStride = stride;
+      *outChunksPtr = arr.objects;
+      *outNumElements = arr.numElements;
+      return true;
+    }
+  }
+  return false;
+}
+
+__declspec(noinline) static void RunReflectionProbeSeh(
+    uintptr_t moduleBase,
+    const ProbeSection* textSecs,
+    size_t textCount,
+    const ProbeSection* dataSecs,
+    size_t dataCount,
+    ProbeStats* stats,
+    char* lineBuf,
+    size_t lineBufCap,
+    size_t* outLineBufUsed) {
+  static const char* const kKeywords[] = {
+      "Unstuck",    "Revive",   "Respawn",    "Refresh", "Reload",
+      "Outfit",     "Skin",     "Costume",    "Fashion", "Wardrobe",
+      "Dress",      "Appearance","Avatar",    "Equip",   "Mesh",
+      "PakMount",   "MountPak", "UnmountPak",
+  };
+  static const size_t kKeywordCount = sizeof(kKeywords) / sizeof(kKeywords[0]);
+
+  __try {
+    ProbeRegionCache cache{};
+    uintptr_t fnamePoolAddr = 0;
+
+    // 1. Signature-free FNamePool discovery: find Blocks[0] pointing to "None" + "ByteProperty"
+    for (size_t s = 0; s < dataCount && fnamePoolAddr == 0; ++s) {
+      uintptr_t base = dataSecs[s].base;
+      size_t size = dataSecs[s].size;
+      if (size < 0x20) continue;
+      for (size_t off = 0x10; off + sizeof(uintptr_t) <= size; off += sizeof(uintptr_t)) {
+        uintptr_t slotAddr = base + off;
+        uintptr_t ptr = 0;
+        if (!SafeCopyBytes(&ptr, slotAddr, sizeof(ptr), &cache)) {
+          off += 0xFF8;
+          continue;
+        }
+        if (ptr < 0x10000 || (ptr & 1) != 0) continue;
+        // Fast check for ASCII "None" entry header (len = 4, bIsWide = 0)
+        uint16_t hdr0 = 0;
+        if (!SafeCopyBytes(&hdr0, ptr, 2, &cache)) continue;
+        if ((hdr0 & 1) != 0 || ((hdr0 >> 6) & 0x3FFu) != 4u) continue;
+        char first[64]{};
+        size_t sz0 = 0;
+        if (!ReadFNameEntryAt(ptr, first, sizeof(first), &sz0, &cache)) continue;
+        if (std::strcmp(first, "None") != 0) continue;
+        char second[64]{};
+        size_t sz1 = 0;
+        if (!ReadFNameEntryAt(ptr + sz0, second, sizeof(second), &sz1, &cache)) continue;
+        if (std::strcmp(second, "ByteProperty") != 0) continue;
+
+        uint32_t curBlock = 0;
+        uint32_t curCursor = 0;
+        if (!SafeCopyBytes(&curBlock, slotAddr - 8, 4, &cache)) continue;
+        if (!SafeCopyBytes(&curCursor, slotAddr - 4, 4, &cache)) continue;
+        if (curBlock >= 8192 || curCursor == 0 || curCursor > 0x40000) continue;
+
+        fnamePoolAddr = slotAddr - 0x10;
+        break;
+      }
+    }
+
+    if (fnamePoolAddr == 0) {
+      std::snprintf(stats->error, sizeof(stats->error), "Could not locate FNamePool via None+ByteProperty anchor");
+      return;
+    }
+    stats->fnamePoolRva = fnamePoolAddr - moduleBase;
+
+    // 2. Locate GUObjectArray (AOB first, then FChunkedFixedUObjectArray scan)
+    uintptr_t objObjectsAddr = 0;
+    uint32_t stride = 0;
+    uintptr_t chunksPtr = 0;
+    int32_t numElements = 0;
+
+    static const uint8_t kObjAob[] = {
+        0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00,
+        0x48, 0x8B, 0x0C, 0xC8,
+        0x48, 0x8D, 0x04, 0xD1,
+    };
+    static const uint8_t kObjMask[] = {
+        1, 1, 1, 0, 0, 0, 0,
+        1, 1, 1, 1,
+        1, 1, 1, 1,
+    };
+    for (size_t s = 0; s < textCount && objObjectsAddr == 0; ++s) {
+      uintptr_t base = textSecs[s].base;
+      size_t size = textSecs[s].size;
+      if (size < sizeof(kObjAob)) continue;
+      const uint8_t* code = reinterpret_cast<const uint8_t*>(base);
+      size_t limit = size - sizeof(kObjAob);
+      for (size_t i = 0; i <= limit; ++i) {
+        bool match = true;
+        for (size_t j = 0; j < sizeof(kObjAob); ++j) {
+          if (kObjMask[j] && code[i + j] != kObjAob[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (!match) continue;
+        int32_t disp = 0;
+        std::memcpy(&disp, code + i + 3, sizeof(disp));
+        uintptr_t target = base + i + 7 + static_cast<intptr_t>(disp);
+        if (ValidateChunkedObjectArray(target, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
+          objObjectsAddr = target;
+          break;
+        }
+      }
+    }
+
+    if (objObjectsAddr == 0) {
+      for (size_t s = 0; s < dataCount && objObjectsAddr == 0; ++s) {
+        uintptr_t base = dataSecs[s].base;
+        size_t size = dataSecs[s].size;
+        if (size < 0x20) continue;
+        for (size_t off = 0; off + 0x20 <= size; off += sizeof(uintptr_t)) {
+          uintptr_t candidate = base + off;
+          if (!IsRangeReadable(candidate, 0x20, &cache)) {
+            off += 0xFF8;
+            continue;
+          }
+          if (ValidateChunkedObjectArray(candidate, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
+            objObjectsAddr = candidate;
+            break;
+          }
+        }
+      }
+    }
+
+    if (objObjectsAddr == 0) {
+      std::snprintf(stats->error, sizeof(stats->error), "Located FNamePool, but could not locate GUObjectArray");
+      return;
+    }
+
+    uintptr_t guObjectArrayAddr = objObjectsAddr - 0x10;
+    stats->guObjectArrayRva = guObjectArrayAddr - moduleBase;
+    stats->itemStride = stride;
+    stats->objectCount = static_cast<uint32_t>(numElements);
+
+    // 3. Walk all objects read-only and collect matching UFunction + PakMount entries
+    int32_t numChunks = (numElements + 65535) / 65536;
+    char clsName[192];
+    char objName[192];
+    char outerName[192];
+    char line[512];
+
+    for (int32_t c = 0; c < numChunks; ++c) {
+      uintptr_t chunkPtr = 0;
+      if (!SafeCopyBytes(&chunkPtr, chunksPtr + static_cast<size_t>(c) * sizeof(uintptr_t), sizeof(chunkPtr), &cache)) {
+        continue;
+      }
+      if (chunkPtr < 0x10000) continue;
+      int32_t startIdx = c * 65536;
+      int32_t count = numElements - startIdx;
+      if (count > 65536) count = 65536;
+
+      for (int32_t i = 0; i < count; ++i) {
+        uintptr_t itemAddr = chunkPtr + static_cast<size_t>(i) * stride;
+        uintptr_t obj = 0;
+        if (!SafeCopyBytes(&obj, itemAddr, sizeof(obj), &cache) || obj < 0x10000) continue;
+
+        uintptr_t cls = 0;
+        uint32_t nameIdx = 0;
+        uintptr_t outer = 0;
+        if (!SafeCopyBytes(&cls, obj + 0x10, sizeof(cls), &cache) || cls < 0x10000) continue;
+        if (!SafeCopyBytes(&nameIdx, obj + 0x18, sizeof(nameIdx), &cache)) continue;
+        if (!SafeCopyBytes(&outer, obj + 0x20, sizeof(outer), &cache)) outer = 0;
+
+        uint32_t clsNameIdx = 0;
+        if (!SafeCopyBytes(&clsNameIdx, cls + 0x18, sizeof(clsNameIdx), &cache)) continue;
+        if (!ResolveFNameFromPool(fnamePoolAddr, clsNameIdx, clsName, sizeof(clsName), &cache)) continue;
+
+        bool isFunction = (std::strcmp(clsName, "Function") == 0);
+        bool isPakMountObj = ContainsIgnoreCaseAscii(clsName, "PakMount");
+        if (!isFunction && !isPakMountObj) continue;
+
+        if (!ResolveFNameFromPool(fnamePoolAddr, nameIdx, objName, sizeof(objName), &cache)) continue;
+        outerName[0] = '\0';
+        if (outer >= 0x10000) {
+          uint32_t outerNameIdx = 0;
+          if (SafeCopyBytes(&outerNameIdx, outer + 0x18, sizeof(outerNameIdx), &cache)) {
+            ResolveFNameFromPool(fnamePoolAddr, outerNameIdx, outerName, sizeof(outerName), &cache);
+          }
+        }
+
+        if (isFunction) {
+          bool matched = false;
+          for (size_t k = 0; k < kKeywordCount; ++k) {
+            if (ContainsIgnoreCaseAscii(objName, kKeywords[k]) ||
+                ContainsIgnoreCaseAscii(outerName, kKeywords[k])) {
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) continue;
+          ++stats->functionMatches;
+          if (stats->linesWritten < 6000) {
+            int n = std::snprintf(
+                line,
+                sizeof(line),
+                "[FUNC] %s.%s",
+                outerName[0] ? outerName : "<root>",
+                objName);
+            if (n > 0 && AppendProbeLine(lineBuf, lineBufCap, outLineBufUsed, line)) {
+              ++stats->linesWritten;
+            }
+          }
+        } else if (isPakMountObj) {
+          ++stats->pakMountMatches;
+          if (stats->linesWritten < 6000) {
+            int n = std::snprintf(
+                line,
+                sizeof(line),
+                "[PAKM] %s %s.%s",
+                clsName,
+                outerName[0] ? outerName : "<root>",
+                objName);
+            if (n > 0 && AppendProbeLine(lineBuf, lineBufCap, outLineBufUsed, line)) {
+              ++stats->linesWritten;
+            }
+          }
+        }
+      }
+    }
+
+    stats->ok = true;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    stats->faulted = true;
+    stats->ok = false;
+    std::snprintf(stats->error, sizeof(stats->error), "SEH exception caught during read-only reflection probe");
+  }
+}
+
+json RunReflectionProbe() {
+  HMODULE hExe = GetModuleHandleW(nullptr);
+  if (!hExe) {
+    return json{{"ok", false}, {"error", "GetModuleHandleW(nullptr) failed"}};
+  }
+  uintptr_t baseAddr = reinterpret_cast<uintptr_t>(hExe);
+  auto allSecs = GetAllSections(hExe);
+  std::vector<ProbeSection> textSecs;
+  std::vector<ProbeSection> dataSecs;
+  for (const auto& s : allSecs) {
+    bool isExec = (s.characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
+    bool isWrite = (s.characteristics & IMAGE_SCN_MEM_WRITE) != 0;
+    bool isRead = (s.characteristics & IMAGE_SCN_MEM_READ) != 0;
+    if (isExec) {
+      textSecs.push_back({s.base, s.size, s.characteristics});
+    } else if (isWrite && isRead) {
+      dataSecs.push_back({s.base, s.size, s.characteristics});
+    }
+  }
+
+  constexpr size_t kBufCap = 2 * 1024 * 1024;
+  std::vector<char> lineBuf(kBufCap, '\0');
+  size_t lineBufUsed = 0;
+  ProbeStats stats{};
+
+  RunReflectionProbeSeh(
+      baseAddr,
+      textSecs.data(),
+      textSecs.size(),
+      dataSecs.data(),
+      dataSecs.size(),
+      &stats,
+      lineBuf.data(),
+      lineBuf.size(),
+      &lineBufUsed);
+
+  fs::path probeLogPath = g_win64Dir.empty()
+                              ? (g_exePath.parent_path() / L"SilveriumReflection.log")
+                              : (g_win64Dir / L"SilveriumReflection.log");
+  std::string probeLogUtf8 = WideToUtf8(probeLogPath.wstring());
+
+  if (!stats.ok) {
+    LogLine(std::string("[UEProbe] Failed: ") + stats.error);
+    return json{
+        {"ok", false},
+        {"objectCount", stats.objectCount},
+        {"functionMatches", stats.functionMatches},
+        {"logPath", probeLogUtf8},
+        {"error", stats.error},
+    };
+  }
+
+  std::ofstream out(probeLogPath, std::ios::trunc);
+  if (out.is_open()) {
+    out << "SilveriumReflection Probe (read-only)\n";
+    out << "runtimeVersion=" << kRuntimeVersion << "\n";
+    out << "timestamp=" << NowIso8601() << "\n";
+    out << "moduleBase=0x" << std::hex << baseAddr << "\n";
+    out << "FNamePool_RVA=+0x" << stats.fnamePoolRva << "\n";
+    out << "GUObjectArray_RVA=+0x" << stats.guObjectArrayRva << "\n";
+    out << std::dec;
+    out << "FUObjectItem_Stride=" << stats.itemStride << "\n";
+    out << "objectCount=" << stats.objectCount << "\n";
+    out << "functionMatches=" << stats.functionMatches << "\n";
+    out << "pakMountMatches=" << stats.pakMountMatches << "\n";
+    out << "linesWritten=" << stats.linesWritten << "\n";
+    out << "---\n";
+    if (lineBufUsed > 0) {
+      out.write(lineBuf.data(), static_cast<std::streamsize>(lineBufUsed));
+    }
+  }
+
+  std::ostringstream summary;
+  summary << "[UEProbe] FNamePool=+0x" << std::hex << stats.fnamePoolRva
+          << " GUObjectArray=+0x" << stats.guObjectArrayRva
+          << std::dec << " stride=" << stats.itemStride
+          << " objects=" << stats.objectCount
+          << " funcMatches=" << stats.functionMatches
+          << " pakMountMatches=" << stats.pakMountMatches;
+  LogLine(summary.str());
+
+  return json{
+      {"ok", true},
+      {"objectCount", stats.objectCount},
+      {"functionMatches", stats.functionMatches},
+      {"logPath", probeLogUtf8},
+      {"error", ""},
+  };
 }
 
 // ============================================================================
@@ -563,6 +1211,7 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"runtimeVersion", kRuntimeVersion},
           {"pid", static_cast<uint32_t>(GetCurrentProcessId())},
           {"pakPlatformReady", g_pakPlatformFile.load() != nullptr},
+          {"unmountReady", g_origUnmount != nullptr},
           {"mountedPaks", g_mountedPakCount.load()},
           {"hotMountedPaks", g_hotMountedCount.load()},
           {"nextPriority", g_hotReloadOrder.load()},
@@ -588,7 +1237,7 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
       }
 
       std::string err;
-      bool ok = DispatchHotMountGameThread(p.wstring(), prio, err);
+      bool ok = DispatchPakOpGameThread(PakOpRequest::Op::Mount, p.wstring(), prio, err);
       return json{
           {"ok", ok},
           {"priority", prio},
@@ -596,6 +1245,40 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"error", err},
       }
           .dump();
+    }
+
+    if (cmd == "unmount_hot") {
+      std::string pakPathUtf8 = cmdObj.value("pakPath", "");
+      if (pakPathUtf8.empty()) {
+        return json{{"ok", false}, {"error", "Missing pakPath"}}.dump();
+      }
+      std::string err;
+      bool ok = DispatchPakOpGameThread(PakOpRequest::Op::Unmount, Utf8ToWide(pakPathUtf8), 0, err);
+      return json{
+          {"ok", ok},
+          {"pakPath", pakPathUtf8},
+          {"error", err},
+      }
+          .dump();
+    }
+
+    if (cmd == "list_mounted") {
+      json paksArr = json::array();
+      {
+        std::lock_guard<std::mutex> lock(g_mountMapMutex);
+        for (const auto& kv : g_mountedPaks) {
+          paksArr.push_back({
+              {"path", WideToUtf8(kv.second.path)},
+              {"priority", kv.second.priority},
+              {"startup", kv.second.startup},
+          });
+        }
+      }
+      return json{{"ok", true}, {"paks", paksArr}}.dump();
+    }
+
+    if (cmd == "ue_probe") {
+      return RunReflectionProbe().dump();
     }
 
     if (cmd == "send_key") {
@@ -723,14 +1406,18 @@ bool __fastcall Detour_FPakUnmount(void* thisPtr, const wchar_t* inPakFilename) 
     g_pakPlatformFile.store(thisPtr);
   }
 
-  if (IsSilveriumProtectedPakPath(inPakFilename)) {
+  if (IsSilveriumProtectedPakPath(inPakFilename) && !t_intentionalUnmount) {
     g_blockedUnmountCount.fetch_add(1);
     LogLine("[UnmountShield] Blocked unmount sweep for: " + WideToUtf8(inPakFilename));
     WriteTelemetry();
     return true;
   }
 
-  return g_origUnmount(thisPtr, inPakFilename);
+  bool res = g_origUnmount(thisPtr, inPakFilename);
+  if (res && inPakFilename) {
+    EraseMountedPak(inPakFilename);
+  }
+  return res;
 }
 
 bool __fastcall Detour_AlwaysTrue(void*, void*, void*, void*) {
@@ -848,6 +1535,7 @@ void InitializeRuntime(HMODULE hSelf) {
         if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           g_mountHooked = true;
+          g_mountFuncStart = targetAddr;
           g_matchedTargets.push_back(id);
         }
       } else if (action == "hook_unmount") {
@@ -895,22 +1583,37 @@ void InitializeRuntime(HMODULE hSelf) {
           if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
               MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
             g_mountHooked = true;
+            g_mountFuncStart = bounds.start;
             g_matchedTargets.push_back("fpak_mount(xref)");
             break;
           }
         }
       }
     }
+
+    if (!g_unmountHooked) {
+      auto unmountXrefs = FindWideStringXrefs(rdataSecs, textSecs, L"Unmounting pak file: ", false);
+      for (uintptr_t xr : unmountXrefs) {
+        auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
+        if (bounds.start == 0 || bounds.start == g_mountFuncStart) continue;
+        if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakUnmount, reinterpret_cast<void**>(&g_origUnmount)) == MH_OK &&
+            MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
+          std::ostringstream ulog;
+          ulog << "[XREF] Hooked FPakPlatformFile::Unmount at RVA +0x" << std::hex << (bounds.start - baseAddr);
+          LogLine(ulog.str());
+          g_unmountHooked = true;
+          g_matchedTargets.push_back("fpak_unmount(xref)");
+          break;
+        }
+      }
+    }
   }
 #endif
-
-  if (g_mountHooked) {
-    g_unmountHooked = true;
-  }
 
   if (!g_fpakPatched) g_unmatchedTargets.push_back("fpak_sig");
   if (!g_iostorePatched) g_unmatchedTargets.push_back("iostore_sig");
   if (!g_mountHooked) g_unmatchedTargets.push_back("fpak_mount");
+  if (!g_unmountHooked) g_unmatchedTargets.push_back("fpak_unmount");
 
   g_workerThread = CreateThread(nullptr, 0, RuntimeWorkerThreadProc, nullptr, 0, nullptr);
 }

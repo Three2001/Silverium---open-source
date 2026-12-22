@@ -56,6 +56,7 @@ export function LiveEngineView() {
   const [deployingRuntime, setDeployingRuntime] = useState(false);
   const [syncingPatterns, setSyncingPatterns] = useState(false);
   const [killingZombies, setKillingZombies] = useState(false);
+  const [runningProbe, setRunningProbe] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, KeybindRowDraft>>({});
   const [savingBindingId, setSavingBindingId] = useState<string | null>(null);
 
@@ -245,6 +246,33 @@ export function LiveEngineView() {
       notify(err instanceof Error ? err.message : 'Restore failed', 'error');
     } finally {
       setRestoringBackup(false);
+    }
+  };
+
+  const handleRunLiveSwapProbe = async () => {
+    setRunningProbe(true);
+    try {
+      const res = await window.silverium.runLiveSwapProbe();
+      if (res.ok) {
+        notify(
+          `Probe complete: ${res.objectCount ?? 0} objects, ${res.functionMatches ?? 0} matching functions.`,
+          'success'
+        );
+        const logPath =
+          res.logPath ||
+          (config?.win64PluginsPath
+            ? `${config.win64PluginsPath.replace(/[\\/]+$/, '')}\\SilveriumReflection.log`
+            : '');
+        if (logPath) {
+          void window.silverium.openPath(logPath);
+        }
+      } else {
+        notify(res.error || 'Live swap probe failed.', 'error');
+      }
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Live swap probe failed', 'error');
+    } finally {
+      setRunningProbe(false);
     }
   };
 
@@ -536,6 +564,22 @@ export function LiveEngineView() {
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${syncingPatterns ? 'animate-spin' : ''}`} />
                       <span>{t('updates')}</span>
+                    </button>
+                  )}
+
+                  {gameStatus.running && (
+                    <button
+                      type="button"
+                      disabled={runningProbe}
+                      onClick={handleRunLiveSwapProbe}
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#ECEFF6]"
+                    >
+                      {runningProbe ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Cpu className="h-3.5 w-3.5" />
+                      )}
+                      <span>Live Swap Probe</span>
                     </button>
                   )}
 

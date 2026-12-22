@@ -5,6 +5,7 @@ import type {
   GameLiveStatus,
   GraphicsInstallProgress,
   LibrarySnapshot,
+  LiveSwapEvent,
   SilveriumAPI,
 } from '../src/shared/types';
 
@@ -71,6 +72,7 @@ const api: SilveriumAPI = {
   killZombieProcesses: () => ipcRenderer.invoke('game:killZombies'),
   triggerF10Reload: (mode) => ipcRenderer.invoke('game:triggerF10Reload', mode),
   launchGame: (target) => ipcRenderer.invoke('game:launch', target),
+  runLiveSwapProbe: () => ipcRenderer.invoke('game:liveSwapProbe'),
 
   // GameBanana integration
   gbGetCategories: () => ipcRenderer.invoke('gb:getCategories'),
@@ -136,6 +138,15 @@ const api: SilveriumAPI = {
     ipcRenderer.on('updater:progress', handler);
     return () => {
       ipcRenderer.removeListener('updater:progress', handler);
+    };
+  },
+  onLiveSwap: (cb) => {
+    const handler = (_event: Electron.IpcRendererEvent, evt: LiveSwapEvent) => {
+      cb(evt);
+    };
+    ipcRenderer.on('mods:liveSwap', handler);
+    return () => {
+      ipcRenderer.removeListener('mods:liveSwap', handler);
     };
   },
 };

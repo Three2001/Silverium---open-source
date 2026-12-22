@@ -448,6 +448,22 @@ export interface ModInspectionData {
   previewSource?: 'xxmi-buffers' | 'ue5-skeletal-mesh' | 'procedural';
 }
 
+export interface LiveSwapEvent {
+  modName: string;
+  enabled: boolean;
+  paks: string[];
+  ok: boolean;
+  error?: string;
+}
+
+export interface LiveSwapProbeResult {
+  ok: boolean;
+  objectCount?: number;
+  functionMatches?: number;
+  logPath?: string;
+  error?: string;
+}
+
 export interface SilveriumAPI {
   // Window chrome controls
   minimizeWindow(): Promise<void>;
@@ -559,6 +575,7 @@ export interface SilveriumAPI {
     note?: string;
     error?: string;
   }>;
+  runLiveSwapProbe(): Promise<LiveSwapProbeResult>;
 
   // GameBanana integration
   gbGetCategories(): Promise<GbCategory[]>;
@@ -633,6 +650,7 @@ export interface SilveriumAPI {
   onDownloadProgress(cb: (event: DownloadProgressEvent) => void): () => void;
   onGraphicsProgress(cb: (event: GraphicsInstallProgress) => void): () => void;
   onAppUpdateProgress(cb: (event: AppUpdateProgress) => void): () => void;
+  onLiveSwap(cb: (event: LiveSwapEvent) => void): () => void;
 }
 
 declare global {
