@@ -2991,10 +2991,8 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   std::vector<std::pair<uintptr_t, uintptr_t>> meshObjs;  // (obj, outerPkg)
   std::vector<uintptr_t> skinnedComps;
   std::vector<uintptr_t> spmiManagers;
-  std::vector<uintptr_t> liveDynamicMats;
   int clearedOverrides = 0;
   int updatedSpmiMats = 0;
-  int updatedMidRefs = 0;
 
   int32_t numChunks = (numElements + 65535) / 65536;
   for (int32_t c = 0; c < numChunks; ++c) {
@@ -3031,9 +3029,6 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       uintptr_t outerPkg = (directOuter == 0) ? obj : GetOutermostPackage(obj, &cache);
       if (!outerPkg) continue;
 
-      if ((cflags & kClsMatInstance) && directOuter != outerPkg && (objFlags & 0x10u) == 0) {
-        liveDynamicMats.push_back(obj);
-      }
       if ((cflags & kClsSkinnedComp) && (objFlags & 0x10u) == 0) {
         skinnedComps.push_back(obj);
       }
@@ -3393,51 +3388,6 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     return (nit != bit->second.matsByName.end()) ? nit->second : bit->second.firstMat;
   };
 
-  auto findReloadedTexForOld = [&](uintptr_t oldTex) -> uintptr_t {
-    auto mit = oldObjMeta.find(oldTex);
-    if (mit == oldObjMeta.end() || mit->second.origPkgPathLower.empty()) return 0;
-    auto bit = newExportsByPkg.find(mit->second.origPkgPathLower);
-    if (bit == newExportsByPkg.end()) return 0;
-    auto nit = bit->second.texsByName.find(mit->second.origObjNameLower);
-    return (nit != bit->second.texsByName.end()) ? nit->second : bit->second.firstTex;
-  };
-
-  // Update live UMaterialInstanceDynamic Parent (+0x130) & TextureParameterValues (+0x1D8) in-place
-  if (g_liveEngine.verifiedSp54Profile && !liveDynamicMats.empty()) {
-    for (uintptr_t mid : liveDynamicMats) {
-      uintptr_t parentPtr = 0;
-      if (SafeCopyBytes(&parentPtr, mid + kSp54MatInstanceParentOffset, sizeof(parentPtr), &cache) &&
-          parentPtr >= 0x10000 && oldRenderObjs.count(parentPtr) > 0) {
-        uintptr_t newParent = findReloadedMatForOld(parentPtr);
-        if (newParent != 0 && IsRangeWritable(mid + kSp54MatInstanceParentOffset, sizeof(uintptr_t))) {
-          std::memcpy(reinterpret_cast<void*>(mid + kSp54MatInstanceParentOffset), &newParent, sizeof(newParent));
-          ++updatedMidRefs;
-        }
-      }
-      uintptr_t texData = 0;
-      int32_t texNum = 0, texMax = 0;
-      if (SafeCopyBytes(&texData, mid + kSp54MatInstanceTexParamsOffset, sizeof(texData), &cache) &&
-          SafeCopyBytes(&texNum, mid + kSp54MatInstanceTexParamsOffset + 8, sizeof(texNum), &cache) &&
-          SafeCopyBytes(&texMax, mid + kSp54MatInstanceTexParamsOffset + 12, sizeof(texMax), &cache) &&
-          texNum > 0 && texNum <= texMax && texMax <= 256 &&
-          texData >= 0x10000 && (texData & 7) == 0 &&
-          IsRangeWritable(texData, static_cast<size_t>(texNum) * kSp54TexParamStride)) {
-        for (int32_t t = 0; t < texNum; ++t) {
-          uintptr_t slotAddr = texData + static_cast<size_t>(t) * kSp54TexParamStride + kSp54TexParamValueOffset;
-          uintptr_t texPtr = 0;
-          if (SafeCopyBytes(&texPtr, slotAddr, sizeof(texPtr), &cache) &&
-              texPtr >= 0x10000 && oldRenderObjs.count(texPtr) > 0) {
-            uintptr_t newTex = findReloadedTexForOld(texPtr);
-            if (newTex != 0) {
-              std::memcpy(reinterpret_cast<void*>(slotAddr), &newTex, sizeof(newTex));
-              ++updatedMidRefs;
-            }
-          }
-        }
-      }
-    }
-  }
-
   auto clearComponentOverrideMaterials = [&](uintptr_t comp, FnProcessEvent pe) {
     if (!g_liveEngine.verifiedSp54Profile && g_liveEngine.ufnCleanUpOverrideMaterials == 0) return;
     uintptr_t arrData = 0;
@@ -3649,6 +3599,11 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
           SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(entryComp),
                                   reinterpret_cast<void*>(g_liveEngine.ufnGetNumMaterials), &nm, &seh);
           int32_t newNumMats = (seh == 0) ? std::max<int32_t>(0, std::min<int32_t>(nm.returnValue, 128)) : 0;
+          if (compSwapped && newNumMats > 0 && newNumMats < matsNum &&
+              IsRangeWritable(entryAddr + 0x10, sizeof(int32_t))) {
+            std::memcpy(reinterpret_cast<void*>(entryAddr + 0x10), &newNumMats, sizeof(newNumMats));
+            matsNum = newNumMats;
+          }
 
           for (int32_t s = 0; s < matsNum; ++s) {
             uintptr_t curSaved = 0;
@@ -3667,9 +3622,11 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
                 freshMat = reinterpret_cast<uintptr_t>(mp.returnValue);
               }
             }
-            std::memcpy(reinterpret_cast<void*>(matsData + static_cast<size_t>(s) * sizeof(uintptr_t)),
-                        &freshMat, sizeof(freshMat));
-            ++updatedSpmiMats;
+            if (freshMat != 0 && !MaterialUsesDiscardedAsset(freshMat, &oldRenderObjs, nullptr, &cache)) {
+              std::memcpy(reinterpret_cast<void*>(matsData + static_cast<size_t>(s) * sizeof(uintptr_t)),
+                          &freshMat, sizeof(freshMat));
+              ++updatedSpmiMats;
+            }
           }
         }
       }
@@ -3689,7 +3646,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
           uintptr_t matchedOld = 0;
           if (!MaterialUsesDiscardedAsset(curMat, &oldRenderObjs, &matchedOld, &cache)) continue;
           uintptr_t newMat = findReloadedMatForOld(matchedOld != 0 ? matchedOld : curMat);
-          if (newMat != 0) {
+          if (newMat != 0 && !MaterialUsesDiscardedAsset(newMat, &oldRenderObjs, nullptr, &cache)) {
             std::memcpy(reinterpret_cast<void*>(slotAddr), &newMat, sizeof(newMat));
             ++updatedSpmiMats;
           }
@@ -3715,7 +3672,6 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       << " updatedMats=" << result.updatedMaterials
       << " clearedOverrides=" << clearedOverrides
       << " spmiMats=" << updatedSpmiMats
-      << " midRefs=" << updatedMidRefs
       << " totalMs=" << static_cast<int>(msBetween(qpcStart, qpcEnd) + 0.5)
       << " (init=" << static_cast<int>(msBetween(qpcStart, qpcInitDone) + 0.5)
       << " walk=" << static_cast<int>(msBetween(qpcInitDone, qpcWalkDone) + 0.5)

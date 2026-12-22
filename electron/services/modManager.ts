@@ -9,6 +9,7 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import type {
   CharacterDef,
   LibrarySnapshot,
+  LiveRefreshTriggerResult,
   LiveSwapEvent,
   ModCategoryTab,
   ModClash,
@@ -59,8 +60,19 @@ import {
   getStudioPipeStatus,
   hotMountPakFiles,
   listMountedPaks,
+  refreshLivePackages,
   unmountPakFiles,
 } from './studioPipe';
+
+let modOpQueue: Promise<unknown> = Promise.resolve();
+function enqueueModOp<T>(fn: () => Promise<T>): Promise<T> {
+  const next = modOpQueue.then(fn, fn);
+  modOpQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -1179,7 +1191,7 @@ async function deployModFiles(
   mod: ModItem,
   enabled: boolean,
   cfg: SilveriumConfig,
-  options?: { silentLiveToast?: boolean }
+  options?: { silentLiveToast?: boolean; skipLiveRefresh?: boolean }
 ): Promise<string | undefined> {
   const roster = getFullRoster(cfg.customCharacters);
 
@@ -1316,7 +1328,9 @@ async function deployModFiles(
       mod.deployedFiles = deployed;
 
       if (gameRunning && deployed.length > 0) {
-        const mountRes = await hotMountPakFiles(deployed);
+        const mountRes = await hotMountPakFiles(deployed, {
+          refresh: !options?.skipLiveRefresh,
+        });
         const pakOnly = deployed.filter((f) => path.extname(f).toLowerCase() === '.pak');
         if (pakOnly.length > 0 && !options?.silentLiveToast) {
           onLiveSwapCallback?.({
@@ -1350,7 +1364,9 @@ async function deployModFiles(
         }
         const pakPaths = Array.from(pakSet.values());
         if (pakPaths.length > 0) {
-          const unmountRes = await unmountPakFiles(pakPaths);
+          const unmountRes = await unmountPakFiles(pakPaths, {
+            refresh: !options?.skipLiveRefresh,
+          });
           if (!options?.silentLiveToast) {
             onLiveSwapCallback?.({
               modName: mod.name,
@@ -1630,122 +1646,207 @@ export async function installModArchive(
 }
 
 export async function toggleMod(modId: string, enabled: boolean): Promise<LibrarySnapshot> {
-  const cfg = loadConfig();
-  const db = loadLibraryDb(cfg);
-  const mod = db.mods.find((m) => m.id === modId);
-  if (!mod) return buildSnapshot(cfg);
+  return enqueueModOp(async () => {
+    const cfg = loadConfig();
+    const db = loadLibraryDb(cfg);
+    const mod = db.mods.find((m) => m.id === modId);
+    if (!mod) return buildSnapshot(cfg);
 
-  const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
-  mod.enabled = enabled;
+    const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
+    let unmountedSiblingPak = false;
+    let disabledSiblingXxmi = false;
 
-  if (!enabled) {
-    mod.suspendedByMode = false;
-    mod.deployedPath = await deployModFiles(mod, false, cfg);
-  } else if (isModAllowedInMode(mod.format, activeMode)) {
-    mod.suspendedByMode = false;
-    mod.deployedPath = await deployModFiles(mod, true, cfg);
-    if (mod.format === 'ue5-pak' && activeMode === 'hybrid' && !getCachedGameStatus().running) {
-      await deployBundledPakRuntime(cfg);
+    if (
+      enabled &&
+      mod.category === 'characters' &&
+      mod.characterId &&
+      mod.characterId !== 'unassigned' &&
+      !mod.locked
+    ) {
+      const siblings = db.mods.filter(
+        (m) =>
+          m.id !== mod.id &&
+          m.enabled &&
+          !m.locked &&
+          m.category === 'characters' &&
+          m.characterId === mod.characterId
+      );
+      for (const sib of siblings) {
+        if (sib.format === 'ue5-pak' && !sib.suspendedByMode) {
+          unmountedSiblingPak = true;
+        }
+        if (sib.format === 'xxmi' && !sib.suspendedByMode) {
+          disabledSiblingXxmi = true;
+        }
+        sib.enabled = false;
+        sib.suspendedByMode = false;
+        sib.deployedPath = await deployModFiles(sib, false, cfg, {
+          silentLiveToast: true,
+          skipLiveRefresh: true,
+        });
+        sib.updatedAt = new Date().toISOString();
+      }
     }
-  } else {
-    mod.suspendedByMode = true;
-    await deployModFiles(mod, false, cfg);
-    mod.deployedPath = undefined;
-  }
 
-  mod.updatedAt = new Date().toISOString();
-  saveLibraryDb(db);
+    mod.enabled = enabled;
+    const allowedInMode = isModAllowedInMode(mod.format, activeMode);
 
-  const snapshot: LibrarySnapshot = {
-    mods: db.mods,
-    presets: db.presets,
-    clashes: computeClashes(db.mods),
-  };
-  notifyLibraryUpdated(snapshot);
+    if (!enabled) {
+      mod.suspendedByMode = false;
+      mod.deployedPath = await deployModFiles(mod, false, cfg);
+    } else if (allowedInMode) {
+      mod.suspendedByMode = false;
+      mod.deployedPath = await deployModFiles(mod, true, cfg);
+      if (mod.format === 'ue5-pak' && activeMode === 'hybrid' && !getCachedGameStatus().running) {
+        await deployBundledPakRuntime(cfg);
+      }
+    } else {
+      mod.suspendedByMode = true;
+      await deployModFiles(mod, false, cfg);
+      mod.deployedPath = undefined;
+    }
 
-  if (cfg.autoReloadOnToggle && mod.format === 'xxmi' && !mod.suspendedByMode) {
-    void triggerF10Reload(cfg.reloadKeyMode);
-  }
-  return snapshot;
+    if (
+      unmountedSiblingPak &&
+      (mod.format !== 'ue5-pak' || !allowedInMode) &&
+      (getCachedGameStatus().running || Boolean((await getStudioPipeStatus())?.ok))
+    ) {
+      await refreshLivePackages();
+    }
+
+    mod.updatedAt = new Date().toISOString();
+    saveLibraryDb(db);
+
+    const snapshot: LibrarySnapshot = {
+      mods: db.mods,
+      presets: db.presets,
+      clashes: computeClashes(db.mods),
+    };
+    notifyLibraryUpdated(snapshot);
+
+    if (
+      cfg.autoReloadOnToggle &&
+      ((mod.format === 'xxmi' && !mod.suspendedByMode) || disabledSiblingXxmi)
+    ) {
+      void triggerF10Reload(cfg.reloadKeyMode);
+    }
+    return snapshot;
+  });
 }
 
 export async function disableAllMods(): Promise<LibrarySnapshot> {
-  const cfg = loadConfig();
-  const db = loadLibraryDb(cfg);
-  for (const mod of db.mods) {
-    if (mod.enabled && !mod.locked) {
-      mod.enabled = false;
-      mod.suspendedByMode = false;
-      mod.deployedPath = await deployModFiles(mod, false, cfg, { silentLiveToast: true });
-      mod.updatedAt = new Date().toISOString();
+  return enqueueModOp(async () => {
+    const cfg = loadConfig();
+    const db = loadLibraryDb(cfg);
+    let touchedPak = false;
+    let touchedXxmi = false;
+    for (const mod of db.mods) {
+      if (mod.enabled && !mod.locked) {
+        const wasDeployed = !mod.suspendedByMode;
+        if (wasDeployed && mod.format === 'ue5-pak') touchedPak = true;
+        if (wasDeployed && mod.format === 'xxmi') touchedXxmi = true;
+        mod.enabled = false;
+        mod.suspendedByMode = false;
+        mod.deployedPath = await deployModFiles(mod, false, cfg, {
+          silentLiveToast: true,
+          skipLiveRefresh: true,
+        });
+        mod.updatedAt = new Date().toISOString();
+      }
     }
-  }
-  saveLibraryDb(db);
-  const snapshot: LibrarySnapshot = {
-    mods: db.mods,
-    presets: db.presets,
-    clashes: computeClashes(db.mods),
-  };
-  notifyLibraryUpdated(snapshot);
-  if (cfg.autoReloadOnToggle) {
-    void triggerF10Reload(cfg.reloadKeyMode);
-  }
-  return snapshot;
+    if (
+      touchedPak &&
+      (getCachedGameStatus().running || Boolean((await getStudioPipeStatus())?.ok))
+    ) {
+      await refreshLivePackages();
+    }
+    saveLibraryDb(db);
+    const snapshot: LibrarySnapshot = {
+      mods: db.mods,
+      presets: db.presets,
+      clashes: computeClashes(db.mods),
+    };
+    notifyLibraryUpdated(snapshot);
+    if (cfg.autoReloadOnToggle && touchedXxmi) {
+      void triggerF10Reload(cfg.reloadKeyMode);
+    }
+    return snapshot;
+  });
 }
 
 export async function randomizeMods(): Promise<LibrarySnapshot> {
-  const cfg = loadConfig();
-  const db = loadLibraryDb(cfg);
-  const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
+  return enqueueModOp(async () => {
+    const cfg = loadConfig();
+    const db = loadLibraryDb(cfg);
+    const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
+    let touchedPak = false;
+    let touchedXxmi = false;
 
-  const byChar = new Map<string, ModItem[]>();
-  for (const mod of db.mods) {
-    if (mod.locked) continue;
-    if (mod.category === 'characters' && mod.characterId !== 'unassigned') {
-      const list = byChar.get(mod.characterId) || [];
-      list.push(mod);
-      byChar.set(mod.characterId, list);
-    }
-  }
-
-  for (const list of byChar.values()) {
-    const winnerIdx = Math.floor(Math.random() * list.length);
-    for (let i = 0; i < list.length; i++) {
-      const targetMod = list[i];
-      const shouldEnable = i === winnerIdx;
-      if (targetMod.enabled !== shouldEnable) {
-        targetMod.enabled = shouldEnable;
-        if (!shouldEnable) {
-          targetMod.suspendedByMode = false;
-          targetMod.deployedPath = await deployModFiles(targetMod, false, cfg, {
-            silentLiveToast: true,
-          });
-        } else if (isModAllowedInMode(targetMod.format, activeMode)) {
-          targetMod.suspendedByMode = false;
-          targetMod.deployedPath = await deployModFiles(targetMod, true, cfg, {
-            silentLiveToast: true,
-          });
-        } else {
-          targetMod.suspendedByMode = true;
-          await deployModFiles(targetMod, false, cfg, { silentLiveToast: true });
-          targetMod.deployedPath = undefined;
-        }
-        targetMod.updatedAt = new Date().toISOString();
+    const byChar = new Map<string, ModItem[]>();
+    for (const mod of db.mods) {
+      if (mod.locked) continue;
+      if (mod.category === 'characters' && mod.characterId !== 'unassigned') {
+        const list = byChar.get(mod.characterId) || [];
+        list.push(mod);
+        byChar.set(mod.characterId, list);
       }
     }
-  }
 
-  saveLibraryDb(db);
-  const snapshot: LibrarySnapshot = {
-    mods: db.mods,
-    presets: db.presets,
-    clashes: computeClashes(db.mods),
-  };
-  notifyLibraryUpdated(snapshot);
-  if (cfg.autoReloadOnToggle) {
-    void triggerF10Reload(cfg.reloadKeyMode);
-  }
-  return snapshot;
+    for (const list of byChar.values()) {
+      const winnerIdx = Math.floor(Math.random() * list.length);
+      for (let i = 0; i < list.length; i++) {
+        const targetMod = list[i];
+        const shouldEnable = i === winnerIdx;
+        if (targetMod.enabled !== shouldEnable) {
+          targetMod.enabled = shouldEnable;
+          if (!shouldEnable) {
+            if (!targetMod.suspendedByMode && targetMod.format === 'ue5-pak') touchedPak = true;
+            if (!targetMod.suspendedByMode && targetMod.format === 'xxmi') touchedXxmi = true;
+            targetMod.suspendedByMode = false;
+            targetMod.deployedPath = await deployModFiles(targetMod, false, cfg, {
+              silentLiveToast: true,
+              skipLiveRefresh: true,
+            });
+          } else if (isModAllowedInMode(targetMod.format, activeMode)) {
+            if (targetMod.format === 'ue5-pak') touchedPak = true;
+            if (targetMod.format === 'xxmi') touchedXxmi = true;
+            targetMod.suspendedByMode = false;
+            targetMod.deployedPath = await deployModFiles(targetMod, true, cfg, {
+              silentLiveToast: true,
+              skipLiveRefresh: true,
+            });
+          } else {
+            targetMod.suspendedByMode = true;
+            await deployModFiles(targetMod, false, cfg, {
+              silentLiveToast: true,
+              skipLiveRefresh: true,
+            });
+            targetMod.deployedPath = undefined;
+          }
+          targetMod.updatedAt = new Date().toISOString();
+        }
+      }
+    }
+
+    if (
+      touchedPak &&
+      (getCachedGameStatus().running || Boolean((await getStudioPipeStatus())?.ok))
+    ) {
+      await refreshLivePackages();
+    }
+
+    saveLibraryDb(db);
+    const snapshot: LibrarySnapshot = {
+      mods: db.mods,
+      presets: db.presets,
+      clashes: computeClashes(db.mods),
+    };
+    notifyLibraryUpdated(snapshot);
+    if (cfg.autoReloadOnToggle && touchedXxmi) {
+      void triggerF10Reload(cfg.reloadKeyMode);
+    }
+    return snapshot;
+  });
 }
 
 export async function assignModCharacter(
@@ -2161,39 +2262,63 @@ export function savePreset(name: string, description?: string): LibrarySnapshot 
 }
 
 export async function applyPreset(presetId: string): Promise<LibrarySnapshot> {
-  const cfg = loadConfig();
-  const db = loadLibraryDb(cfg);
-  const preset = db.presets.find((p) => p.id === presetId);
-  if (!preset) return buildSnapshot(cfg);
+  return enqueueModOp(async () => {
+    const cfg = loadConfig();
+    const db = loadLibraryDb(cfg);
+    const preset = db.presets.find((p) => p.id === presetId);
+    if (!preset) return buildSnapshot(cfg);
 
-  const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
-  const targetSet = new Set(preset.enabledModIds);
-  for (const mod of db.mods) {
-    if (mod.locked) continue;
-    const shouldEnable = targetSet.has(mod.id);
-    if (mod.enabled !== shouldEnable) {
-      mod.enabled = shouldEnable;
-      if (!shouldEnable) {
-        mod.suspendedByMode = false;
-        mod.deployedPath = await deployModFiles(mod, false, cfg, { silentLiveToast: true });
-      } else if (isModAllowedInMode(mod.format, activeMode)) {
-        mod.suspendedByMode = false;
-        mod.deployedPath = await deployModFiles(mod, true, cfg, { silentLiveToast: true });
-      } else {
-        mod.suspendedByMode = true;
-        await deployModFiles(mod, false, cfg, { silentLiveToast: true });
-        mod.deployedPath = undefined;
+    const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
+    const targetSet = new Set(preset.enabledModIds);
+    let touchedPak = false;
+    let touchedXxmi = false;
+    for (const mod of db.mods) {
+      if (mod.locked) continue;
+      const shouldEnable = targetSet.has(mod.id);
+      if (mod.enabled !== shouldEnable) {
+        const wasDeployed = !mod.suspendedByMode;
+        mod.enabled = shouldEnable;
+        if (!shouldEnable) {
+          if (wasDeployed && mod.format === 'ue5-pak') touchedPak = true;
+          if (wasDeployed && mod.format === 'xxmi') touchedXxmi = true;
+          mod.suspendedByMode = false;
+          mod.deployedPath = await deployModFiles(mod, false, cfg, {
+            silentLiveToast: true,
+            skipLiveRefresh: true,
+          });
+        } else if (isModAllowedInMode(mod.format, activeMode)) {
+          if (mod.format === 'ue5-pak') touchedPak = true;
+          if (mod.format === 'xxmi') touchedXxmi = true;
+          mod.suspendedByMode = false;
+          mod.deployedPath = await deployModFiles(mod, true, cfg, {
+            silentLiveToast: true,
+            skipLiveRefresh: true,
+          });
+        } else {
+          mod.suspendedByMode = true;
+          await deployModFiles(mod, false, cfg, {
+            silentLiveToast: true,
+            skipLiveRefresh: true,
+          });
+          mod.deployedPath = undefined;
+        }
+        mod.updatedAt = new Date().toISOString();
       }
-      mod.updatedAt = new Date().toISOString();
     }
-  }
-  saveLibraryDb(db);
-  const snapshot = buildSnapshot(cfg);
-  notifyLibraryUpdated(snapshot);
-  if (cfg.autoReloadOnToggle) {
-    void triggerF10Reload(cfg.reloadKeyMode);
-  }
-  return snapshot;
+    if (
+      touchedPak &&
+      (getCachedGameStatus().running || Boolean((await getStudioPipeStatus())?.ok))
+    ) {
+      await refreshLivePackages();
+    }
+    saveLibraryDb(db);
+    const snapshot = buildSnapshot(cfg);
+    notifyLibraryUpdated(snapshot);
+    if (cfg.autoReloadOnToggle && touchedXxmi) {
+      void triggerF10Reload(cfg.reloadKeyMode);
+    }
+    return snapshot;
+  });
 }
 
 export function deletePreset(presetId: string): LibrarySnapshot {
@@ -2215,80 +2340,172 @@ export async function setModdingMode(mode: ModdingMode): Promise<{
   snapshot: LibrarySnapshot;
   config: SilveriumConfig;
 }> {
-  const cfg = saveConfig({ moddingMode: mode });
-  const db = loadLibraryDb(cfg);
-  let deployed = 0;
-  let withheld = 0;
-  const warnings: string[] = [];
+  return enqueueModOp(async () => {
+    const prevCfg = loadConfig();
+    const prevMode: ModdingMode = prevCfg.moddingMode || 'hybrid';
+    const patch: Partial<SilveriumConfig> = {
+      moddingMode: mode,
+      ...(mode !== 'safe'
+        ? { lastModdedMode: mode }
+        : prevMode !== 'safe'
+          ? { lastModdedMode: prevMode }
+          : {}),
+    };
+    const cfg = saveConfig(patch);
+    const db = loadLibraryDb(cfg);
+    let deployed = 0;
+    let withheld = 0;
+    let touchedPak = false;
+    let touchedXxmi = false;
+    const warnings: string[] = [];
 
-  for (const mod of db.mods) {
-    if (!mod.enabled) {
-      mod.suspendedByMode = false;
-      continue;
-    }
-    const allowed = isModAllowedInMode(mod.format, mode);
-    try {
-      if (allowed) {
+    const pipeStatus = await getStudioPipeStatus();
+    const isGameLive = getCachedGameStatus().running || Boolean(pipeStatus?.ok);
+
+    for (const mod of db.mods) {
+      if (!mod.enabled) {
         mod.suspendedByMode = false;
-        mod.deployedPath = await deployModFiles(mod, true, cfg, { silentLiveToast: true });
-        deployed += 1;
-      } else {
-        await deployModFiles(mod, false, cfg, { silentLiveToast: true });
-        mod.deployedPath = undefined;
-        mod.suspendedByMode = true;
-        withheld += 1;
+        continue;
       }
-      mod.updatedAt = new Date().toISOString();
-    } catch (err) {
-      warnings.push(`${mod.name}: ${err instanceof Error ? err.message : String(err)}`);
+      const allowed = isModAllowedInMode(mod.format, mode);
+      const wasDeployed = Boolean(
+        !mod.suspendedByMode &&
+          (mod.deployedPath || (mod.deployedFiles && mod.deployedFiles.length > 0))
+      );
+      try {
+        if (allowed) {
+          mod.suspendedByMode = false;
+          mod.deployedPath = await deployModFiles(mod, true, cfg, {
+            silentLiveToast: true,
+            skipLiveRefresh: true,
+          });
+          deployed += 1;
+        } else {
+          await deployModFiles(mod, false, cfg, {
+            silentLiveToast: true,
+            skipLiveRefresh: true,
+          });
+          mod.deployedPath = undefined;
+          mod.suspendedByMode = true;
+          withheld += 1;
+        }
+        if (mod.format === 'ue5-pak' && (allowed || wasDeployed)) {
+          touchedPak = true;
+        }
+        if (mod.format === 'xxmi' && allowed !== wasDeployed) {
+          touchedXxmi = true;
+        }
+        mod.updatedAt = new Date().toISOString();
+      } catch (err) {
+        warnings.push(`${mod.name}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
-  }
 
+    if (mode === 'safe' || mode === 'xxmi-only') {
+      if (isGameLive && pipeStatus?.ok) {
+        const mounted = await listMountedPaks();
+        const silveriumPaks = (mounted ?? [])
+          .map((p) => p.path)
+          .filter((p) => p.toLowerCase().includes('silveriummods'));
+        if (silveriumPaks.length > 0) {
+          await unmountPakFiles(silveriumPaks, { refresh: false });
+          touchedPak = true;
+        }
+      } else if (!isGameLive) {
+        await withdrawBundledPakRuntime(cfg);
+      }
+    } else if (mode === 'hybrid' && !isGameLive) {
+      const hasActivePak = db.mods.some(
+        (m) => m.enabled && !m.suspendedByMode && m.format === 'ue5-pak'
+      );
+      if (hasActivePak) {
+        await deployBundledPakRuntime(cfg);
+      }
+    }
+
+    if (isGameLive && pipeStatus?.ok && touchedPak) {
+      await refreshLivePackages();
+    }
+
+    const gfxRes = await syncGraphicsStackForMode(mode, cfg);
+    if (!gfxRes.ok && gfxRes.error) {
+      warnings.push(gfxRes.error);
+    }
+
+    saveLibraryDb(db);
+    const snapshot = buildSnapshot(cfg);
+    notifyLibraryUpdated(snapshot);
+
+    if (cfg.autoReloadOnToggle && isGameLive && touchedXxmi) {
+      void triggerF10Reload(cfg.reloadKeyMode);
+    }
+
+    return {
+      ok: true,
+      mode,
+      deployed,
+      withheld,
+      warnings,
+      snapshot,
+      config: cfg,
+    };
+  });
+}
+
+export async function triggerLiveRefresh(options?: {
+  forceF10?: boolean;
+}): Promise<LiveRefreshTriggerResult> {
+  const cfg = loadConfig();
+  const db = loadLibraryDb(cfg);
+  const hasActiveXxmi = db.mods.some(
+    (m) => m.enabled && !m.suspendedByMode && m.format === 'xxmi'
+  );
   const pipeStatus = await getStudioPipeStatus();
-  const isGameLive = getCachedGameStatus().running || Boolean(pipeStatus?.ok);
 
-  if (mode === 'safe' || mode === 'xxmi-only') {
-    if (isGameLive && pipeStatus?.ok) {
-      const mounted = await listMountedPaks();
-      const silveriumPaks = (mounted ?? [])
-        .map((p) => p.path)
-        .filter((p) => p.toLowerCase().includes('silveriummods'));
-      if (silveriumPaks.length > 0) {
-        await unmountPakFiles(silveriumPaks);
-      }
-    } else if (!isGameLive) {
-      await withdrawBundledPakRuntime(cfg);
-    }
-  } else if (mode === 'hybrid' && !isGameLive) {
-    const hasActivePak = db.mods.some(
-      (m) => m.enabled && !m.suspendedByMode && m.format === 'ue5-pak'
-    );
-    if (hasActivePak) {
-      await deployBundledPakRuntime(cfg);
+  let pakRefreshed = false;
+  let f10Sent = false;
+  let reloadedPackages = 0;
+  let swappedComponents = 0;
+  let lastError: string | undefined;
+
+  if (pipeStatus?.ok) {
+    const res = await refreshLivePackages();
+    if (res?.ok) {
+      pakRefreshed = res.refreshedInPlace !== false;
+      reloadedPackages = res.reloadedPackages ?? 0;
+      swappedComponents = res.swappedComponents ?? 0;
+    } else if (res?.error) {
+      lastError = res.error;
     }
   }
 
-  const gfxRes = await syncGraphicsStackForMode(mode, cfg);
-  if (!gfxRes.ok && gfxRes.error) {
-    warnings.push(gfxRes.error);
+  if (options?.forceF10 || hasActiveXxmi || !pipeStatus?.ok) {
+    const f10Res = await triggerF10Reload(cfg.reloadKeyMode);
+    if (f10Res?.ok) {
+      f10Sent = true;
+    } else if (!pakRefreshed && f10Res?.error) {
+      lastError = f10Res.error;
+    }
   }
 
-  saveLibraryDb(db);
-  const snapshot = buildSnapshot(cfg);
-  notifyLibraryUpdated(snapshot);
-
-  if (cfg.autoReloadOnToggle) {
-    void triggerF10Reload(cfg.reloadKeyMode);
-  }
+  const ok = pakRefreshed || f10Sent;
+  const method =
+    pakRefreshed && f10Sent
+      ? 'pak+f10'
+      : pakRefreshed
+        ? 'studio-pipe'
+        : f10Sent
+          ? 'f10'
+          : 'none';
 
   return {
-    ok: true,
-    mode,
-    deployed,
-    withheld,
-    warnings,
-    snapshot,
-    config: cfg,
+    ok,
+    method,
+    pakRefreshed,
+    f10Sent,
+    reloadedPackages,
+    swappedComponents,
+    error: ok ? undefined : lastError || 'Game is not running for live sync.',
   };
 }
 

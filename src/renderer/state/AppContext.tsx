@@ -55,8 +55,10 @@ export interface AppContextValue {
   refreshLibrary: () => Promise<void>;
   handleToggleMod: (modId: string, enabled?: boolean) => Promise<void>;
   handleSetModdingMode: (mode: ModdingMode) => Promise<void>;
+  handleToggleVanillaShield: () => Promise<void>;
   handleDeployPakRuntime: () => Promise<void>;
   handleTriggerReload: (mode?: 'postmessage' | 'sendinput') => Promise<void>;
+  handleSmartReload: () => Promise<void>;
   handleSyncCloudDb: () => Promise<void>;
   openSupportModal: () => void;
   notify: (message: string, tone?: ToastTone) => void;
@@ -276,6 +278,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [applySnapshot, notify, t]
   );
 
+  const handleToggleVanillaShield = useCallback(async () => {
+    try {
+      if (!window.silverium?.setModdingMode) return;
+      const currentMode: ModdingMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
+      const activeNow = modsRef.current.filter((m) => m.enabled && !m.suspendedByMode).length;
+      if (currentMode !== 'safe') {
+        const res = await window.silverium.setModdingMode('safe');
+        if (res.config) setConfig(res.config);
+        if (res.snapshot) applySnapshot(res.snapshot);
+        notify(`${t('vanillaShield')} ON (${activeNow} paused)`, 'info');
+      } else {
+        const restoreMode: ModdingMode = config?.lastModdedMode || 'hybrid';
+        const res = await window.silverium.setModdingMode(restoreMode);
+        if (res.config) setConfig(res.config);
+        if (res.snapshot) applySnapshot(res.snapshot);
+        notify(`${t('restoreMods')} (${res.deployed} active)`, 'success');
+      }
+    } catch (err) {
+      notify(
+        `Vanilla Shield failed: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }, [applySnapshot, config?.lastModdedMode, config?.moddingMode, gameStatus.moddingMode, notify, t]);
+
   const handleDeployPakRuntime = useCallback(async () => {
     try {
       if (!window.silverium?.deployBundledPakRuntime) return;
@@ -337,6 +364,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [config?.reloadKeyMode, notify]
   );
+
+  const handleSmartReload = useCallback(async () => {
+    try {
+      if (!window.silverium?.triggerLiveRefresh) {
+        await handleTriggerReload();
+        return;
+      }
+      const res = await window.silverium.triggerLiveRefresh();
+      if (!res?.ok) {
+        notify(res?.error || 'Game process not active for live sync.', 'warning');
+      } else {
+        setGameStatus((prev) => ({ ...prev, lastReloadAt: Date.now() }));
+        if (res.method === 'pak+f10') {
+          notify('Synced live packages and pulsed F10 reload.', 'success');
+        } else if (res.method === 'studio-pipe') {
+          notify('Live .PAK packages synced in Silver Palace.', 'success');
+        } else {
+          notify('Sent F10 live hot-reload pulse to Silver Palace.', 'success');
+        }
+      }
+    } catch (err) {
+      notify(
+        `Live sync failed: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }, [handleTriggerReload, notify]);
 
   const handleSyncCloudDb = useCallback(async () => {
     try {
@@ -554,8 +608,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshLibrary,
       handleToggleMod,
       handleSetModdingMode,
+      handleToggleVanillaShield,
       handleDeployPakRuntime,
       handleTriggerReload,
+      handleSmartReload,
       handleSyncCloudDb,
       openSupportModal,
       notify,
@@ -595,8 +651,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshLibrary,
       handleToggleMod,
       handleSetModdingMode,
+      handleToggleVanillaShield,
       handleDeployPakRuntime,
       handleTriggerReload,
+      handleSmartReload,
       handleSyncCloudDb,
       openSupportModal,
       notify,

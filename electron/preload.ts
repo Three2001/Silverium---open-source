@@ -71,6 +71,7 @@ const api: SilveriumAPI = {
   getGameStatus: () => ipcRenderer.invoke('game:getStatus'),
   killZombieProcesses: () => ipcRenderer.invoke('game:killZombies'),
   triggerF10Reload: (mode) => ipcRenderer.invoke('game:triggerF10Reload', mode),
+  triggerLiveRefresh: (options) => ipcRenderer.invoke('game:triggerLiveRefresh', options),
   launchGame: (target) => ipcRenderer.invoke('game:launch', target),
   runLiveSwapProbe: () => ipcRenderer.invoke('game:liveSwapProbe'),
 

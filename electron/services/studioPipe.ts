@@ -152,7 +152,10 @@ export async function sendStudioKeyPulse(
   return res;
 }
 
-export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
+export async function hotMountPakFiles(
+  deployedFiles: string[],
+  options?: { refresh?: boolean }
+): Promise<{
   attempted: number;
   mounted: number;
   lastPriority?: number;
@@ -166,6 +169,7 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
     return { attempted: 0, mounted: 0 };
   }
 
+  const shouldRefreshEnd = options?.refresh !== false;
   let mounted = 0;
   let lastPriority: number | undefined;
   let refreshedInPlace = false;
@@ -176,16 +180,17 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
   for (let i = 0; i < pakFiles.length; i += 1) {
     const pakPath = pakFiles[i];
     const isLast = i === pakFiles.length - 1;
+    const doRefresh = shouldRefreshEnd && isLast;
     const res = await sendStudioPipeCommand<StudioHotMountResult>(
-      { cmd: 'mount_hot', pakPath, refresh: isLast },
-      isLast ? 15000 : 9000
+      { cmd: 'mount_hot', pakPath, refresh: doRefresh },
+      doRefresh ? 15000 : 9000
     );
     if (res?.ok) {
       mounted += 1;
       lastPriority = res.priority;
       reloadedPackages += res.reloadedPackages ?? 0;
       swappedComponents += res.swappedComponents ?? 0;
-      if (isLast) {
+      if (doRefresh) {
         refreshedInPlace = res.refreshedInPlace === true;
       }
     } else if (res?.error) {
@@ -206,7 +211,10 @@ export async function hotMountPakFiles(deployedFiles: string[]): Promise<{
   };
 }
 
-export async function unmountPakFiles(paths: string[]): Promise<{
+export async function unmountPakFiles(
+  paths: string[],
+  options?: { refresh?: boolean }
+): Promise<{
   attempted: number;
   unmounted: number;
   refreshedInPlace?: boolean;
@@ -219,6 +227,7 @@ export async function unmountPakFiles(paths: string[]): Promise<{
     return { attempted: 0, unmounted: 0 };
   }
 
+  const shouldRefreshEnd = options?.refresh !== false;
   let unmounted = 0;
   let refreshedInPlace = false;
   let reloadedPackages = 0;
@@ -228,15 +237,16 @@ export async function unmountPakFiles(paths: string[]): Promise<{
   for (let i = 0; i < pakFiles.length; i += 1) {
     const pakPath = pakFiles[i];
     const isLast = i === pakFiles.length - 1;
+    const doRefresh = shouldRefreshEnd && isLast;
     const res = await sendStudioPipeCommand<StudioHotMountResult>(
-      { cmd: 'unmount_hot', pakPath, refresh: isLast },
-      isLast ? 15000 : 9000
+      { cmd: 'unmount_hot', pakPath, refresh: doRefresh },
+      doRefresh ? 15000 : 9000
     );
     if (res?.ok) {
       unmounted += 1;
       reloadedPackages += res.reloadedPackages ?? 0;
       swappedComponents += res.swappedComponents ?? 0;
-      if (isLast) {
+      if (doRefresh) {
         refreshedInPlace = res.refreshedInPlace === true;
       }
     } else if (res?.error) {
@@ -254,6 +264,10 @@ export async function unmountPakFiles(paths: string[]): Promise<{
     swappedComponents,
     error: unmounted === pakFiles.length ? undefined : lastError,
   };
+}
+
+export async function refreshLivePackages(): Promise<StudioHotMountResult | null> {
+  return sendStudioPipeCommand<StudioHotMountResult>({ cmd: 'refresh_live' }, 18000);
 }
 
 export async function listMountedPaks(): Promise<MountedPakEntry[] | null> {

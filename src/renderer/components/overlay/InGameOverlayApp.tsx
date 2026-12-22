@@ -3,14 +3,16 @@ import {
   ChevronDown,
   ChevronRight,
   Keyboard,
+  Loader2,
   Plus,
   Power,
   RefreshCw,
+  RotateCcw,
+  Shield,
   Sliders,
   Sparkles,
   Trash2,
   X,
-  Zap,
 } from 'lucide-react';
 import type {
   ModdingMode,
@@ -25,7 +27,7 @@ interface InGameOverlayAppProps {
   onClosePreview?: () => void;
 }
 
-type OverlayTab = 'toggles' | 'mods';
+type OverlayTab = 'mods' | 'toggles';
 
 function formatCapturedKey(e: React.KeyboardEvent<HTMLInputElement>): string | null {
   const k = e.key;
@@ -60,18 +62,22 @@ export function InGameOverlayApp({
     gameStatus,
     handleToggleMod,
     handleSetModdingMode,
-    handleTriggerReload,
+    handleToggleVanillaShield,
+    handleSmartReload,
     refreshLibrary,
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<OverlayTab>('toggles');
+  const [tab, setTab] = useState<OverlayTab>('mods');
   const [selectedCharId, setSelectedCharId] = useState<string>('all');
   const [opacity, setOpacity] = useState<number>(() => config?.overlayOpacity ?? 0.92);
   const [expandedModId, setExpandedModId] = useState<string | null>(null);
   const [inspectedByModId, setInspectedByModId] = useState<Record<string, ModInspectionData>>({});
   const [busyVar, setBusyVar] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [swappingModId, setSwappingModId] = useState<string | null>(null);
+  const [busyShield, setBusyShield] = useState(false);
+  const [busySync, setBusySync] = useState(false);
   const [addingForModId, setAddingForModId] = useState<string | null>(null);
   const [draftLabel, setDraftLabel] = useState('');
   const [draftKey, setDraftKey] = useState('');
@@ -265,8 +271,52 @@ export function InGameOverlayApp({
   };
 
   const hotkeyLabel = config?.overlayHotkey || '+';
-  const activeCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
+  const activeMods = useMemo(() => mods.filter((m) => m.enabled && !m.suspendedByMode), [mods]);
+  const pausedMods = useMemo(() => mods.filter((m) => m.enabled && m.suspendedByMode), [mods]);
+  const activeCount = activeMods.length;
+  const pausedCount = pausedMods.length;
+  const hasActiveXxmi = activeMods.some((m) => m.format === 'xxmi');
   const activeMode: ModdingMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
+
+  const activeCharSkinByCharId = useMemo(() => {
+    const map: Record<string, ModItem> = {};
+    for (const m of activeMods) {
+      if (m.category === 'characters' && m.characterId && m.characterId !== 'unassigned' && !m.locked) {
+        map[m.characterId] = m;
+      }
+    }
+    return map;
+  }, [activeMods]);
+
+  const onSwapMod = async (mod: ModItem, nextEnabled: boolean) => {
+    if (swappingModId || busyShield) return;
+    setSwappingModId(mod.id);
+    try {
+      await handleToggleMod(mod.id, nextEnabled);
+    } finally {
+      setSwappingModId(null);
+    }
+  };
+
+  const onToggleShield = async () => {
+    if (busyShield || swappingModId) return;
+    setBusyShield(true);
+    try {
+      await handleToggleVanillaShield();
+    } finally {
+      setBusyShield(false);
+    }
+  };
+
+  const onSmartSync = async () => {
+    if (busySync || busyShield || swappingModId) return;
+    setBusySync(true);
+    try {
+      await handleSmartReload();
+    } finally {
+      setBusySync(false);
+    }
+  };
 
   const cycleMode = () => {
     const order: ModdingMode[] = ['hybrid', 'safe', 'xxmi-only'];
@@ -306,7 +356,10 @@ export function InGameOverlayApp({
               </span>
             </div>
             <div className="text-[10px] text-[#9BA3B5]">
-              {activeCount} active • {gameStatus.running ? 'Game Live' : 'Offline'}
+              {activeMode === 'safe'
+                ? `${pausedCount} paused`
+                : `${activeCount} active`}{' '}
+              • {gameStatus.running ? 'Game Live' : 'Offline'}
             </div>
           </div>
         </div>
@@ -330,20 +383,53 @@ export function InGameOverlayApp({
         </div>
       </div>
 
-      {/* Mode Tabs + Filters */}
+      {/* Vanilla Shield Banner & Controls */}
       <div className="space-y-2 border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/80 px-3.5 py-2.5">
-        <div className="grid grid-cols-2 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] p-0.5">
+        {activeMode === 'safe' ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#5CC48A]/40 bg-[#5CC48A]/12 px-2.5 py-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#9ef0c0]">
+              <Shield className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                Vanilla Shield ON ({pausedCount} paused)
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={busyShield || swappingModId !== null}
+              onClick={() => void onToggleShield()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#5CC48A]/55 bg-[#5CC48A]/20 px-2.5 py-1 text-[10px] font-semibold text-[#c5fad9] transition hover:bg-[#5CC48A]/30 disabled:opacity-50"
+            >
+              {busyShield ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3 w-3" />
+              )}
+              {t('restoreMods')} ({pausedCount})
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
-            onClick={() => setTab('toggles')}
-            className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
-              tab === 'toggles'
-                ? 'bg-[#D4AF6A]/20 text-[#f3d999] shadow-sm'
-                : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
-            }`}
+            disabled={busyShield || swappingModId !== null || activeCount === 0}
+            onClick={() => void onToggleShield()}
+            title={t('vanillaShieldTip')}
+            className="flex w-full items-center justify-between rounded-lg border border-[rgba(92,196,138,0.28)] bg-[#5CC48A]/8 px-2.5 py-1.5 text-[11px] font-semibold text-[#9ef0c0] transition hover:border-[#5CC48A]/50 hover:bg-[#5CC48A]/15 disabled:opacity-45"
           >
-            {t('activeTogglesTab')} ({activeToggleMods.length})
+            <span className="inline-flex items-center gap-1.5">
+              {busyShield ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Shield className="h-3.5 w-3.5" />
+              )}
+              {t('vanillaShield')}
+            </span>
+            <span className="rounded bg-[#0D0E12]/70 px-1.5 py-0.5 font-mono text-[9px] text-[#86efac]">
+              {activeCount} → 0
+            </span>
           </button>
+        )}
+
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] p-0.5">
           <button
             type="button"
             onClick={() => setTab('mods')}
@@ -353,7 +439,18 @@ export function InGameOverlayApp({
                 : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
             }`}
           >
-            {t('allModsTab')} ({mods.length})
+            {t('outfitsTab')} ({mods.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('toggles')}
+            className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+              tab === 'toggles'
+                ? 'bg-[#D4AF6A]/20 text-[#f3d999] shadow-sm'
+                : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
+            }`}
+          >
+            {t('keyTogglesTab')} ({activeToggleMods.length})
           </button>
         </div>
 
@@ -373,12 +470,13 @@ export function InGameOverlayApp({
 
           <button
             type="button"
-            onClick={() => handleTriggerReload()}
-            className="btn-gold inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px]"
-            title="Send F10 Reload Pulse"
+            disabled={busySync || busyShield || swappingModId !== null}
+            onClick={() => void onSmartSync()}
+            title={hasActiveXxmi ? 'Sync live .PAK packages and pulse F10' : 'Sync live .PAK packages'}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#D4AF6A]/40 bg-[#D4AF6A]/14 px-2.5 py-1.5 text-[11px] font-semibold text-[#f3d999] transition hover:bg-[#D4AF6A]/24 disabled:opacity-45"
           >
-            <Zap className="h-3 w-3" />
-            F10
+            <RefreshCw className={`h-3 w-3 ${busySync ? 'animate-spin' : ''}`} />
+            {hasActiveXxmi ? 'F10' : 'Sync'}
           </button>
         </div>
 
@@ -463,6 +561,20 @@ export function InGameOverlayApp({
                         className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]"
                       >
                         <Plus className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={swappingModId !== null || busyShield}
+                        onClick={() => void onSwapMod(mod, false)}
+                        title={t('turnOff')}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#5CC48A]/45 bg-[#5CC48A]/14 px-2 py-0.5 text-[9px] font-semibold text-[#86efac] transition hover:border-[#E26D6D]/50 hover:bg-[#E26D6D]/15 hover:text-[#fca5a5] disabled:opacity-45"
+                      >
+                        {swappingModId === mod.id ? (
+                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                        ) : (
+                          <Power className="h-2.5 w-2.5" />
+                        )}
+                        {swappingModId === mod.id ? t('swapping') : 'ON'}
                       </button>
                     </div>
                   </div>
@@ -607,14 +719,26 @@ export function InGameOverlayApp({
             const isExpanded = expandedModId === mod.id;
             const inspected = inspectedByModId[mod.id];
             const constants = inspected?.iniConstants ?? [];
+            const isSwapping = swappingModId === mod.id;
+            const isPaused = mod.enabled && Boolean(mod.suspendedByMode);
+            const activeSibling =
+              !mod.enabled &&
+              !mod.locked &&
+              mod.category === 'characters' &&
+              mod.characterId &&
+              mod.characterId !== 'unassigned'
+                ? activeCharSkinByCharId[mod.characterId]
+                : undefined;
 
             return (
               <div
                 key={mod.id}
                 className={`rounded-xl border p-2.5 transition ${
-                  mod.enabled
-                    ? 'border-[rgba(212,175,106,0.34)] bg-[#161820]/95'
-                    : 'border-[rgba(215,224,242,0.08)] bg-[#111318]/85'
+                  isPaused
+                    ? 'border-amber-400/30 bg-[#161820]/85'
+                    : mod.enabled
+                      ? 'border-[rgba(212,175,106,0.34)] bg-[#161820]/95'
+                      : 'border-[rgba(215,224,242,0.08)] bg-[#111318]/85'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -635,21 +759,37 @@ export function InGameOverlayApp({
                       </div>
                       <div className="truncate text-[10px] text-[#9BA3B5]">
                         {char?.name ?? 'Unassigned'} • {mod.format.toUpperCase()}
+                        {activeSibling ? ` • Swaps active` : ''}
                       </div>
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => void handleToggleMod(mod.id, !mod.enabled)}
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${
-                      mod.enabled
-                        ? 'border border-[#5CC48A]/45 bg-[#5CC48A]/15 text-[#86efac]'
-                        : 'border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]'
+                    disabled={swappingModId !== null || busyShield}
+                    onClick={() => void onSwapMod(mod, !mod.enabled)}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-50 ${
+                      isSwapping
+                        ? 'border border-[#D4AF6A]/45 bg-[#D4AF6A]/18 text-[#f3d999]'
+                        : isPaused
+                          ? 'border border-amber-400/40 bg-amber-400/12 text-amber-200'
+                          : mod.enabled
+                            ? 'border border-[#5CC48A]/45 bg-[#5CC48A]/15 text-[#86efac]'
+                            : 'border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]'
                     }`}
                   >
-                    <Power className="h-3 w-3" />
-                    {mod.enabled ? 'ON' : 'OFF'}
+                    {isSwapping ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Power className="h-3 w-3" />
+                    )}
+                    {isSwapping
+                      ? t('swapping')
+                      : isPaused
+                        ? 'PAUSED'
+                        : mod.enabled
+                          ? 'ON'
+                          : 'OFF'}
                   </button>
                 </div>
 
@@ -695,7 +835,7 @@ export function InGameOverlayApp({
 
       {/* Footer */}
       <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.07)] bg-[#111318]/90 px-3.5 py-2 text-[10px] text-[#5E6576]">
-        <span>[{hotkeyLabel}] HUD • F7 stays free for game menus</span>
+        <span>[{hotkeyLabel}] HUD • Live .PAK Swap & Vanilla Shield</span>
         <span>Silverium</span>
       </div>
     </div>

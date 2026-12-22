@@ -211,6 +211,7 @@ export interface SilveriumConfig {
   overlayOpacity?: number;
   overlayBounds?: { x: number; y: number };
   moddingMode?: ModdingMode;
+  lastModdedMode?: 'hybrid' | 'xxmi-only';
   pakDeployFolder?: '~mods' | 'SilveriumMods';
   runtimePatterns?: RuntimePatternConfig;
   graphics?: GraphicsEnhancerConfig;
@@ -459,6 +460,16 @@ export interface LiveSwapEvent {
   error?: string;
 }
 
+export interface LiveRefreshTriggerResult {
+  ok: boolean;
+  method: string;
+  pakRefreshed?: boolean;
+  f10Sent?: boolean;
+  reloadedPackages?: number;
+  swappedComponents?: number;
+  error?: string;
+}
+
 export interface LiveSwapProbeResult {
   ok: boolean;
   objectCount?: number;
@@ -571,6 +582,7 @@ export interface SilveriumAPI {
   triggerF10Reload(
     mode?: 'postmessage' | 'sendinput'
   ): Promise<{ ok: boolean; method: string; error?: string }>;
+  triggerLiveRefresh(options?: { forceF10?: boolean }): Promise<LiveRefreshTriggerResult>;
   launchGame(target?: LaunchTarget): Promise<{
     ok: boolean;
     launchedExe?: string;

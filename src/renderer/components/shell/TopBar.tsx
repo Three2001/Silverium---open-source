@@ -3,6 +3,9 @@ import {
   AlertTriangle,
   Loader2,
   PowerOff,
+  RefreshCw,
+  RotateCcw,
+  Shield,
   ShieldCheck,
   Shuffle,
   Zap,
@@ -17,14 +20,17 @@ export function TopBar() {
     clashes,
     gameStatus,
     setTroubleshooterOpen,
-    handleTriggerReload,
+    handleToggleVanillaShield,
+    handleSmartReload,
     refreshLibrary,
     notify,
   } = useApp();
 
-  const [busy, setBusy] = useState<'disable' | 'random' | 'zombie' | 'f10' | null>(null);
+  const [busy, setBusy] = useState<'disable' | 'random' | 'zombie' | 'sync' | 'shield' | null>(null);
 
   const activeCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
+  const pausedCount = mods.filter((m) => m.enabled && m.suspendedByMode).length;
+  const hasActiveXxmi = mods.some((m) => m.enabled && !m.suspendedByMode && m.format === 'xxmi');
   const totalCount = mods.length;
   const activeMode = config?.moddingMode || gameStatus.moddingMode || 'hybrid';
   const pakReady = Boolean(gameStatus.pakLoader?.canLoadUnsignedPaks);
@@ -70,10 +76,19 @@ export function TopBar() {
     }
   };
 
-  const onPulseF10 = async () => {
-    setBusy('f10');
+  const onToggleShield = async () => {
+    setBusy('shield');
     try {
-      await handleTriggerReload();
+      await handleToggleVanillaShield();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onSmartReload = async () => {
+    setBusy('sync');
+    try {
+      await handleSmartReload();
     } finally {
       setBusy(null);
     }
@@ -172,6 +187,31 @@ export function TopBar() {
 
         <button
           type="button"
+          disabled={busy !== null || (activeMode !== 'safe' && activeCount === 0 && pausedCount === 0)}
+          onClick={onToggleShield}
+          title={t('vanillaShieldTip')}
+          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition disabled:opacity-40 ${
+            activeMode === 'safe'
+              ? 'border border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac] hover:bg-[#5CC48A]/22'
+              : 'text-[#9BA3B5] hover:bg-white/[0.05] hover:text-[#86efac]'
+          }`}
+        >
+          {busy === 'shield' ? (
+            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+          ) : activeMode === 'safe' ? (
+            <RotateCcw className="h-2.5 w-2.5" />
+          ) : (
+            <Shield className="h-2.5 w-2.5" />
+          )}
+          <span>
+            {activeMode === 'safe'
+              ? `${t('restoreMods')}${pausedCount > 0 ? ` (${pausedCount})` : ''}`
+              : t('vanillaShield')}
+          </span>
+        </button>
+
+        <button
+          type="button"
           disabled={busy !== null || activeCount === 0}
           onClick={onDisableAll}
           title={t('disableAll')}
@@ -198,13 +238,19 @@ export function TopBar() {
 
         <button
           type="button"
-          disabled={busy === 'f10'}
-          onClick={onPulseF10}
-          title={t('f10Reload')}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#D4AF6A] transition hover:bg-[#D4AF6A]/15"
+          disabled={busy === 'sync'}
+          onClick={onSmartReload}
+          title={hasActiveXxmi ? t('f10Reload') : t('liveSync')}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#D4AF6A] transition hover:bg-[#D4AF6A]/15 disabled:opacity-50"
         >
-          <Zap className="h-2.5 w-2.5" />
-          <span>{t('f10Reload')}</span>
+          {busy === 'sync' ? (
+            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+          ) : hasActiveXxmi ? (
+            <Zap className="h-2.5 w-2.5" />
+          ) : (
+            <RefreshCw className="h-2.5 w-2.5" />
+          )}
+          <span>{hasActiveXxmi ? t('f10Reload') : t('liveSync')}</span>
         </button>
       </div>
     </footer>

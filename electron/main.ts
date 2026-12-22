@@ -53,6 +53,7 @@ import {
   syncCloudDb,
   syncModGbControls,
   toggleMod,
+  triggerLiveRefresh,
   updateModMeta,
 } from './services/modManager';
 import {
@@ -437,6 +438,11 @@ function registerIpcHandlers(): void {
       sendToRenderer('game:status', status);
     })
   );
+  ipcMain.handle('game:triggerLiveRefresh', async (_e, options?: { forceF10?: boolean }) => {
+    const res = await triggerLiveRefresh(options);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
   ipcMain.handle('game:launch', async (_e, target?: LaunchTarget) => {
     await ensureActiveModsStaged();
     const res = await launchGame(target);
