@@ -28,7 +28,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "1.8.0-studio";
+constexpr const char* kRuntimeVersion = "2.0.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
 constexpr UINT_PTR kSilveriumLateCheckTimerId = 0x517F;

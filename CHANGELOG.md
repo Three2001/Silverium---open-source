@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to Silverium are documented in this file.
+
+## v2.0.0 (2026-12-22)
+
+### Highlights
+
+- **Instant live `.pak` outfit swapping.** Toggle UE5 `.pak` / `.utoc` / `.ucas` character skins on or off while Silver Palace is running and see outfits swap live in under a second with no restart or Unstuck required.
+- **Exclusive same-character skin switching.** Enabling a second skin for the same character automatically disables and unmounts the previous active skin and refreshes the union of outgoing and incoming packages in one pass.
+- **Material streaming crash fix (`SilveriumRuntime.asi` `v2.0.0-studio`).** Removed unsafe in-memory `UMaterialInstanceDynamic` writes that raced with UE5 background texture streaming and added slot count clamping and stale material checks in `SPMIEffectManager`.
+- **One-click Vanilla pause and restore.** Click **Vanilla** in the top bar, bottom bar, or `+` overlay to pause all active mods and revert to pure Vanilla in a single batched pass. Click **Restore Mods** anytime to turn those exact mods back on.
+- **Redesigned `+` in-game overlay.** Matched the main Silverium interface with obsidian surfaces, brass accents, `16:9` artwork thumbnails, gold pill switches, inline quick controls, instant search, and a custom in-DOM character portrait dropdown that fixes premature closing.
+- **Smart Live Sync reload.** Replaced the hardcoded F10 pulse control with a smart reload that refreshes live `.pak` packages over the Studio pipe and sends F10 only when XXMI mods are active.
+- **Clearer wording across all four languages.** Renamed Mod Vault to **Mods**, renamed Vanilla Shield to **Vanilla**, removed the beta Live Swap Probe button and outdated Unstuck prompts, and simplified technical descriptions.
+- **Clean close, reopen, reinstall, and uninstall.** Destroys hidden overlay windows and stops background watchers on window close so Silverium exits cleanly without staying in Task Manager. Recreates the main window on `second-instance` if needed. Added an elevated NSIS `build/installer.nsh` that terminates lingering processes during reinstall/uninstall and cleans staged runtime files from `Binaries\Win64` on uninstall while asking before removing saved mods in `%APPDATA%\Silverium`.
+
+## v1.7.1 (2026-12-21)
+
+- Added atomic hardlink Pak Loader shield via a same-volume `.silverium-runtime` cache to prevent `System32` `winmm.dll` fallback races.
+- Added one-click Force Close & Repair Loader with automatic process cleanup, `Binaries\Win64` ACL grants, `Zone.Identifier` unblocking, and Windows Security exclusions.
+- Added diagnostics for Smart App Control enforcement, `System32` `winmm.dll` fallback, blocked `.asi` execution, and dual-install launcher binding mismatches.
+- Fixed in-app updater detached PowerShell relaunch and bypassed Electron ASAR virtual-fs locking.
+
+## v1.7.0 (2026-12-21)
+
+- Added one-click in-app self-updater using compact hot-update bundles with silent installer fallback.
+- Added native RAR4/RAR5 WASM extraction (`node-unrar-js`) with magic-byte detection.
+- Added the initial universal in-game toggle HUD with GameBanana hotkey detection and custom key overrides, freeing `F7` for creator menus.
+- Improved startup speed, fixed Discover Skins filtering, and added inline mod renaming, version tags, and notes.
+
+## v1.6.0 (2026-12-20)
+
+- Added automatic Official Launcher game path discovery across custom drives.
+- Hardened `SilveriumRuntime.asi` startup grace windows for HDD installs and added Unicode / bracket path support in PowerShell helpers.
+
+## v1.5.1 (2026-12-18)
+
+- Added initial Named Pipe bridge (`\\.\pipe\silverium-studio`) for live `.pak` hot-mounting with Unstuck.
+- Added full 4-language UI (`en`, `zh`, `ja`, `ko`) and 80+ `.fx` ReShade shaders.
+
+## v1.4.0 (2026-12-18)
+
+- Redesigned launcher UI with two-bar layout, collapsible sidebar, `16:9` cards, and slide-out inspector drawer.
+- Added ReShade preset gallery with interactive before/after slider and one-click OptiScaler setup.
+
+## v1.3.3 (2026-12-17)
+
+- Added Silver Palace `1.0.1.11+` compatibility via `SilveriumRuntime.asi` and out-of-`Content\Paks` staging in `Binaries\Win64\SilveriumMods`.
+- Added WebGL 3D outfit viewer and stuck process cleaner.
+
+## v1.2.0 (2026-12-15)
+
+- Added `Vanilla`, `Modded`, and `XXMI` modes with Smart Launch auto-discovery.
+
+## v1.0.0 (2026-12-13)
+
+- Initial public release with zero-copy NTFS junctions, GameBanana browser, conflict detector, and UE5 `Engine.ini` FPS tweaks.

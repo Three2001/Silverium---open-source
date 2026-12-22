@@ -2033,7 +2033,7 @@ export async function triggerF10Reload(
         ok: false,
         method: effectiveMode,
         error:
-          'Tip: For UE5 .pak skins, toggle your new outfit ON and click "Unstuck" in the in-game menu to respawn with the new skin! (F10 is for XXMI shader mods.)',
+          'UE5 .pak outfits swap live automatically when toggled. Use Live Sync to refresh active packages, or F10 for XXMI shader mods.',
       };
     }
   }

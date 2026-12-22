@@ -143,7 +143,7 @@ export function ModDetailModal({ modId, initialSummary, onClose }: ModDetailModa
       if (installed?.tags?.includes('ReShade Preset')) {
         notify(`Imported & activated visual preset "${activeData.name}"!`, 'success');
       } else {
-        notify(`Installed "${activeData.name}" into your Mod Vault.`, 'success');
+        notify(`Installed "${activeData.name}".`, 'success');
       }
     } catch (err: unknown) {
       notify(

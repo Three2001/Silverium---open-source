@@ -11,22 +11,22 @@ export function GuidesModal() {
     {
       icon: FolderGit2,
       title: '1. Add your mods (.zip, .rar, .7z, or .pak)',
-      body: 'Click Add Mod or drag any mod archive onto Mod Vault, or click Install on any mod inside Discover. Silverium extracts .zip, .rar, and .7z files automatically without WinRAR or 7-Zip.',
+      body: 'Click Add Mod or drag any mod archive onto Mods, or click Install on any mod inside Discover. Silverium extracts .zip, .rar, and .7z files automatically without WinRAR or 7-Zip.',
     },
     {
       icon: ShieldCheck,
       title: '2. Turn mods on and launch the game',
-      body: 'Make sure the top bar is set to Modded, flip the switch on the mods you want, and click Play. Switch to Vanilla anytime to play with zero mod files in your game folder.',
+      body: 'Make sure the top bar is set to Modded, flip the switch on the mods you want, and click Play. Click Vanilla anytime to pause all active mods, then click Restore Mods to turn them back on.',
     },
     {
       icon: Zap,
       title: '3. Swap outfits live without restarting',
-      body: 'While the game is open, turn a new .pak skin on in Silverium or the in-game menu. Open the game menu and click Unstuck to reload your character wearing the new outfit in a few seconds.',
+      body: 'Toggle any .pak skin on or off in Mods or the + in-game overlay to swap outfits live in under a second with no restart or Unstuck needed. Enabling a second skin for the same character automatically swaps out the previous one.',
     },
     {
       icon: BookOpen,
-      title: '4. Use outfit toggles in-game (+ key)',
-      body: 'Press + while playing to open the Silverium overlay. Open Active Toggles to see every hotkey for your active skins, click any part to toggle it, or set your own keybind. Creator menus on F7 still work normally.',
+      title: '4. Use the in-game overlay (+ key)',
+      body: 'Press + while playing to open the Silverium overlay. Switch outfits under Mods, or open Hotkeys to trigger detected part toggles and bind custom keys. Creator menus on F7 still work normally.',
     },
     {
       icon: CloudDownload,

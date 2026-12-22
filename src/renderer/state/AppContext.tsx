@@ -287,7 +287,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const res = await window.silverium.setModdingMode('safe');
         if (res.config) setConfig(res.config);
         if (res.snapshot) applySnapshot(res.snapshot);
-        notify(`${t('vanillaShield')} ON (${activeNow} paused)`, 'info');
+        notify(`${t('modeVanilla')} (${activeNow} paused)`, 'info');
       } else {
         const restoreMode: ModdingMode = config?.lastModdedMode || 'hybrid';
         const res = await window.silverium.setModdingMode(restoreMode);
@@ -297,7 +297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (err) {
       notify(
-        `Vanilla Shield failed: ${err instanceof Error ? err.message : String(err)}`,
+        `Vanilla switch failed: ${err instanceof Error ? err.message : String(err)}`,
         'error'
       );
     }
@@ -554,13 +554,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const stateText = evt.enabled ? 'turned on live' : 'turned off live';
         if (evt.refreshedInPlace && (evt.swappedComponents ?? 0) > 0) {
           notify(`${evt.modName} ${stateText} and refreshed in game.`, 'success');
-        } else if (evt.refreshedInPlace) {
-          notify(`${evt.modName} ${stateText}.`, 'success');
         } else {
-          notify(
-            `${evt.modName} ${stateText}. Use Unstuck once if the outfit has not updated yet.`,
-            'success'
-          );
+          notify(`${evt.modName} ${stateText}.`, 'success');
         }
       } else {
         notify(evt.error || `Live swap failed for ${evt.modName}.`, 'warning');
