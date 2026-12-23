@@ -2,6 +2,15 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.1.0 (2026-12-23)
+
+### Highlights
+
+- **Discovery-style pages for installed mods.** Open full descriptions, author notes, screenshot carousels, and offline `README` fallbacks for any installed mod from **Mods** cards, the **Mod Inspector** drawer, or **Discover -> Installed**. Cached metadata persists inside each mod folder as `.silverium-gb.json`.
+- **Mod update detection and one-click in-place replacement.** Silverium runs a fast `/Mod/Index` pre-pass on startup and on demand via **Tools -> Check Mod Updates**, displays **Update Available** badges on outdated cards, adds an **Update Available (N)** filter pill in **Mods**, matches multi-file variants by trailing variant names with Jaccard similarity, saves an automatic rollback backup, replaces old files in place while preserving user settings and custom hotkeys, cleans stale staged `.pak` files, and redeploys live if the mod is enabled.
+- **Direct GameBanana character category linking.** Linked **Discover** character filters directly to GameBanana `Mods -> Skins -> <Character>` subcategory IDs (`52708` through `52728`) with live per-character counts, fuzzy and localized character search suggestions, server-side global sorting, combined category and search filtering, a local **Discover -> Installed** list covering every installed mod, and category-guided character detection during install.
+- **Inline inspector descriptions.** Added a collapsible **Description & Notes** panel and a **Mod Page & Info** trigger directly inside the **Mod Inspector** drawer.
+
 ## v2.0.0 (2026-12-22)
 
 ### Highlights

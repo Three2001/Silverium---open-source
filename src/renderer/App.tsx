@@ -13,10 +13,14 @@ import { LibraryView } from './components/library/LibraryView';
 import { DiscoverView } from './components/discover/DiscoverView';
 import { LiveEngineView } from './components/live/LiveEngineView';
 import { SettingsView } from './components/settings/SettingsView';
+import { ModDetailModal } from './components/discover/ModDetailModal';
 
 export function App() {
   const {
     activeTab,
+    mods,
+    detailModalTarget,
+    closeModDetailModal,
     toasts,
     dismissToast,
     overlayPreviewOpen,
@@ -57,6 +61,18 @@ export function App() {
       <GuidesModal />
       <TransparencyModal />
       <TroubleshooterBar />
+      {detailModalTarget && (
+        <ModDetailModal
+          modId={detailModalTarget.modId}
+          installedMod={
+            detailModalTarget.installedModId
+              ? mods.find((m) => m.id === detailModalTarget.installedModId)
+              : undefined
+          }
+          initialSummary={detailModalTarget.initialSummary}
+          onClose={closeModDetailModal}
+        />
+      )}
       {overlayPreviewOpen && (
         <InGameOverlayApp
           previewMode

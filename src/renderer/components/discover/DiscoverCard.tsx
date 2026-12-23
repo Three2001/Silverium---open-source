@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowUpCircle,
   Check,
   Download,
   Eye,
@@ -15,6 +16,7 @@ interface DiscoverCardProps {
   item: GbModSummary;
   nsfwMode: 'blur' | 'hide' | 'show';
   isInstalled: boolean;
+  hasUpdate?: boolean;
   download?: DownloadProgressEvent;
   onSelect: (item: GbModSummary) => void;
 }
@@ -44,6 +46,7 @@ export function DiscoverCard({
   item,
   nsfwMode,
   isInstalled,
+  hasUpdate = false,
   download,
   onSelect,
 }: DiscoverCardProps) {
@@ -83,10 +86,17 @@ export function DiscoverCard({
 
         <div className="pointer-events-none absolute left-2.5 top-2.5 z-10 flex items-center gap-1.5">
           <span className="rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 px-2 py-0.5 text-[10px] font-semibold text-[#ECEFF6] backdrop-blur-md">
-            {item.categoryName || 'Mod'}
+            {item.subCategoryName
+              ? `${item.categoryName || 'Mods'} • ${item.subCategoryName}`
+              : item.categoryName || 'Mod'}
           </span>
 
-          {isInstalled ? (
+          {hasUpdate ? (
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#D4AF6A]/65 bg-[#D4AF6A]/22 px-2 py-0.5 text-[10px] font-semibold text-[#f3d999] backdrop-blur-md">
+              <ArrowUpCircle className="h-3 w-3" />
+              {t('updateAvailable')}
+            </span>
+          ) : isInstalled ? (
             <span className="inline-flex items-center gap-1 rounded-md border border-[#5CC48A]/45 bg-[#0D0E12]/85 px-2 py-0.5 text-[10px] font-semibold text-[#5CC48A] backdrop-blur-md">
               <Check className="h-3 w-3" />
               {t('installedBadge')}
@@ -184,12 +194,19 @@ export function DiscoverCard({
 
           <span
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-              isInstalled
-                ? 'border border-[#5CC48A]/35 bg-[#5CC48A]/12 text-[#5CC48A]'
-                : 'border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/14 text-[#f3d999] group-hover:bg-[#D4AF6A] group-hover:text-[#0D0E12]'
+              hasUpdate
+                ? 'border border-[#D4AF6A]/55 bg-[#D4AF6A]/18 text-[#f3d999] group-hover:bg-[#D4AF6A] group-hover:text-[#0D0E12]'
+                : isInstalled
+                  ? 'border border-[#5CC48A]/35 bg-[#5CC48A]/12 text-[#5CC48A]'
+                  : 'border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/14 text-[#f3d999] group-hover:bg-[#D4AF6A] group-hover:text-[#0D0E12]'
             }`}
           >
-            {isInstalled ? (
+            {hasUpdate ? (
+              <>
+                <ArrowUpCircle className="h-3 w-3" />
+                <span>{t('updateModNow')}</span>
+              </>
+            ) : isInstalled ? (
               <>
                 <Check className="h-3 w-3" />
                 <span>{t('viewFiles')}</span>

@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpCircle,
+  BookOpen,
   Box,
+  ChevronDown,
+  ChevronUp,
   FolderOpen,
   History,
   ImagePlus,
   Keyboard,
+  Loader2,
   Lock,
   Play,
   Plus,
@@ -18,7 +23,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { CharacterDef, ModClash, ModItem, ModToggleAction } from '../../../shared/types';
+import type {
+  CharacterDef,
+  InstalledModOverview,
+  ModClash,
+  ModItem,
+  ModToggleAction,
+} from '../../../shared/types';
 import { useApp } from '../../state/AppContext';
 
 interface ModIniDrawerProps {
@@ -52,6 +63,9 @@ export function ModIniDrawer({
   const {
     t,
     localizeChar,
+    updatingModIds,
+    openModDetailModal,
+    handleUpdateInstalledMod,
     handleToggleMod,
     refreshLibrary,
     handleTriggerReload,
@@ -68,13 +82,18 @@ export function ModIniDrawer({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncingGb, setSyncingGb] = useState(false);
+  const [overview, setOverview] = useState<InstalledModOverview | null>(null);
+  const [descExpanded, setDescExpanded] = useState(false);
   const [newToggleLabel, setNewToggleLabel] = useState('');
   const [newToggleKey, setNewToggleKey] = useState('');
   const [capturingOverrideId, setCapturingOverrideId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!mod) return;
+    if (!mod) {
+      setOverview(null);
+      return;
+    }
     const initial: Record<string, { key: string; activeValue?: string }> = {};
     for (const kb of mod.iniKeybinds) {
       initial[kb.id] = { key: kb.key, activeValue: kb.activeValue };
@@ -83,6 +102,18 @@ export function ModIniDrawer({
     setMetaName(mod.name || '');
     setMetaVersion(mod.version || '');
     setMetaNotes(mod.notes || '');
+    setDescExpanded(false);
+
+    let cancelled = false;
+    window.silverium
+      ?.getInstalledModOverview?.(mod.id)
+      .then((res) => {
+        if (!cancelled) setOverview(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [mod]);
 
   if (!mod) return null;
@@ -366,6 +397,90 @@ export function ModIniDrawer({
               )}
             </div>
           </div>
+
+          {/* Update Available Callout */}
+          {mod.updateAvailable && (
+            <div className="rounded-[10px] border border-[#D4AF6A]/55 bg-[#D4AF6A]/14 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f3d999]">
+                  <ArrowUpCircle className="h-4 w-4 text-[#D4AF6A]" />
+                  <span>{t('updateAvailable')}</span>
+                </span>
+                {mod.updateAvailable.latestVersion && (
+                  <span className="rounded bg-[#0D0E12]/70 px-1.5 py-0.5 font-mono text-[10px] text-[#f3d999]">
+                    {mod.updateAvailable.latestVersion}
+                  </span>
+                )}
+              </div>
+              <div className="truncate text-[11px] text-[#ECEFF6]/80">
+                {mod.updateAvailable.fileName}
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(updatingModIds[mod.id])}
+                onClick={() =>
+                  void handleUpdateInstalledMod(mod.id, mod.updateAvailable?.fileId)
+                }
+                className="btn-gold inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs disabled:opacity-60"
+              >
+                {updatingModIds[mod.id] ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>{t('updatingMod')}</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{t('updateModNow')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Full Discovery-Style Mod Page Trigger */}
+          <button
+            type="button"
+            onClick={() => openModDetailModal({ installedModId: mod.id, modId: mod.gbModId })}
+            className="btn-obsidian flex w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium hover:!border-[#D4AF6A]/45"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <span>{t('viewModPage')}</span>
+          </button>
+
+          {/* Inline Description & README Preview */}
+          {(overview?.descriptionHtml || overview?.readmeText) && (
+            <div className="rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setDescExpanded((v) => !v)}
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold text-[#ECEFF6] hover:bg-white/[0.02]"
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <span>{t('modDescription')}</span>
+                </span>
+                {descExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-[#9BA3B5]" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-[#9BA3B5]" />
+                )}
+              </button>
+              {descExpanded && (
+                <div className="max-h-48 overflow-y-auto border-t border-[rgba(215,224,242,0.06)] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#ECEFF6]/80 whitespace-pre-wrap break-words">
+                  {(overview.readmeText ||
+                    (overview.descriptionHtml || '')
+                      .replace(/<br\s*\/?>/gi, '\n')
+                      .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+                      .replace(/<[^>]+>/g, '')
+                      .replace(/&nbsp;/gi, ' ')
+                      .replace(/&amp;/gi, '&')
+                      .trim()
+                  ).slice(0, 2400)}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Conflict Alert */}
           {modClashes.length > 0 && onOpenClash && (

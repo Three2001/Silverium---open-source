@@ -28,12 +28,14 @@ import {
   applyPreset,
   assignModCharacter,
   autoSortUnassigned,
+  checkModUpdates,
   createRollbackBackup,
   deleteMod,
   deletePreset,
   disableAllMods,
   ensureActiveModsStaged,
   generateCharacterFolders,
+  getInstalledModOverview,
   getLibrary,
   installModArchive,
   migrateLegacyPakDeployments,
@@ -54,6 +56,7 @@ import {
   syncModGbControls,
   toggleMod,
   triggerLiveRefresh,
+  updateModFromGb,
   updateModMeta,
 } from './services/modManager';
 import {
@@ -426,6 +429,15 @@ function registerIpcHandlers(): void {
     pulseGameKey(params?.key || '')
   );
   ipcMain.handle('mods:syncGbControls', (_e, modId: string) => syncModGbControls(modId));
+  ipcMain.handle('mods:getOverview', (_e, modId: string) => getInstalledModOverview(modId));
+  ipcMain.handle('mods:checkUpdates', (_e, options?: { force?: boolean }) =>
+    checkModUpdates(options)
+  );
+  ipcMain.handle('mods:updateFromGb', (_e, params: { modId: string; fileId?: number }) =>
+    updateModFromGb(params, (event: DownloadProgressEvent) => {
+      sendToRenderer('gb:downloadProgress', event);
+    })
+  );
 
   // Loadout presets
   ipcMain.handle('presets:save', (_e, name: string, description?: string) =>
@@ -509,6 +521,11 @@ function registerIpcHandlers(): void {
         descriptionHtml?: string;
         version?: string;
         isMultiFileVariant?: boolean;
+        categoryName?: string;
+        subCategoryName?: string;
+        fileDateAdded?: number;
+        profileUrl?: string;
+        images?: string[];
       }
     ) =>
       gbDownloadAndInstall(params, (event: DownloadProgressEvent) => {

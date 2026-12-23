@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpCircle,
+  BookOpen,
   Box,
   Eye,
+  Loader2,
   Lock,
   SlidersHorizontal,
   Star,
@@ -43,7 +46,18 @@ export function ModCard({
   onOpenClash,
   onOpenViewer,
 }: ModCardProps) {
-  const { t, localizeChar, config, handleToggleMod, refreshLibrary, notify } = useApp();
+  const {
+    t,
+    localizeChar,
+    config,
+    downloads,
+    updatingModIds,
+    openModDetailModal,
+    handleUpdateInstalledMod,
+    handleToggleMod,
+    refreshLibrary,
+    notify,
+  } = useApp();
   const [nsfwRevealed, setNsfwRevealed] = useState(false);
 
   const fmt = getFormatPill(mod.format);
@@ -51,6 +65,15 @@ export function ModCard({
   const locChar = localizeChar(character);
   const isSuspended = Boolean(mod.enabled && mod.suspendedByMode);
   const hasConflict = modClashes.length > 0;
+  const hasUpdate = Boolean(mod.updateAvailable);
+  const isUpdating = Boolean(updatingModIds[mod.id]);
+  const activeDownload = mod.gbModId ? downloads[mod.gbModId] : undefined;
+  const isDownloadingUpdate =
+    isUpdating ||
+    Boolean(
+      activeDownload &&
+        (activeDownload.status === 'downloading' || activeDownload.status === 'extracting')
+    );
 
   const isNsfwCard =
     /\b(nude|nsfw|18\+|topless|uncensored)\b/i.test(mod.name) ||
@@ -154,13 +177,39 @@ export function ModCard({
           </div>
         )}
 
-        {/* Maximum TWO Subtle Translucent Pills */}
-        <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5">
+        {/* Subtle Translucent Pills */}
+        <div className="pointer-events-none absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
           <span
             className={`rounded-md border bg-[#0D0E12]/80 px-2 py-0.5 font-mono text-[10px] font-semibold backdrop-blur-md ${fmt.tone}`}
           >
             {fmt.label}
           </span>
+
+          {hasUpdate && (
+            <button
+              type="button"
+              disabled={isDownloadingUpdate}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleUpdateInstalledMod(mod.id, mod.updateAvailable?.fileId);
+              }}
+              title={
+                mod.updateAvailable?.latestVersion
+                  ? `${t('updateModNow')} (${mod.updateAvailable.latestVersion})`
+                  : t('updateModNow')
+              }
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-md border border-[#D4AF6A]/65 bg-[#D4AF6A]/22 px-2 py-0.5 text-[10px] font-semibold text-[#f3d999] backdrop-blur-md transition hover:bg-[#D4AF6A] hover:text-[#0D0E12] disabled:opacity-70"
+            >
+              {isDownloadingUpdate ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <ArrowUpCircle className="h-3 w-3" />
+              )}
+              <span>
+                {isDownloadingUpdate ? t('updatingMod') : t('updateAvailable')}
+              </span>
+            </button>
+          )}
 
           {hasConflict && (
             <button
@@ -177,6 +226,18 @@ export function ModCard({
           )}
         </div>
 
+        {/* Inline Progress Bar while updating */}
+        {isDownloadingUpdate && (
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-[#0D0E12]/80">
+            <div
+              className="h-full bg-[#D4AF6A] transition-all duration-200"
+              style={{
+                width: `${Math.max(8, Math.min(100, activeDownload?.percent || 20))}%`,
+              }}
+            />
+          </div>
+        )}
+
         {/* Hover Quick-Actions */}
         <div
           className="absolute right-2.5 top-2.5 flex items-center gap-1"
@@ -187,6 +248,18 @@ export function ModCard({
               <Lock className="h-3 w-3" />
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openModDetailModal({ installedModId: mod.id, modId: mod.gbModId });
+            }}
+            title={t('viewModPage')}
+            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#ECEFF6] opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-[#D4AF6A]/55 hover:text-[#D4AF6A]"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"
@@ -242,24 +315,35 @@ export function ModCard({
           className="mt-3 flex items-center justify-between gap-2 border-t border-[rgba(215,224,242,0.06)] pt-2.5"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={() => onOpenIni(mod)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]"
-          >
-            <SlidersHorizontal className="h-3 w-3 text-[#D4AF6A]" />
-            <span>{t('inspect')}</span>
-            {mod.pakToggles && mod.pakToggles.length > 0 ? (
-              <span className="font-mono text-[10px] text-[#D4AF6A]">
-                [{mod.pakToggles[0].customKey || mod.pakToggles[0].originalKey}
-                {mod.pakToggles.length > 1 ? ` +${mod.pakToggles.length - 1}` : ''}]
-              </span>
-            ) : mod.iniKeybinds.length > 0 ? (
-              <span className="font-mono text-[10px] text-[#D4AF6A]">
-                ({mod.iniKeybinds.length})
-              </span>
-            ) : null}
-          </button>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenIni(mod)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]"
+            >
+              <SlidersHorizontal className="h-3 w-3 text-[#D4AF6A]" />
+              <span>{t('inspect')}</span>
+              {mod.pakToggles && mod.pakToggles.length > 0 ? (
+                <span className="font-mono text-[10px] text-[#D4AF6A]">
+                  [{mod.pakToggles[0].customKey || mod.pakToggles[0].originalKey}
+                  {mod.pakToggles.length > 1 ? ` +${mod.pakToggles.length - 1}` : ''}]
+                </span>
+              ) : mod.iniKeybinds.length > 0 ? (
+                <span className="font-mono text-[10px] text-[#D4AF6A]">
+                  ({mod.iniKeybinds.length})
+                </span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openModDetailModal({ installedModId: mod.id, modId: mod.gbModId })}
+              title={t('viewModPage')}
+              className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#f3d999]"
+            >
+              <BookOpen className="h-3 w-3" />
+            </button>
+          </div>
 
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-medium text-[#5E6576]">
