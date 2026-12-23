@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.0.0',
+  version: '2.1.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,16 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.1.0',
+    date: '2026-12-23',
+    title: 'Installed Mod Pages, 1-Click Mod Updates & Linked GameBanana Character Categories',
+    highlights: [
+      'Discovery-Style Pages for Installed Mods: Open full descriptions, author notes, screenshot carousels, and offline README fallbacks for any installed mod directly from Mods cards, the Mod Inspector drawer, or Discover -> Installed.',
+      'Mod Update Detection & 1-Click In-Place Replacement: Automatically checks installed GameBanana mods for newer releases, displays an Update Available badge on outdated cards, and replaces old files in one click while keeping your enabled state, character assignment, favorites, notes, custom cover art, and hotkeys.',
+      'Direct GameBanana Character Category Linking: Linked Discover character filters directly to official GameBanana Skins subcategories so mods with creative titles or alternate spellings always appear under the right character and auto-assign accurately on install.',
+    ],
+  },
   {
     version: '2.0.0',
     date: '2026-12-22',

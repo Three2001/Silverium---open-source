@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
+  ArrowUpCircle,
   CheckCircle2,
   ChevronDown,
   Compass,
@@ -50,6 +51,8 @@ export function LibraryView() {
     setActiveTab,
     viewerMod,
     setViewerMod,
+    checkingModUpdates,
+    handleCheckModUpdates,
     handleSetModdingMode,
     handleDeployPakRuntime,
     refreshLibrary,
@@ -64,6 +67,7 @@ export function LibraryView() {
   const [rarityFilter, setRarityFilter] = useState<'All' | 5 | 4>('All');
   const [activeOnly, setActiveOnly] = useState(false);
   const [clashesOnly, setClashesOnly] = useState(false);
+  const [updatesOnly, setUpdatesOnly] = useState(false);
   const [pakCalloutDismissed, setPakCalloutDismissed] = useState(false);
 
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -125,17 +129,26 @@ export function LibraryView() {
     [mods, inspectedModId]
   );
 
+  const updatesAvailableCount = useMemo(
+    () => mods.filter((m) => Boolean(m.updateAvailable)).length,
+    [mods]
+  );
+
   const activeFilterCount =
     (attributeFilter !== 'All' ? 1 : 0) +
     (factionFilter !== 'All' ? 1 : 0) +
     (rarityFilter !== 'All' ? 1 : 0) +
     (activeOnly ? 1 : 0) +
-    (clashesOnly ? 1 : 0);
+    (clashesOnly ? 1 : 0) +
+    (updatesOnly ? 1 : 0);
 
   const filteredMods = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return mods
       .filter((m) => {
+        if (updatesOnly) {
+          return Boolean(m.updateAvailable);
+        }
         if (selectedCharacterId === 'unassigned') {
           return m.characterId === 'unassigned' || !m.characterId;
         }
@@ -147,6 +160,7 @@ export function LibraryView() {
       .filter((m) => {
         if (activeOnly && !m.enabled) return false;
         if (clashesOnly && !(clashesByModId[m.id]?.length > 0)) return false;
+        if (updatesOnly && !m.updateAvailable) return false;
         const char = characterMap[m.characterId];
         if (attributeFilter !== 'All' && (!char || char.attribute !== attributeFilter)) return false;
         if (factionFilter !== 'All' && (!char || char.faction !== factionFilter)) return false;
@@ -173,6 +187,7 @@ export function LibraryView() {
     selectedCharacterId,
     activeOnly,
     clashesOnly,
+    updatesOnly,
     clashesByModId,
     characterMap,
     attributeFilter,
@@ -185,6 +200,7 @@ export function LibraryView() {
   const handleCategoryChange = (next: ModCategoryTab) => {
     setCategory(next);
     setSelectedCharacterId('all');
+    setUpdatesOnly(false);
   };
 
   const handleScanDisk = useCallback(async () => {
@@ -324,6 +340,7 @@ export function LibraryView() {
     setRarityFilter('All');
     setActiveOnly(false);
     setClashesOnly(false);
+    setUpdatesOnly(false);
   };
 
   const activeChar =
@@ -370,8 +387,23 @@ export function LibraryView() {
           })}
         </div>
 
-        {/* Right Controls: Search + Filter Popover + Tools Menu + Add Mod */}
+        {/* Right Controls: Search + Filter Popover + Updates + Tools Menu + Add Mod */}
         <div className="flex items-center gap-2 shrink-0">
+          {updatesAvailableCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setUpdatesOnly((v) => !v)}
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                updatesOnly
+                  ? 'border-[#D4AF6A] bg-[#D4AF6A]/22 text-[#f3d999]'
+                  : 'border-[#D4AF6A]/45 bg-[#D4AF6A]/12 text-[#f3d999] hover:bg-[#D4AF6A]/20'
+              }`}
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <span className="hidden lg:inline">{t('updateAvailable')}</span>
+              <span className="font-mono text-[10px]">({updatesAvailableCount})</span>
+            </button>
+          )}
           <div className="relative w-44 lg:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5E6576]" />
             <input
@@ -567,6 +599,30 @@ export function LibraryView() {
 
                 <button
                   type="button"
+                  disabled={checkingModUpdates}
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    void handleCheckModUpdates(true);
+                  }}
+                  className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04] disabled:opacity-50"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ArrowUpCircle
+                      className={`h-3.5 w-3.5 text-[#D4AF6A] ${
+                        checkingModUpdates ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>{t('checkModUpdates')}</span>
+                  </span>
+                  {updatesAvailableCount > 0 && (
+                    <span className="rounded-full bg-[#D4AF6A] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
+                      {updatesAvailableCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleAutoSort}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04]"
                 >
@@ -618,7 +674,10 @@ export function LibraryView() {
           characters={characters}
           mods={mods}
           selectedCharacterId={selectedCharacterId}
-          onSelectCharacter={setSelectedCharacterId}
+          onSelectCharacter={(id) => {
+            setSelectedCharacterId(id);
+            setUpdatesOnly(false);
+          }}
           attributeFilter={attributeFilter}
           factionFilter={factionFilter}
           rarityFilter={rarityFilter}

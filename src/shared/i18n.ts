@@ -256,6 +256,14 @@ const EN_STRINGS = {
   featuredBadge: 'Featured',
   getMod: 'Get Mod',
   viewFiles: 'View Files',
+  updateAvailable: 'Update Available',
+  updateModNow: 'Update Mod',
+  updatingMod: 'Updating...',
+  checkModUpdates: 'Check Mod Updates',
+  viewModPage: 'Mod Page & Info',
+  modDescription: 'Description & Notes',
+  replaceInstalledMod: 'Update & Replace Installed',
+  installAsSeparate: 'Install as Separate Copy',
 };
 
 export type TranslationKeys = keyof typeof EN_STRINGS;
@@ -487,6 +495,14 @@ const ZH_STRINGS: TranslationDict = {
   featuredBadge: '精选',
   getMod: '获取模组',
   viewFiles: '查看文件',
+  updateAvailable: '有可用更新',
+  updateModNow: '更新模组',
+  updatingMod: '更新中...',
+  checkModUpdates: '检查模组更新',
+  viewModPage: '模组详情与说明',
+  modDescription: '模组说明与备注',
+  replaceInstalledMod: '覆盖更新已安装模组',
+  installAsSeparate: '另存为独立版本',
 };
 
 const JA_STRINGS: TranslationDict = {
@@ -715,6 +731,14 @@ const JA_STRINGS: TranslationDict = {
   featuredBadge: '注目',
   getMod: '入手',
   viewFiles: 'ファイル一覧',
+  updateAvailable: '更新あり',
+  updateModNow: 'Modを更新',
+  updatingMod: '更新中...',
+  checkModUpdates: 'Modの更新を確認',
+  viewModPage: 'Mod詳細ページ',
+  modDescription: '説明・作者ノート',
+  replaceInstalledMod: '導入済みModを上書き更新',
+  installAsSeparate: '別バリエーションとして導入',
 };
 
 const KO_STRINGS: TranslationDict = {
@@ -943,6 +967,14 @@ const KO_STRINGS: TranslationDict = {
   featuredBadge: '추천',
   getMod: '받기',
   viewFiles: '파일 보기',
+  updateAvailable: '업데이트 가능',
+  updateModNow: '모드 업데이트',
+  updatingMod: '업데이트 중...',
+  checkModUpdates: '모드 업데이트 확인',
+  viewModPage: '모드 상세 페이지',
+  modDescription: '모드 설명 및 노트',
+  replaceInstalledMod: '설치된 모드 덮어쓰기 업데이트',
+  installAsSeparate: '별도 사본으로 설치',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDict> = {

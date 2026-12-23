@@ -1,4 +1,4 @@
-# Silverium (v2.0.0)
+# Silverium (v2.1.0)
 
 Created and maintained by 3.
 
@@ -8,7 +8,7 @@ Silverium is a free, open-source Windows mod manager and graphics hub for Silver
 
 ### 1. First-time install
 
-1. Download **`Silverium.Setup.2.0.0.exe`** or **`Silverium-Portable-2.0.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium.Setup.2.1.0.exe`** or **`Silverium-Portable-2.1.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects your Silver Palace installation automatically. If it asks for a folder, open **Settings** and select your game directory.
 
@@ -40,17 +40,13 @@ You do not need to download a new installer for future releases.
 2. Silverium pauses all active mods and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.0.0
+## What is new in v2.1.0
 
-- **Instant live `.pak` outfit swapping.** Toggle UE5 `.pak` / `.utoc` / `.ucas` skins on or off while playing and watch outfits swap live in under a second without Unstuck or restarting.
-- **Exclusive same-character switching.** Turning on a new outfit for a character automatically unmounts the previous active skin for that character and refreshes both in a single pass.
-- **Crash fix for dynamic materials.** Removed unsafe in-memory `UMaterialInstanceDynamic` writes and clamped `SPMIEffectManager` slot counts when switching from modded meshes back to vanilla.
-- **One-click Vanilla pause and restore.** Switch every active mod off to pure Vanilla in one pass and restore the exact saved loadout with a single click.
-- **Redesigned `+` in-game overlay.** Rebuilt to match the main Silverium interface with a custom in-DOM character portrait picker that never snaps shut, instant search, artwork thumbnails, gold pill switches, inline outfit hotkeys, and smart live sync.
-- **Clearer wording.** Renamed Mod Vault to **Mods** and Vanilla Shield to **Vanilla**, removed outdated beta probes and Unstuck prompts, and simplified labels across all four languages.
-- **Clean shutdown, reinstall, and uninstall.** Closing Silverium now destroys hidden overlay windows and stops background watchers immediately so relaunching never hangs in Task Manager. Elevated NSIS installer and uninstaller hooks stop lingering processes cleanly and remove staged runtime files on uninstall while preserving your mods unless you choose to delete them.
+- **Discovery-style pages for installed mods.** Open full descriptions, author notes, screenshot carousels, and offline `README` fallbacks for any installed mod from **Mods** cards, the **Mod Inspector** drawer, or **Discover -> Installed**.
+- **Mod update detection and one-click replacement.** Silverium detects newer GameBanana releases automatically, marks outdated cards with **Update Available**, and replaces old files in one click while keeping your enabled state, character assignment, favorites, notes, custom cover art, and hotkeys.
+- **Linked GameBanana character categories.** **Discover** character filters now query GameBanana `Mods -> Skins -> <Character>` subcategories directly with live item counts, fuzzy search suggestions, and category-guided character auto-assignment on install.
 
-See [CHANGELOG.md](CHANGELOG.md) for the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.0.0 live `.pak` outfit swapping details and the complete version history.
 
 ## Core features
 

@@ -105,6 +105,13 @@ export interface ModItem {
   author?: string;
   version?: string;
   gbModId?: number;
+  gbFileId?: number;
+  gbFileName?: string;
+  gbFileDateAdded?: number;
+  gbVersion?: string;
+  gbProfileUrl?: string;
+  gbInstalledAt?: string;
+  updateAvailable?: ModUpdateInfo;
   thumbnailUrl?: string;
   shaderHashes: string[];
   iniKeybinds: ModIniKeybind[];
@@ -319,6 +326,9 @@ export interface GbCategory {
   name: string;
   itemCount: number;
   url?: string;
+  parentId?: number;
+  iconUrl?: string;
+  children?: GbCategory[];
 }
 
 export interface GbModSummary {
@@ -330,6 +340,9 @@ export interface GbModSummary {
   authorName: string;
   authorAvatar?: string;
   categoryName: string;
+  rootCategoryId?: number;
+  subCategoryId?: number;
+  subCategoryName?: string;
   likeCount: number;
   viewCount: number;
   postCount: number;
@@ -350,11 +363,45 @@ export interface GbFileEntry {
   md5?: string;
   avResult?: string;
   dateAdded: number;
+  description?: string;
 }
 
 export interface GbModDetail extends GbModSummary {
   descriptionHtml: string;
   files: GbFileEntry[];
+}
+
+export interface ModUpdateInfo {
+  latestVersion?: string;
+  fileId: number;
+  fileName: string;
+  filesize: number;
+  downloadUrl: string;
+  description?: string;
+  dateAdded: number;
+  checkedAt: string;
+}
+
+export interface InstalledModOverview {
+  modId: string;
+  gbModId?: number;
+  name: string;
+  authorName?: string;
+  authorAvatar?: string;
+  profileUrl?: string;
+  categoryName?: string;
+  subCategoryName?: string;
+  version?: string;
+  likeCount?: number;
+  viewCount?: number;
+  postCount?: number;
+  dateAdded?: number;
+  dateModified?: number;
+  images: string[];
+  descriptionHtml?: string;
+  readmeText?: string;
+  files?: GbFileEntry[];
+  updateAvailable?: ModUpdateInfo;
 }
 
 export interface DownloadProgressEvent {
@@ -659,7 +706,19 @@ export interface SilveriumAPI {
     descriptionHtml?: string;
     version?: string;
     isMultiFileVariant?: boolean;
+    categoryName?: string;
+    subCategoryName?: string;
+    fileDateAdded?: number;
+    profileUrl?: string;
+    images?: string[];
   }): Promise<ModItem>;
+  getInstalledModOverview(modId: string): Promise<InstalledModOverview>;
+  checkModUpdates(options?: { force?: boolean }): Promise<{
+    checked: number;
+    updatesFound: number;
+    snapshot: LibrarySnapshot;
+  }>;
+  updateModFromGb(params: { modId: string; fileId?: number }): Promise<LibrarySnapshot>;
 
   // Cloud DB, App Updater & UE5 Engine tweaks
   syncCloudDb(): Promise<{

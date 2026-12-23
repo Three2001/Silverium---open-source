@@ -8,6 +8,10 @@ import { createExtractorFromData } from 'node-unrar-js';
 import chokidar, { type FSWatcher } from 'chokidar';
 import type {
   CharacterDef,
+  DownloadProgressEvent,
+  GbFileEntry,
+  GbModDetail,
+  InstalledModOverview,
   LibrarySnapshot,
   LiveRefreshTriggerResult,
   LiveSwapEvent,
@@ -18,6 +22,7 @@ import type {
   ModIniKeybind,
   ModItem,
   ModPreset,
+  ModUpdateInfo,
   RuntimePatternConfig,
   SilveriumConfig,
 } from '../../src/shared/types';
@@ -366,6 +371,286 @@ function detectModFormat(dirPath: string): ModFormat {
     return 'xxmi';
   }
   return 'unknown';
+}
+
+const GB_SIDECAR_FILENAME = '.silverium-gb.json';
+
+interface ModGbSidecar extends Partial<GbModDetail> {
+  gbModId: number;
+  gbFileId?: number;
+  gbFileName?: string;
+  gbFileDateAdded?: number;
+  gbVersion?: string;
+  savedAt: string;
+}
+
+function readModGbSidecar(modDir: string): ModGbSidecar | null {
+  if (!modDir || !fs.existsSync(modDir)) return null;
+  const sidecarPath = path.join(modDir, GB_SIDECAR_FILENAME);
+  if (!fs.existsSync(sidecarPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(sidecarPath, 'utf-8')) as ModGbSidecar;
+    if (parsed && typeof parsed.gbModId === 'number' && parsed.gbModId > 0) {
+      return parsed;
+    }
+  } catch {
+    // ignore malformed sidecar
+  }
+  return null;
+}
+
+function writeModGbSidecar(modDir: string, data: Omit<ModGbSidecar, 'savedAt'>): void {
+  if (!modDir || !fs.existsSync(modDir) || !data.gbModId) return;
+  try {
+    const sidecarPath = path.join(modDir, GB_SIDECAR_FILENAME);
+    const prev = readModGbSidecar(modDir);
+    const merged: ModGbSidecar = {
+      ...(prev || {}),
+      ...data,
+      gbModId: data.gbModId,
+      savedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(sidecarPath, JSON.stringify(merged, null, 2), 'utf-8');
+  } catch {
+    // non-fatal
+  }
+}
+
+function readLocalModReadme(dirPath: string): string | undefined {
+  if (!dirPath || !fs.existsSync(dirPath)) return undefined;
+  const exactCandidates = ['README.silverium.txt', 'README.md', 'README.txt'];
+  for (const name of exactCandidates) {
+    const p = path.join(dirPath, name);
+    if (fs.existsSync(p)) {
+      try {
+        const stat = fs.statSync(p);
+        if (stat.isFile() && stat.size > 0 && stat.size <= 256 * 1024) {
+          const text = fs.readFileSync(p, 'utf-8').trim();
+          if (text) return text;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  const files = getAllFilesRecursive(dirPath, 2).filter(
+    (f) =>
+      /(?:readme|changelog|instructions|controls)/i.test(path.basename(f)) &&
+      /\.(txt|md)$/i.test(f)
+  );
+  for (const f of files) {
+    try {
+      const stat = fs.statSync(f);
+      if (stat.size > 0 && stat.size <= 256 * 1024) {
+        const text = fs.readFileSync(f, 'utf-8').trim();
+        if (text) return text;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return undefined;
+}
+
+function findLocalModImages(dirPath: string, primaryThumb?: string): string[] {
+  const urls: string[] = [];
+  if (primaryThumb) urls.push(primaryThumb);
+  const files = getAllFilesRecursive(dirPath, 2);
+  const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+  const images = files.filter((f) => imageExts.has(path.extname(f).toLowerCase()));
+  for (const img of images) {
+    const u = toMediaUrl(img);
+    if (!urls.includes(u)) urls.push(u);
+    if (urls.length >= 12) break;
+  }
+  return urls;
+}
+
+export function normalizeLooseVersion(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:ver\.?|version|v)\s*/i, '')
+    .replace(/\s+/g, ' ');
+}
+
+function parseVersionParts(raw?: string): { nums: number[]; rc?: number } | null {
+  const norm = normalizeLooseVersion(raw);
+  if (!norm) return null;
+  // Ignore range strings like "2.8 - 3.8" when parsing numeric precedence
+  if (/\d\s*[-–]\s*\d/.test(norm) && !/\d-rc\d+/i.test(norm)) {
+    return null;
+  }
+  const m = norm.match(/(\d+(?:\.\d+)*)(?:[-_\s]*(?:rc|beta|alpha)\s*(\d+))?/i);
+  if (!m) return null;
+  const nums = m[1].split('.').map((n) => parseInt(n, 10));
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+  const rc = m[2] !== undefined ? parseInt(m[2], 10) : undefined;
+  return { nums, rc };
+}
+
+export function compareLooseVersion(remoteRaw?: string, localRaw?: string): number | null {
+  const normRemote = normalizeLooseVersion(remoteRaw);
+  const normLocal = normalizeLooseVersion(localRaw);
+  if (!normRemote || !normLocal) return null;
+  if (normRemote === normLocal) return 0;
+
+  const r = parseVersionParts(remoteRaw);
+  const l = parseVersionParts(localRaw);
+  if (!r || !l) return null;
+
+  const len = Math.max(r.nums.length, l.nums.length);
+  for (let i = 0; i < len; i++) {
+    const rv = r.nums[i] ?? 0;
+    const lv = l.nums[i] ?? 0;
+    if (rv > lv) return 1;
+    if (rv < lv) return -1;
+  }
+
+  if (r.rc !== undefined && l.rc !== undefined) {
+    if (r.rc > l.rc) return 1;
+    if (r.rc < l.rc) return -1;
+    return 0;
+  }
+  if (r.rc === undefined && l.rc !== undefined) return 1;
+  if (r.rc !== undefined && l.rc === undefined) return -1;
+  return 0;
+}
+
+function extractVariantTokens(text: string): string[] {
+  const cleaned = text
+    .toLowerCase()
+    .replace(/\.(zip|rar|7z|pak|utoc|ucas|ini)$/i, '')
+    .replace(/_[0-9a-f]{5}$/i, '')
+    .replace(/\bv?\d+(?:[._-]\d+)+(?:[-_]?rc\d+)?\b/gi, ' ')
+    .replace(/\b(?:ver|version|v)\s*\d+\b/gi, ' ')
+    .replace(/\b[a-z]\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ');
+  return Array.from(new Set(cleaned.split(/\s+/).filter((t) => t.length >= 2)));
+}
+
+function getPreferredVariantHint(
+  mod: Pick<ModItem, 'gbFileId' | 'gbFileName' | 'name' | 'folderName'>
+): string {
+  if (mod.gbFileName) return mod.gbFileName;
+  const trailingParens = mod.name.match(/\(([^()]{4,})\)\s*$/);
+  if (trailingParens) {
+    const inner = trailingParens[1].trim();
+    if (!/^(?:og|aio|aurora|v\d[\d.]*)$/i.test(inner)) {
+      return inner;
+    }
+  }
+  return `${mod.name} ${mod.folderName}`;
+}
+
+export function pickMatchingGbFile(
+  mod: Pick<ModItem, 'gbFileId' | 'gbFileName' | 'name' | 'folderName'>,
+  files: GbFileEntry[]
+): GbFileEntry | undefined {
+  if (!files || files.length === 0) return undefined;
+  if (files.length === 1) return files[0];
+
+  const sourceHint = getPreferredVariantHint(mod);
+  const modTokens = new Set(extractVariantTokens(sourceHint));
+
+  let best = files[0];
+  let bestScore = -1;
+  for (const f of files) {
+    const nameTokens = new Set(extractVariantTokens(f.fileName));
+    const descTokens = new Set(extractVariantTokens(f.description || ''));
+    const allTokens = new Set([...nameTokens, ...descTokens]);
+
+    let nameHits = 0;
+    let descHits = 0;
+    for (const tok of modTokens) {
+      if (nameTokens.has(tok)) nameHits += 1;
+      else if (descTokens.has(tok)) descHits += 1;
+    }
+    const nameUnion = new Set([...modTokens, ...nameTokens]).size || 1;
+    const allUnion = new Set([...modTokens, ...allTokens]).size || 1;
+    const score = (nameHits / nameUnion) * 2 + (nameHits + descHits) / allUnion;
+
+    if (
+      score > bestScore + 1e-9 ||
+      (Math.abs(score - bestScore) <= 1e-9 && f.dateAdded > best.dateAdded) ||
+      (Math.abs(score - bestScore) <= 1e-9 && f.dateAdded === best.dateAdded && f.id > best.id)
+    ) {
+      bestScore = score;
+      best = f;
+    }
+  }
+  return best;
+}
+
+export function computeModUpdateInfo(
+  mod: Pick<
+    ModItem,
+    | 'gbFileId'
+    | 'gbFileName'
+    | 'gbFileDateAdded'
+    | 'gbVersion'
+    | 'gbInstalledAt'
+    | 'installedAt'
+    | 'version'
+    | 'name'
+    | 'folderName'
+  >,
+  detail: GbModDetail
+): ModUpdateInfo | undefined {
+  const targetFile = pickMatchingGbFile(mod, detail.files);
+  if (!targetFile) return undefined;
+
+  const baselineSec =
+    mod.gbFileDateAdded ||
+    Math.floor(new Date(mod.gbInstalledAt || mod.installedAt).getTime() / 1000) ||
+    0;
+
+  const formattedLatestVer = detail.version
+    ? /^v/i.test(detail.version)
+      ? detail.version
+      : `v${detail.version}`
+    : undefined;
+
+  if (mod.gbFileId) {
+    if (targetFile.id === mod.gbFileId) return undefined;
+    if (targetFile.dateAdded > baselineSec) {
+      return {
+        latestVersion: formattedLatestVer,
+        fileId: targetFile.id,
+        fileName: targetFile.fileName,
+        filesize: targetFile.filesize,
+        downloadUrl: targetFile.downloadUrl,
+        description: targetFile.description,
+        dateAdded: targetFile.dateAdded,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    return undefined;
+  }
+
+  // Legacy mod installed without gbFileId tracking
+  const newerByTimestamp = baselineSec > 0 && targetFile.dateAdded > baselineSec + 60;
+  const verCmp =
+    detail.version && (mod.gbVersion || mod.version)
+      ? compareLooseVersion(detail.version, mod.gbVersion || mod.version)
+      : null;
+  const newerByGbVersion = verCmp !== null && verCmp > 0;
+
+  if (!newerByTimestamp && !newerByGbVersion) {
+    return undefined;
+  }
+
+  return {
+    latestVersion: formattedLatestVer,
+    fileId: targetFile.id,
+    fileName: targetFile.fileName,
+    filesize: targetFile.filesize,
+    downloadUrl: targetFile.downloadUrl,
+    description: targetFile.description,
+    dateAdded: targetFile.dateAdded,
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 function findLocalPreviewImage(dirPath: string): string | undefined {
@@ -719,6 +1004,7 @@ export function scanDisk(): LibrarySnapshot {
       format === 'win64-asi'
         ? inspectWin64AsiLayout(sourcePath, existing?.selectedAsiVariant)
         : null;
+    const sidecar = readModGbSidecar(sourcePath);
 
     if (existing) {
       nextMods.push({
@@ -736,43 +1022,73 @@ export function scanDisk(): LibrarySnapshot {
             }
           : {}),
         ...(inferredVersion ? { version: inferredVersion } : {}),
+        ...(sidecar && !existing.gbModId
+          ? {
+              gbModId: sidecar.gbModId,
+              gbFileId: sidecar.gbFileId,
+              gbFileName: sidecar.gbFileName,
+              gbFileDateAdded: sidecar.gbFileDateAdded,
+              gbVersion: sidecar.gbVersion || sidecar.version,
+              gbProfileUrl: sidecar.profileUrl,
+              author: existing.author || sidecar.authorName,
+            }
+          : {}),
         hasBackup,
         thumbnailUrl: existing.thumbnailUrl || findLocalPreviewImage(sourcePath),
         updatedAt: new Date().toISOString(),
       });
     } else {
       const internalAssets = getInternalAssetBasenames(sourcePath);
-      const guess = detectCharacterForText(`${folderName} ${internalAssets}`, roster);
+      const guess = sidecar?.subCategoryName
+        ? detectCharacterForText(sidecar.subCategoryName, roster)
+        : detectCharacterForText(`${folderName} ${internalAssets}`, roster);
+      const fallbackGuess =
+        guess.characterId !== 'unassigned'
+          ? guess
+          : detectCharacterForText(`${folderName} ${internalAssets}`, roster);
       const now = new Date().toISOString();
       nextMods.push({
         id: modId,
         name: folderName.replace(/[_-]+/g, ' ').trim(),
         folderName,
         sourcePath,
-        characterId: guess.characterId,
-        category: guess.category,
+        characterId: fallbackGuess.characterId,
+        category: fallbackGuess.category,
         format,
         enabled: false,
         suspendedByMode: false,
         favorite: false,
         locked: false,
         sizeBytes,
-        tags:
+        tags: [
           format === 'xxmi'
-            ? ['XXMI']
+            ? 'XXMI'
             : format === 'ue5-pak'
-              ? ['UE5 PAK']
+              ? 'UE5 PAK'
               : format === 'win64-asi'
-                ? ['Win64 ASI/DLL']
-                : [],
+                ? 'Win64 ASI/DLL'
+                : 'Mod',
+          ...(sidecar?.gbModId ? ['GameBanana'] : []),
+        ],
         ...(asiLayout && asiLayout.variants.length > 1
           ? {
               asiVariants: asiLayout.variants,
               selectedAsiVariant: asiLayout.selectedVariant,
             }
           : {}),
+        ...(sidecar?.authorName ? { author: sidecar.authorName } : {}),
+        ...(sidecar?.gbModId
+          ? {
+              gbModId: sidecar.gbModId,
+              gbFileId: sidecar.gbFileId,
+              gbFileName: sidecar.gbFileName,
+              gbFileDateAdded: sidecar.gbFileDateAdded,
+              gbVersion: sidecar.gbVersion || sidecar.version,
+              gbProfileUrl: sidecar.profileUrl,
+            }
+          : {}),
         ...(inferredVersion ? { version: inferredVersion } : {}),
-        thumbnailUrl: findLocalPreviewImage(sourcePath),
+        thumbnailUrl: findLocalPreviewImage(sourcePath) || sidecar?.thumbnailUrl,
         shaderHashes,
         iniKeybinds,
         pakToggles,
@@ -1559,6 +1875,7 @@ async function deployModFiles(
       const lowBase = base.toLowerCase();
       if (isDocFile(base)) return false;
       if (isProtectedWin64File(base)) return false;
+      if (/^\.silverium/i.test(base)) return false;
       if (/^\.(ds_store|gitkeep)$/i.test(base)) return false;
       // When a mod ships .asi plugin(s), skip any bundled proxy loader DLL (e.g. winmm.dll)
       // because Silverium's verified Ultimate ASI Loader (winmm.dll) loads all .asi plugins cleanly.
@@ -1696,6 +2013,13 @@ export async function installModArchive(
     modName?: string;
     authorName?: string;
     gbModId?: number;
+    gbFileId?: number;
+    gbFileName?: string;
+    gbFileDateAdded?: number;
+    gbVersion?: string;
+    gbProfileUrl?: string;
+    categoryHint?: string;
+    gbDetailSnapshot?: GbModDetail;
     thumbnailUrl?: string;
     version?: string;
     descriptionHtml?: string;
@@ -1777,6 +2101,22 @@ export async function installModArchive(
       }
     }
 
+    if (meta?.gbModId) {
+      writeModGbSidecar(destDir, {
+        ...(meta.gbDetailSnapshot || {}),
+        gbModId: meta.gbModId,
+        gbFileId: meta.gbFileId,
+        gbFileName: meta.gbFileName,
+        gbFileDateAdded: meta.gbFileDateAdded,
+        gbVersion: meta.gbVersion || meta.gbDetailSnapshot?.version,
+        profileUrl: meta.gbProfileUrl || meta.gbDetailSnapshot?.profileUrl,
+        name: meta.gbDetailSnapshot?.name || baseDisplayName,
+        authorName: meta.authorName || meta.gbDetailSnapshot?.authorName,
+        descriptionHtml: meta.descriptionHtml || meta.gbDetailSnapshot?.descriptionHtml,
+        thumbnailUrl: meta.thumbnailUrl || meta.gbDetailSnapshot?.thumbnailUrl,
+      });
+    }
+
     const modId = `mod-${crypto.randomBytes(6).toString('hex')}`;
     const format = detectModFormat(destDir);
     const { shaderHashes, iniKeybinds } = parseModIniFiles(modId, destDir);
@@ -1791,13 +2131,21 @@ export async function installModArchive(
       const found = roster.find((c) => c.id === resolvedCharId);
       resolvedCategory = found?.category || 'characters';
     } else {
-      const internalAssets = getInternalAssetBasenames(destDir);
-      const guess = detectCharacterForText(
-        `${baseDisplayName} ${folderName} ${internalAssets}`,
-        roster
-      );
-      resolvedCharId = guess.characterId;
-      resolvedCategory = guess.category;
+      const hintGuess = meta?.categoryHint
+        ? detectCharacterForText(meta.categoryHint, roster)
+        : { characterId: 'unassigned', category: 'system' as ModCategoryTab };
+      if (hintGuess.characterId !== 'unassigned') {
+        resolvedCharId = hintGuess.characterId;
+        resolvedCategory = hintGuess.category;
+      } else {
+        const internalAssets = getInternalAssetBasenames(destDir);
+        const guess = detectCharacterForText(
+          `${baseDisplayName} ${folderName} ${internalAssets}`,
+          roster
+        );
+        resolvedCharId = guess.characterId;
+        resolvedCategory = guess.category;
+      }
     }
 
     const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
@@ -1830,6 +2178,12 @@ export async function installModArchive(
       author: meta?.authorName,
       ...(inferredVersion ? { version: inferredVersion } : {}),
       gbModId: meta?.gbModId,
+      ...(meta?.gbFileId ? { gbFileId: meta.gbFileId } : {}),
+      ...(meta?.gbFileName ? { gbFileName: meta.gbFileName } : {}),
+      ...(meta?.gbFileDateAdded ? { gbFileDateAdded: meta.gbFileDateAdded } : {}),
+      ...(meta?.gbVersion ? { gbVersion: meta.gbVersion } : {}),
+      ...(meta?.gbProfileUrl ? { gbProfileUrl: meta.gbProfileUrl } : {}),
+      ...(meta?.gbModId ? { gbInstalledAt: now } : {}),
       thumbnailUrl: meta?.thumbnailUrl || findLocalPreviewImage(destDir),
       shaderHashes,
       iniKeybinds,
@@ -2175,22 +2529,477 @@ export async function syncModGbControls(modId: string): Promise<LibrarySnapshot>
     return buildSnapshot(cfg);
   }
   const { gbGetModDetail } = await import('./gamebanana');
-  const detail = await gbGetModDetail(mod.gbModId);
+  const detail = await gbGetModDetail(mod.gbModId, true);
   if (detail.descriptionHtml && fs.existsSync(mod.sourcePath)) {
     const plain = stripHtmlToText(detail.descriptionHtml);
     if (plain) {
       fs.writeFileSync(path.join(mod.sourcePath, 'README.silverium.txt'), plain, 'utf-8');
     }
   }
+  if (fs.existsSync(mod.sourcePath)) {
+    writeModGbSidecar(mod.sourcePath, {
+      ...detail,
+      gbModId: mod.gbModId,
+      gbFileId: mod.gbFileId,
+      gbFileName: mod.gbFileName,
+      gbFileDateAdded: mod.gbFileDateAdded,
+      gbVersion: mod.gbVersion || detail.version,
+    });
+  }
   if (!mod.version && detail.version) {
     mod.version = /^v/i.test(detail.version) ? detail.version : `v${detail.version}`;
   }
+  if (!mod.gbProfileUrl && detail.profileUrl) {
+    mod.gbProfileUrl = detail.profileUrl;
+  }
+  mod.updateAvailable = computeModUpdateInfo(mod, detail);
   mod.pakToggles = scanModPakToggles(mod.sourcePath, mod.pakToggles);
   mod.updatedAt = new Date().toISOString();
   saveLibraryDb(db);
   const snapshot = buildSnapshot(cfg);
   notifyLibraryUpdated(snapshot);
   return snapshot;
+}
+
+export async function getInstalledModOverview(modId: string): Promise<InstalledModOverview> {
+  const cfg = loadConfig();
+  const db = loadLibraryDb(cfg);
+  const mod = db.mods.find((m) => m.id === modId);
+  if (!mod) {
+    throw new Error(`Installed mod "${modId}" not found.`);
+  }
+
+  const sidecar = readModGbSidecar(mod.sourcePath);
+  const readmeText = readLocalModReadme(mod.sourcePath);
+  const localImages = findLocalModImages(mod.sourcePath, mod.thumbnailUrl);
+
+  const gbModId = mod.gbModId || sidecar?.gbModId;
+  if (gbModId) {
+    try {
+      const { gbGetModDetail } = await import('./gamebanana');
+      const detail = await gbGetModDetail(gbModId);
+
+      if (fs.existsSync(mod.sourcePath)) {
+        writeModGbSidecar(mod.sourcePath, {
+          ...detail,
+          gbModId,
+          gbFileId: mod.gbFileId,
+          gbFileName: mod.gbFileName,
+          gbFileDateAdded: mod.gbFileDateAdded,
+          gbVersion: mod.gbVersion,
+        });
+        if (detail.descriptionHtml) {
+          const plain = stripHtmlToText(detail.descriptionHtml);
+          if (plain) {
+            fs.writeFileSync(path.join(mod.sourcePath, 'README.silverium.txt'), plain, 'utf-8');
+          }
+        }
+      }
+
+      const updateInfo = computeModUpdateInfo(mod, detail);
+      let dbDirty = false;
+      if (!mod.gbModId) {
+        mod.gbModId = gbModId;
+        dbDirty = true;
+      }
+      if (!mod.gbProfileUrl && detail.profileUrl) {
+        mod.gbProfileUrl = detail.profileUrl;
+        dbDirty = true;
+      }
+      if (JSON.stringify(mod.updateAvailable || null) !== JSON.stringify(updateInfo || null)) {
+        mod.updateAvailable = updateInfo;
+        dbDirty = true;
+      }
+      if (dbDirty) {
+        saveLibraryDb(db);
+        notifyLibraryUpdated(buildSnapshot(cfg));
+      }
+
+      const mergedImages = Array.from(
+        new Set([
+          ...(detail.images && detail.images.length > 0 ? detail.images : []),
+          ...localImages,
+        ])
+      );
+
+      return {
+        modId: mod.id,
+        gbModId,
+        name: mod.name || detail.name,
+        authorName: detail.authorName || mod.author,
+        authorAvatar: detail.authorAvatar,
+        profileUrl: detail.profileUrl || mod.gbProfileUrl,
+        categoryName: detail.categoryName,
+        subCategoryName: detail.subCategoryName,
+        version: mod.version || detail.version,
+        likeCount: detail.likeCount,
+        viewCount: detail.viewCount,
+        postCount: detail.postCount,
+        dateAdded: detail.dateAdded,
+        dateModified: detail.dateModified,
+        images: mergedImages,
+        descriptionHtml: detail.descriptionHtml,
+        readmeText,
+        files: detail.files,
+        updateAvailable: updateInfo,
+      };
+    } catch {
+      // fall through to offline sidecar/local view
+    }
+  }
+
+  return {
+    modId: mod.id,
+    gbModId,
+    name: mod.name,
+    authorName: mod.author || sidecar?.authorName,
+    authorAvatar: sidecar?.authorAvatar,
+    profileUrl: mod.gbProfileUrl || sidecar?.profileUrl,
+    categoryName: sidecar?.categoryName,
+    subCategoryName: sidecar?.subCategoryName,
+    version: mod.version || sidecar?.version,
+    likeCount: sidecar?.likeCount,
+    viewCount: sidecar?.viewCount,
+    postCount: sidecar?.postCount,
+    dateAdded: sidecar?.dateAdded,
+    dateModified: sidecar?.dateModified,
+    images:
+      sidecar?.images && sidecar.images.length > 0
+        ? Array.from(new Set([...sidecar.images, ...localImages]))
+        : localImages,
+    descriptionHtml: sidecar?.descriptionHtml,
+    readmeText,
+    files: sidecar?.files,
+    updateAvailable: mod.updateAvailable,
+  };
+}
+
+export async function checkModUpdates(options?: {
+  force?: boolean;
+}): Promise<{ checked: number; updatesFound: number; snapshot: LibrarySnapshot }> {
+  const cfg = loadConfig();
+  const db = loadLibraryDb(cfg);
+  const { gbGetGameModIndexSnapshot, gbGetModDetail } = await import('./gamebanana');
+
+  let changed = false;
+  for (const mod of db.mods) {
+    if (!mod.gbModId) {
+      const sidecar = readModGbSidecar(mod.sourcePath);
+      if (sidecar?.gbModId) {
+        mod.gbModId = sidecar.gbModId;
+        mod.gbFileId = mod.gbFileId || sidecar.gbFileId;
+        mod.gbFileName = mod.gbFileName || sidecar.gbFileName;
+        mod.gbFileDateAdded = mod.gbFileDateAdded || sidecar.gbFileDateAdded;
+        mod.gbVersion = mod.gbVersion || sidecar.gbVersion;
+        mod.gbProfileUrl = mod.gbProfileUrl || sidecar.profileUrl;
+        changed = true;
+      }
+    }
+  }
+
+  const gbMods = db.mods.filter((m) => typeof m.gbModId === 'number' && m.gbModId > 0);
+  if (gbMods.length === 0) {
+    if (changed) saveLibraryDb(db);
+    return { checked: 0, updatesFound: 0, snapshot: buildSnapshot(cfg) };
+  }
+
+  // Fast pre-index pass so automatic startup checks avoid hammering /ProfilePage for unchanged mods
+  const indexMap = !options?.force ? await gbGetGameModIndexSnapshot(3) : new Map();
+
+  const needsDetailCheck = gbMods.filter((mod) => {
+    if (options?.force || indexMap.size === 0) return true;
+    const entry = indexMap.get(mod.gbModId!);
+    if (!entry) return false;
+    const baselineSec =
+      mod.gbFileDateAdded ||
+      Math.floor(new Date(mod.gbInstalledAt || mod.installedAt).getTime() / 1000) ||
+      0;
+    if (entry.dateModified > baselineSec + 60) return true;
+    if (entry.version && (mod.gbVersion || mod.version)) {
+      const cmp = compareLooseVersion(entry.version, mod.gbVersion || mod.version);
+      if (cmp !== null && cmp > 0) return true;
+    }
+    return Boolean(mod.updateAvailable);
+  });
+
+  const concurrency = 4;
+  let cursor = 0;
+  const runWorker = async () => {
+    while (cursor < needsDetailCheck.length) {
+      const idx = cursor++;
+      const mod = needsDetailCheck[idx];
+      try {
+        const detail = await gbGetModDetail(mod.gbModId!, Boolean(options?.force));
+        const nextUpdate = computeModUpdateInfo(mod, detail);
+        if (JSON.stringify(mod.updateAvailable || null) !== JSON.stringify(nextUpdate || null)) {
+          mod.updateAvailable = nextUpdate;
+          changed = true;
+        }
+        if (!mod.gbProfileUrl && detail.profileUrl) {
+          mod.gbProfileUrl = detail.profileUrl;
+          changed = true;
+        }
+        if (fs.existsSync(mod.sourcePath) && !fs.existsSync(path.join(mod.sourcePath, GB_SIDECAR_FILENAME))) {
+          writeModGbSidecar(mod.sourcePath, {
+            ...detail,
+            gbModId: mod.gbModId!,
+            gbFileId: mod.gbFileId,
+            gbFileName: mod.gbFileName,
+            gbFileDateAdded: mod.gbFileDateAdded,
+            gbVersion: mod.gbVersion,
+          });
+        }
+      } catch {
+        // leave previous state intact on transient network failure
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, needsDetailCheck.length) }, () => runWorker()));
+
+  if (changed) {
+    saveLibraryDb(db);
+  }
+  const snapshot = buildSnapshot(cfg);
+  if (changed) {
+    notifyLibraryUpdated(snapshot);
+  }
+  const updatesFound = db.mods.filter((m) => Boolean(m.updateAvailable)).length;
+  return { checked: gbMods.length, updatesFound, snapshot };
+}
+
+export async function updateModFromGb(
+  params: { modId: string; fileId?: number },
+  onProgress: (event: DownloadProgressEvent) => void
+): Promise<LibrarySnapshot> {
+  const initialCfg = loadConfig();
+  const initialDb = loadLibraryDb(initialCfg);
+  const initialMod = initialDb.mods.find((m) => m.id === params.modId);
+  if (!initialMod || !initialMod.gbModId) {
+    throw new Error('This mod is not linked to a GameBanana submission.');
+  }
+
+  const { gbDownloadArchiveToTemp, gbGetModDetail } = await import('./gamebanana');
+  const detail = await gbGetModDetail(initialMod.gbModId, true);
+  const targetFile =
+    (params.fileId ? detail.files.find((f) => f.id === params.fileId) : undefined) ||
+    (initialMod.updateAvailable?.fileId
+      ? detail.files.find((f) => f.id === initialMod.updateAvailable!.fileId)
+      : undefined) ||
+    pickMatchingGbFile(initialMod, detail.files);
+
+  if (!targetFile) {
+    throw new Error(`No downloadable files found for "${initialMod.name}".`);
+  }
+
+  const emit = (
+    percent: number,
+    status: DownloadProgressEvent['status'],
+    error?: string
+  ) => {
+    onProgress({
+      modId: initialMod.gbModId!,
+      fileId: targetFile.id,
+      modName: initialMod.name,
+      percent,
+      status,
+      error,
+    });
+  };
+
+  let tempFilePath = '';
+  const tempRoot = path.join(
+    getTempDir(),
+    `update-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  );
+
+  try {
+    // Download & extract cleanly BEFORE touching the installed mod folder
+    tempFilePath = await gbDownloadArchiveToTemp(
+      {
+        modId: initialMod.gbModId,
+        fileId: targetFile.id,
+        downloadUrl: targetFile.downloadUrl,
+        fileName: targetFile.fileName,
+        modName: initialMod.name,
+      },
+      onProgress
+    );
+
+    emit(88, 'extracting');
+    ensureDirSync(tempRoot);
+    const ext = path.extname(tempFilePath).toLowerCase();
+    let contentRoot = tempRoot;
+    if (ext === '.pak' || ext === '.asi' || ext === '.dll' || ext === '.ini') {
+      fs.copyFileSync(tempFilePath, path.join(tempRoot, path.basename(tempFilePath)));
+    } else {
+      await extractArchive(tempFilePath, tempRoot);
+      contentRoot = unwrapSingleNestedFolder(tempRoot);
+    }
+
+    const snapshot = await enqueueModOp(async () => {
+      const cfg = loadConfig();
+      const db = loadLibraryDb(cfg);
+      const mod = db.mods.find((m) => m.id === params.modId);
+      if (!mod) {
+        return buildSnapshot(cfg);
+      }
+
+      const now = new Date().toISOString();
+      const backupDir = path.join(getBackupsDir(), mod.id);
+      if (fs.existsSync(mod.sourcePath)) {
+        try {
+          if (fs.existsSync(backupDir)) {
+            fs.rmSync(backupDir, { recursive: true, force: true });
+          }
+          copyDirectorySync(mod.sourcePath, backupDir);
+          mod.hasBackup = true;
+          mod.backupDate = now;
+        } catch {
+          // non-fatal backup warning
+        }
+      }
+
+      const wasEnabled = mod.enabled;
+      const wasDeployed = Boolean(mod.enabled && !mod.suspendedByMode);
+      const prevFormat = mod.format;
+
+      if (wasDeployed) {
+        await deployModFiles(mod, false, cfg, {
+          silentLiveToast: true,
+          skipLiveRefresh: true,
+        });
+        if (prevFormat === 'ue5-pak' && cfg.ue5PakModsPath) {
+          const stagedDir = path.join(cfg.ue5PakModsPath, mod.folderName);
+          if (fs.existsSync(stagedDir)) {
+            await removePathWithElevation(stagedDir);
+          }
+        }
+      }
+
+      // Preserve user custom thumbnail if stored inside Silverium Thumbnails dir
+      const thumbsDirResolved = path.resolve(getThumbnailsDir()).toLowerCase();
+      const hasCustomThumb = Boolean(
+        mod.thumbnailUrl &&
+          mod.thumbnailUrl.toLowerCase().includes(encodeURIComponent(path.basename(thumbsDirResolved)).toLowerCase()) ||
+          (mod.thumbnailUrl && decodeURIComponent(mod.thumbnailUrl).toLowerCase().includes(thumbsDirResolved))
+      );
+
+      if (fs.existsSync(mod.sourcePath)) {
+        for (const entry of fs.readdirSync(mod.sourcePath)) {
+          fs.rmSync(path.join(mod.sourcePath, entry), { recursive: true, force: true });
+        }
+      } else {
+        ensureDirSync(mod.sourcePath);
+      }
+      copyDirectorySync(contentRoot, mod.sourcePath);
+
+      if (detail.descriptionHtml) {
+        try {
+          const plain = stripHtmlToText(detail.descriptionHtml);
+          if (plain) {
+            fs.writeFileSync(path.join(mod.sourcePath, 'README.silverium.txt'), plain, 'utf-8');
+          }
+        } catch {
+          // non-fatal
+        }
+      }
+
+      writeModGbSidecar(mod.sourcePath, {
+        ...detail,
+        gbModId: mod.gbModId!,
+        gbFileId: targetFile.id,
+        gbFileName: targetFile.fileName,
+        gbFileDateAdded: targetFile.dateAdded,
+        gbVersion: detail.version || undefined,
+      });
+
+      const nextFormat = detectModFormat(mod.sourcePath);
+      const { shaderHashes, iniKeybinds } = parseModIniFiles(mod.id, mod.sourcePath);
+      const pakToggles = scanModPakToggles(mod.sourcePath, mod.pakToggles);
+      const sizeBytes = calculateDirSize(mod.sourcePath);
+
+      let nextVersion = detail.version
+        ? /^v/i.test(detail.version)
+          ? detail.version
+          : `v${detail.version}`
+        : undefined;
+      if (!nextVersion) {
+        const vm = targetFile.fileName.match(/v?(\d+\.\d+(?:\.\d+)?)/i);
+        if (vm) nextVersion = `v${vm[1]}`;
+      }
+      if (!nextVersion) {
+        nextVersion = inferModVersionFromDir(mod.sourcePath, mod.name);
+      }
+
+      // If previous display name had an auto-appended multi-file variant suffix, update it cleanly
+      if (detail.files.length > 1 && mod.gbFileName) {
+        const oldStem = path
+          .basename(mod.gbFileName, path.extname(mod.gbFileName))
+          .replace(/[_-]+/g, ' ')
+          .trim()
+          .slice(0, 32);
+        const newStem = path
+          .basename(targetFile.fileName, path.extname(targetFile.fileName))
+          .replace(/[_-]+/g, ' ')
+          .trim()
+          .slice(0, 32);
+        if (oldStem && newStem && mod.name.endsWith(`(${oldStem})`)) {
+          mod.name = `${mod.name.slice(0, mod.name.length - `(${oldStem})`.length)}(${newStem})`;
+        }
+      }
+
+      mod.format = nextFormat !== 'unknown' ? nextFormat : mod.format;
+      mod.shaderHashes = shaderHashes;
+      mod.iniKeybinds = iniKeybinds;
+      mod.pakToggles = pakToggles;
+      mod.sizeBytes = sizeBytes;
+      if (nextVersion) mod.version = nextVersion;
+      if (!hasCustomThumb) {
+        mod.thumbnailUrl = detail.thumbnailUrl || findLocalPreviewImage(mod.sourcePath) || mod.thumbnailUrl;
+      }
+      mod.gbFileId = targetFile.id;
+      mod.gbFileName = targetFile.fileName;
+      mod.gbFileDateAdded = targetFile.dateAdded;
+      mod.gbVersion = detail.version || '';
+      mod.gbProfileUrl = detail.profileUrl;
+      mod.gbInstalledAt = now;
+      mod.updateAvailable = undefined;
+      mod.updatedAt = now;
+
+      if (wasEnabled) {
+        const activeMode: ModdingMode = cfg.moddingMode || 'hybrid';
+        const allowedNow = isModAllowedInMode(mod.format, activeMode);
+        mod.suspendedByMode = !allowedNow;
+        if (allowedNow) {
+          mod.deployedPath = await deployModFiles(mod, true, cfg);
+        }
+      }
+
+      saveLibraryDb(db);
+      const nextSnap = buildSnapshot(cfg);
+      notifyLibraryUpdated(nextSnap);
+      return nextSnap;
+    });
+
+    emit(100, 'installed');
+    return snapshot;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    emit(0, 'error', message);
+    throw err;
+  } finally {
+    try {
+      if (tempFilePath && fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
+    } catch {
+      // ignore
+    }
+    try {
+      if (fs.existsSync(tempRoot)) fs.rmSync(tempRoot, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function setModThumbnail(modId: string, imageDataUrlOrPath: string): LibrarySnapshot {

@@ -80,6 +80,9 @@ const api: SilveriumAPI = {
   gbGetFeed: (params) => ipcRenderer.invoke('gb:getFeed', params),
   gbGetModDetail: (modId) => ipcRenderer.invoke('gb:getModDetail', modId),
   gbDownloadAndInstall: (params) => ipcRenderer.invoke('gb:downloadAndInstall', params),
+  getInstalledModOverview: (modId) => ipcRenderer.invoke('mods:getOverview', modId),
+  checkModUpdates: (options) => ipcRenderer.invoke('mods:checkUpdates', options),
+  updateModFromGb: (params) => ipcRenderer.invoke('mods:updateFromGb', params),
 
   // Cloud DB, App Updater & UE5 Engine tweaks
   syncCloudDb: () => ipcRenderer.invoke('cloud:syncDb'),
