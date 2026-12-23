@@ -53,6 +53,7 @@ See [CHANGELOG.md](CHANGELOG.md) for v2.0.0 live `.pak` outfit swapping details 
 - **Out-of-`Paks` UE5 `.pak` and IoStore loader.** Stages mods inside `Binaries\Win64\SilveriumMods` via `winmm.dll` and `SilveriumRuntime.asi` (`v2.0.0-studio`) so launcher sweeps do not delete your outfits.
 - **Live game bridge.** Communicates over the local named pipe `\\.\pipe\silverium-studio` for instant mount, unmount, and batched live refresh.
 - **XXMI support.** Manages 3DMigoto mods using zero-copy NTFS directory junctions.
+- **UE4SS Lua mods (Hybrid mode).** Import a folder containing `ModName/Scripts/main.lua` or a `Binaries/Win64/ue4ss/Mods` bundle. Standalone scripts need a compatible UE4SS installation. Restart the game after changing Lua mods. Shared loader files are not removed when you disable a script.
 - **Discover browser.** Search, filter, preview, and install Silver Palace mods directly from GameBanana inside **Discover**.
 - **3D outfit viewer.** Inspect `.glb` and `.obj` meshes and toggle pieces inside the mod inspector drawer.
 - **Filters & FPS hub.** Install and configure OptiScaler (DLSS, FSR, XeSS) and official ReShade presets with 80+ `.fx` shaders.

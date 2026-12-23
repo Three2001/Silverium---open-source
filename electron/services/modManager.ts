@@ -28,6 +28,7 @@ import type {
 } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { getFullRoster } from '../../src/shared/roster';
+import { deployLuaMod, hasLuaMod, keepLuaFolder, luaLayout } from './ue4ss';
 import {
   copyFileWithElevation,
   ensureDirSync,
@@ -251,7 +252,7 @@ function detectModFormat(dirPath: string): ModFormat {
   if (exts.has('.pak') || exts.has('.utoc') || exts.has('.ucas')) {
     return 'ue5-pak';
   }
-  if (exts.has('.asi') || exts.has('.dll')) {
+  if (exts.has('.asi') || exts.has('.dll') || hasLuaMod(files)) {
     return 'win64-asi';
   }
   if (
@@ -1456,7 +1457,8 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
 function unwrapSingleNestedFolder(dirPath: string): string {
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
   if (entries.length === 1 && entries[0].isDirectory()) {
-    return path.join(dirPath, entries[0].name);
+    const folder = path.join(dirPath, entries[0].name);
+    return keepLuaFolder(folder) ? dirPath : folder;
   }
   return dirPath;
 }
@@ -1719,6 +1721,26 @@ async function deployModFiles(
     const win64OrigBackupRoot = path.join(getBackupsDir(), 'win64-orig', mod.id);
     const nestedWin64 = path.join(mod.sourcePath, 'Binaries', 'Win64');
     const deployRoot = fs.existsSync(nestedWin64) ? nestedWin64 : mod.sourcePath;
+    const candidates = getAllFilesRecursive(deployRoot, 6);
+    const lua = luaLayout(candidates);
+    if (lua) {
+      mod.deployedFiles = await deployLuaMod(lua, enabled, {
+        win64: cfg.win64PluginsPath,
+        backup: win64OrigBackupRoot,
+        previous: mod.deployedFiles ?? [],
+        protectedFile: isProtectedWin64File,
+        copy: copyFileWithElevation,
+        remove: removePathWithElevation,
+      });
+      // Remove only a legacy XXMI junction that still points at this exact mod.
+      const old = mod.deployedPath;
+      if (old && isPathInsideDir(old, cfg.xxmiModsPath) &&
+          fs.lstatSync(old, { throwIfNoEntry: false })?.isSymbolicLink() &&
+          fs.realpathSync(old) === fs.realpathSync(mod.sourcePath)) {
+        fs.unlinkSync(old);
+      }
+      return enabled ? cfg.win64PluginsPath : undefined;
+    }
 
     const isDocFile = (name: string) =>
       /^(readme|license|changelog|credits)/i.test(name) || /\.(md|txt|pdf|url|html)$/i.test(name);
@@ -1735,7 +1757,6 @@ async function deployModFiles(
     };
 
     if (enabled) {
-      const candidates = getAllFilesRecursive(deployRoot, 6);
       const deployed: string[] = [];
       for (const file of candidates) {
         const rel = path.relative(deployRoot, file);
@@ -1761,7 +1782,7 @@ async function deployModFiles(
       const filesToRemove =
         mod.deployedFiles && mod.deployedFiles.length > 0
           ? mod.deployedFiles
-          : getAllFilesRecursive(deployRoot, 6)
+          : candidates
               .filter((f) => isDeployableWin64File(path.relative(deployRoot, f)))
               .map((f) => path.join(cfg.win64PluginsPath, path.relative(deployRoot, f)));
 
