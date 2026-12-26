@@ -656,11 +656,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const unsubLiveSwap = window.silverium?.onLiveSwap?.((evt) => {
       if (evt.ok) {
-        const stateText = evt.enabled ? 'turned on live' : 'turned off live';
-        if (evt.refreshedInPlace && (evt.swappedComponents ?? 0) > 0) {
-          notify(`${evt.modName} ${stateText} and refreshed in game.`, 'success');
+        const stateText = evt.enabled ? 'mounted' : 'unmounted';
+        if (evt.refreshedInPlace && (evt.reloadedPackages ?? 0) > 0) {
+          const count = evt.swappedComponents ?? 0;
+          if (count > 0) {
+            notify(`${evt.modName} ${stateText}. Updated ${count} mesh component${count === 1 ? '' : 's'}.`, 'success');
+          } else {
+            notify(`${evt.modName} ${stateText}. Packages reloaded, but no character mesh changed.`, 'warning');
+          }
         } else {
-          notify(`${evt.modName} ${stateText}.`, 'success');
+          notify(`${evt.modName} ${stateText}. No game packages reloaded. Restart the game if the change isn’t visible.`, 'warning');
         }
       } else {
         notify(evt.error || `Live swap failed for ${evt.modName}.`, 'warning');

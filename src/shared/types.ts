@@ -6,6 +6,38 @@ export type ModdingMode = 'safe' | 'hybrid' | 'xxmi-only';
 
 export type LaunchTarget = 'auto' | 'launcher' | 'xxmi' | 'client';
 
+export type LinuxRunnerType =
+  | 'auto'
+  | 'steam'
+  | 'lutris'
+  | 'heroic'
+  | 'bottles'
+  | 'umu'
+  | 'wine'
+  | 'custom';
+
+export interface LinuxRunnerConfig {
+  runnerType: LinuxRunnerType;
+  winePrefix?: string;
+  protonOrWineBinary?: string;
+  steamAppId?: string;
+  lutrisSlug?: string;
+  bottlesName?: string;
+  customLaunchCommand?: string;
+  extraEnv?: string;
+}
+
+export interface LinuxDetectedRunner {
+  id: string;
+  type: Exclude<LinuxRunnerType, 'auto' | 'custom'>;
+  label: string;
+  binaryPath?: string;
+  prefixPath?: string;
+  steamAppId?: string;
+  lutrisSlug?: string;
+  bottlesName?: string;
+}
+
 export type ModFormat = 'xxmi' | 'ue5-pak' | 'win64-asi' | 'unknown';
 
 export type ModCategoryTab = 'characters' | 'npcs' | 'weapons' | 'system';
@@ -84,6 +116,8 @@ export interface ModItem {
   shaderHashes: string[];
   iniKeybinds: ModIniKeybind[];
   pakToggles?: ModToggleAction[];
+  asiVariants?: string[];
+  selectedAsiVariant?: string;
   hasBackup: boolean;
   backupDate?: string;
   installedAt: string;
@@ -137,6 +171,8 @@ export interface RuntimeTelemetryReport {
   blockedUnmounts: number;
   matchedTargets: string[];
   unmatchedTargets: string[];
+  studioTcpPort?: number;
+  studioAuthToken?: string;
 }
 
 export type OptiScalerChannel = 'nightly' | 'stable';
@@ -222,6 +258,7 @@ export interface SilveriumConfig {
   pakDeployFolder?: '~mods' | 'SilveriumMods';
   runtimePatterns?: RuntimePatternConfig;
   graphics?: GraphicsEnhancerConfig;
+  linuxRunner?: LinuxRunnerConfig;
 }
 
 export type PakLoaderDiagnosticCode =
@@ -280,6 +317,8 @@ export interface GameLiveStatus {
   rpcError?: string;
   moddingMode?: ModdingMode;
   pakLoader?: PakLoaderStatus;
+  platform?: string;
+  detectedRunners?: LinuxDetectedRunner[];
 }
 
 export interface GbCategory {
@@ -566,6 +605,7 @@ export interface SilveriumAPI {
         | 'characterId'
         | 'category'
         | 'pakToggles'
+        | 'selectedAsiVariant'
       >
     >
   ): Promise<LibrarySnapshot>;

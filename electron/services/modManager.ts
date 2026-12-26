@@ -44,6 +44,7 @@ import {
 } from './storage';
 import {
   deployBundledPakRuntime,
+  ensureUalLoaderDeployed,
   getCachedGameStatus,
   pulseGameKey,
   triggerF10Reload,
@@ -68,6 +69,15 @@ import {
   refreshLivePackages,
   unmountPakFiles,
 } from './studioPipe';
+import {
+  applyWinePrefixDllOverrides,
+  ensureExecutableBit,
+  extractArchiveLinux,
+  inferWinePrefixFromPath,
+  IS_LINUX,
+  IS_WINDOWS,
+  WINE_OVERRIDABLE_PROXY_DLLS,
+} from './linuxSupport';
 
 let modOpQueue: Promise<unknown> = Promise.resolve();
 function enqueueModOp<T>(fn: () => Promise<T>): Promise<T> {
@@ -108,6 +118,103 @@ const PROTECTED_WIN64_FILES = new Set([
   'version.dll',
   'dxgi.dll',
 ]);
+
+// Proxy loader DLLs commonly bundled inside .asi archives (skipped when the mod ships .asi plugins
+// because Silverium's verified ThirteenAG winmm.dll loads all .asi plugins cleanly without conflicts).
+const BUNDLED_PROXY_LOADER_DLLS = new Set([
+  'winmm.dll',
+  'dinput8.dll',
+  'version.dll',
+  'dxgi.dll',
+  'dsound.dll',
+  'dbghelp.dll',
+  'dwmapi.dll',
+  'winhttp.dll',
+  'xinput1_3.dll',
+  'xinput1_4.dll',
+  'bink2w64.dll',
+]);
+
+interface Win64AsiLayout {
+  deployRoot: string;
+  variants: string[];
+  selectedVariant?: string;
+  hasAsi: boolean;
+  hasDll: boolean;
+}
+
+export function inspectWin64AsiLayout(
+  sourcePath: string,
+  preferredVariant?: string
+): Win64AsiLayout {
+  const nestedWin64 = path.join(sourcePath, 'Binaries', 'Win64');
+  const baseRoot = fs.existsSync(nestedWin64) ? nestedWin64 : sourcePath;
+
+  const hasBinaryInList = (files: string[]) =>
+    files.some((f) => /\.(asi|dll)$/i.test(path.basename(f)));
+
+  let rootHasDirectBinary = false;
+  let rootHasStandardSubdir = false;
+  const variantDirs: string[] = [];
+
+  try {
+    const entries = fs.readdirSync(baseRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(baseRoot, entry.name);
+      if (entry.isFile() && /\.(asi|dll)$/i.test(entry.name)) {
+        rootHasDirectBinary = true;
+      } else if (entry.isDirectory()) {
+        const low = entry.name.toLowerCase();
+        if (['plugins', 'scripts', 'ue4ss', 'mods'].includes(low)) {
+          if (hasBinaryInList(getAllFilesRecursive(full, 4))) {
+            rootHasStandardSubdir = true;
+          }
+        } else if (hasBinaryInList(getAllFilesRecursive(full, 4))) {
+          variantDirs.push(entry.name);
+        }
+      }
+    }
+  } catch {
+    // ignore unreadable dir
+  }
+
+  let deployRoot = baseRoot;
+  let variants: string[] = [];
+  let selectedVariant: string | undefined;
+
+  if (!rootHasDirectBinary && !rootHasStandardSubdir && variantDirs.length > 0) {
+    if (variantDirs.length === 1) {
+      deployRoot = path.join(baseRoot, variantDirs[0]);
+    } else {
+      variants = [...variantDirs].sort((a, b) => {
+        const rank = (name: string) => {
+          const l = name.toLowerCase();
+          if (l === 'default' || l === 'standard' || l === 'main' || l === 'base') return 0;
+          return 1;
+        };
+        const r = rank(a) - rank(b);
+        return r !== 0 ? r : a.localeCompare(b, undefined, { numeric: true });
+      });
+      selectedVariant =
+        preferredVariant && variants.some((v) => v.toLowerCase() === preferredVariant.toLowerCase())
+          ? variants.find((v) => v.toLowerCase() === preferredVariant.toLowerCase())
+          : variants[0];
+      deployRoot = path.join(baseRoot, selectedVariant!);
+    }
+  }
+
+  const deployFiles = getAllFilesRecursive(deployRoot, 6);
+  const hasAsi = deployFiles.some((f) => path.extname(f).toLowerCase() === '.asi');
+  const hasDll = deployFiles.some((f) => path.extname(f).toLowerCase() === '.dll');
+
+  return {
+    deployRoot,
+    variants,
+    selectedVariant,
+    hasAsi,
+    hasDll,
+  };
+}
 
 const CATEGORY_FOLDER_NAMES = new Set([
   'Playable Characters',
@@ -893,6 +1000,10 @@ export function scanDisk(): LibrarySnapshot {
 
     const pakToggles = scanModPakToggles(sourcePath, existing?.pakToggles);
     const inferredVersion = existing?.version || inferModVersionFromDir(sourcePath, folderName);
+    const asiLayout =
+      format === 'win64-asi'
+        ? inspectWin64AsiLayout(sourcePath, existing?.selectedAsiVariant)
+        : null;
     const sidecar = readModGbSidecar(sourcePath);
 
     if (existing) {
@@ -904,6 +1015,12 @@ export function scanDisk(): LibrarySnapshot {
         shaderHashes,
         iniKeybinds,
         pakToggles,
+        ...(asiLayout && asiLayout.variants.length > 1
+          ? {
+              asiVariants: asiLayout.variants,
+              selectedAsiVariant: asiLayout.selectedVariant,
+            }
+          : {}),
         ...(inferredVersion ? { version: inferredVersion } : {}),
         ...(sidecar && !existing.gbModId
           ? {
@@ -944,9 +1061,21 @@ export function scanDisk(): LibrarySnapshot {
         locked: false,
         sizeBytes,
         tags: [
-          format === 'xxmi' ? 'XXMI' : format === 'ue5-pak' ? 'UE5 PAK' : 'Mod',
+          format === 'xxmi'
+            ? 'XXMI'
+            : format === 'ue5-pak'
+              ? 'UE5 PAK'
+              : format === 'win64-asi'
+                ? 'Win64 ASI/DLL'
+                : 'Mod',
           ...(sidecar?.gbModId ? ['GameBanana'] : []),
         ],
+        ...(asiLayout && asiLayout.variants.length > 1
+          ? {
+              asiVariants: asiLayout.variants,
+              selectedAsiVariant: asiLayout.selectedVariant,
+            }
+          : {}),
         ...(sidecar?.authorName ? { author: sidecar.authorName } : {}),
         ...(sidecar?.gbModId
           ? {
@@ -1371,8 +1500,9 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
       errors.push(`UnRAR: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    // 2. Full 7z.exe (with 7z.dll RAR codec; never use 7za.exe which lacks RAR support)
+    // 2. Full 7z binary (with RAR codec; never use 7za which lacks RAR support)
     if (bundled7z && fs.existsSync(bundled7z)) {
+      ensureExecutableBit(bundled7z);
       try {
         await execFileAsync(bundled7z, ['x', archivePath, `-o${destDir}`, '-y'], {
           windowsHide: true,
@@ -1384,8 +1514,8 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
       }
     }
 
-    // 3. Windows bsdtar fallback
-    if (fs.existsSync(systemTar)) {
+    // 3. System bsdtar fallback
+    if (IS_WINDOWS && fs.existsSync(systemTar)) {
       try {
         await execFileAsync(systemTar, ['-xf', archivePath, '-C', destDir], {
           windowsHide: true,
@@ -1400,6 +1530,15 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
     throw new Error(
       `Failed to extract RAR archive "${path.basename(archivePath)}": ${errors.join(' | ')}`
     );
+  }
+
+  if (!IS_WINDOWS) {
+    await extractArchiveLinux(
+      archivePath,
+      destDir,
+      [resolvedPath7za, path7za, bundled7z].filter((p): p is string => Boolean(p))
+    );
+    return;
   }
 
   const candidates = [resolvedPath7za, path7za, bundled7z].filter((p): p is string =>
@@ -1561,12 +1700,13 @@ async function deployModFiles(
       safeRemoveLinkOrDir(mod.deployedPath);
     }
 
+    const symlinkType = IS_WINDOWS ? 'junction' : 'dir';
     if (enabled) {
       safeRemoveLinkOrDir(disabledDest);
       safeRemoveLinkOrDir(legacyDisabledDest);
       safeRemoveLinkOrDir(activeDest);
       try {
-        fs.symlinkSync(mod.sourcePath, activeDest, 'junction');
+        fs.symlinkSync(mod.sourcePath, activeDest, symlinkType);
         return activeDest;
       } catch {
         copyDirectorySync(mod.sourcePath, activeDest);
@@ -1578,7 +1718,7 @@ async function deployModFiles(
       if (cfg.deployMethod === 'disabled-prefix') {
         safeRemoveLinkOrDir(disabledDest);
         try {
-          fs.symlinkSync(mod.sourcePath, disabledDest, 'junction');
+          fs.symlinkSync(mod.sourcePath, disabledDest, symlinkType);
           return disabledDest;
         } catch {
           return undefined;
@@ -1611,7 +1751,9 @@ async function deployModFiles(
       const byStem = new Map<string, string[]>();
       for (const file of pakFiles) {
         const ext = path.extname(file);
-        const stem = path.basename(file, ext);
+        // Archives extracted on Linux can contain literal Windows separators.
+        // Wine treats them as directories, so flatten both styles of path.
+        const stem = path.win32.basename(file, ext);
         const list = byStem.get(stem) || [];
         list.push(file);
         byStem.set(stem, list);
@@ -1647,6 +1789,7 @@ async function deployModFiles(
       if (gameRunning && deployed.length > 0) {
         const mountRes = await hotMountPakFiles(deployed, {
           refresh: !options?.skipLiveRefresh,
+          win64Dir: cfg.win64PluginsPath,
         });
         const pakOnly = deployed.filter((f) => path.extname(f).toLowerCase() === '.pak');
         if (pakOnly.length > 0 && !options?.silentLiveToast) {
@@ -1654,11 +1797,11 @@ async function deployModFiles(
             modName: mod.name,
             enabled: true,
             paks: pakOnly,
-            ok: mountRes.mounted > 0,
+            ok: mountRes.mounted === pakOnly.length && !mountRes.error,
             refreshedInPlace: mountRes.refreshedInPlace,
             reloadedPackages: mountRes.reloadedPackages,
             swappedComponents: mountRes.swappedComponents,
-            error: mountRes.mounted > 0 ? undefined : mountRes.error || 'Live mount failed.',
+            error: mountRes.error,
           });
         }
       }
@@ -1683,6 +1826,7 @@ async function deployModFiles(
         if (pakPaths.length > 0) {
           const unmountRes = await unmountPakFiles(pakPaths, {
             refresh: !options?.skipLiveRefresh,
+            win64Dir: cfg.win64PluginsPath,
           });
           if (!options?.silentLiveToast) {
             onLiveSwapCallback?.({
@@ -1717,53 +1861,59 @@ async function deployModFiles(
 
   if (mod.format === 'win64-asi') {
     const win64OrigBackupRoot = path.join(getBackupsDir(), 'win64-orig', mod.id);
-    const nestedWin64 = path.join(mod.sourcePath, 'Binaries', 'Win64');
-    const deployRoot = fs.existsSync(nestedWin64) ? nestedWin64 : mod.sourcePath;
+    const layout = inspectWin64AsiLayout(mod.sourcePath, mod.selectedAsiVariant);
+    if (layout.variants.length > 1) {
+      mod.asiVariants = layout.variants;
+      mod.selectedAsiVariant = layout.selectedVariant;
+    }
+    const deployRoot = layout.deployRoot;
+    const pluginsDir = path.join(cfg.win64PluginsPath, 'plugins');
 
     const isDocFile = (name: string) =>
       /^(readme|license|changelog|credits)/i.test(name) || /\.(md|txt|pdf|url|html)$/i.test(name);
 
     const isDeployableWin64File = (relPath: string): boolean => {
       const base = path.basename(relPath);
+      const lowBase = base.toLowerCase();
       if (isDocFile(base)) return false;
       if (isProtectedWin64File(base)) return false;
       if (/^\.silverium/i.test(base)) return false;
       if (/^\.(ds_store|gitkeep)$/i.test(base)) return false;
+      // When a mod ships .asi plugin(s), skip any bundled proxy loader DLL (e.g. winmm.dll)
+      // because Silverium's verified Ultimate ASI Loader (winmm.dll) loads all .asi plugins cleanly.
+      if (layout.hasAsi && BUNDLED_PROXY_LOADER_DLLS.has(lowBase)) return false;
       if (/\.(asi|dll|ini|json|toml|cfg|yaml|yml|lua)$/i.test(base)) return true;
-      if (/^(plugins|scripts|mods|ue4ss)[\\/]/i.test(relPath)) return true;
+      if (/^(plugins|scripts|mods|ue4ss|sideload)[\\/]/i.test(relPath)) return true;
       return false;
     };
 
-    if (enabled) {
-      const candidates = getAllFilesRecursive(deployRoot, 6);
-      const deployed: string[] = [];
-      for (const file of candidates) {
-        const rel = path.relative(deployRoot, file);
-        if (!isDeployableWin64File(rel)) continue;
-        const dest = path.join(cfg.win64PluginsPath, rel);
-        if (fs.existsSync(dest)) {
-          const origBackup = path.join(win64OrigBackupRoot, rel);
-          if (!fs.existsSync(origBackup)) {
-            try {
-              ensureDirSync(path.dirname(origBackup));
-              fs.copyFileSync(dest, origBackup);
-            } catch {
-              // ignore
-            }
-          }
-        }
-        const res = await copyFileWithElevation(file, dest);
-        if (res.ok) deployed.push(dest);
+    const resolveTargetPath = (relPath: string): string => {
+      const normalizedRel = relPath.replace(/\\/g, '/');
+      const base = path.basename(normalizedRel);
+      const ext = path.extname(base).toLowerCase();
+
+      // Respect explicit Win64 subdirs if archive already specifies them
+      if (/^(plugins|scripts|mods|ue4ss)\//i.test(normalizedRel)) {
+        return path.join(cfg.win64PluginsPath, relPath);
       }
-      mod.deployedFiles = deployed;
-      return cfg.win64PluginsPath;
-    } else {
+
+      // Route .asi plugins (and their companion config/sideload files) into Binaries/Win64/plugins/
+      // so ThirteenAG's winmm.dll loads them cleanly without cluttering Win64 root
+      if (layout.hasAsi && ext !== '.dll') {
+        return path.join(pluginsDir, relPath);
+      }
+
+      // Companion non-proxy .dll dependencies and standalone .dll mods deploy into Binaries/Win64/
+      return path.join(cfg.win64PluginsPath, relPath);
+    };
+
+    const withdrawExistingFiles = async () => {
       const filesToRemove =
         mod.deployedFiles && mod.deployedFiles.length > 0
           ? mod.deployedFiles
           : getAllFilesRecursive(deployRoot, 6)
               .filter((f) => isDeployableWin64File(path.relative(deployRoot, f)))
-              .map((f) => path.join(cfg.win64PluginsPath, path.relative(deployRoot, f)));
+              .map((f) => resolveTargetPath(path.relative(deployRoot, f)));
 
       for (const dest of filesToRemove) {
         if (isProtectedWin64File(dest)) continue;
@@ -1776,6 +1926,81 @@ async function deployModFiles(
         }
       }
       mod.deployedFiles = [];
+    };
+
+    if (enabled) {
+      if (!cfg.win64PluginsPath || !fs.existsSync(cfg.win64PluginsPath)) {
+        return undefined;
+      }
+
+      // Withdraw any previously deployed files (e.g., when switching variants)
+      if (mod.deployedFiles && mod.deployedFiles.length > 0) {
+        await withdrawExistingFiles();
+      }
+
+      // Ensure Silverium's verified Ultimate ASI Loader (winmm.dll) is staged for .asi plugins
+      if (layout.hasAsi) {
+        await ensureUalLoaderDeployed(cfg);
+      }
+
+      const candidates = getAllFilesRecursive(deployRoot, 6);
+      const deployed: string[] = [];
+      const linuxProxyOverrides: string[] = [];
+
+      for (const file of candidates) {
+        const rel = path.relative(deployRoot, file);
+        if (!isDeployableWin64File(rel)) continue;
+        const dest = resolveTargetPath(rel);
+        const relFromWin64 = path.relative(cfg.win64PluginsPath, dest);
+        if (fs.existsSync(dest) && relFromWin64 && !relFromWin64.startsWith('..')) {
+          const origBackup = path.join(win64OrigBackupRoot, relFromWin64);
+          if (!fs.existsSync(origBackup)) {
+            try {
+              ensureDirSync(path.dirname(origBackup));
+              fs.copyFileSync(dest, origBackup);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        const res = await copyFileWithElevation(file, dest);
+        if (res.ok) {
+          deployed.push(dest);
+          const base = path.basename(dest).toLowerCase();
+          if (base.endsWith('.dll')) {
+            const stem = base.slice(0, -4);
+            if (WINE_OVERRIDABLE_PROXY_DLLS.has(stem)) {
+              linuxProxyOverrides.push(stem);
+            }
+          }
+        }
+      }
+
+      // Preserve expected empty companion dirs like sideload/ next to deployed .asi plugins
+      if (layout.hasAsi && fs.existsSync(path.join(deployRoot, 'sideload'))) {
+        try {
+          ensureDirSync(path.join(pluginsDir, 'sideload'));
+        } catch {
+          // ignore
+        }
+      }
+
+      if (IS_LINUX && (layout.hasAsi || linuxProxyOverrides.length > 0)) {
+        const prefix =
+          cfg.linuxRunner?.winePrefix ||
+          inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+          inferWinePrefixFromPath(cfg.launcherPath);
+        const overrideStems = [
+          ...(layout.hasAsi ? ['winmm'] : []),
+          ...linuxProxyOverrides,
+        ];
+        await applyWinePrefixDllOverrides(prefix, overrideStems, cfg.linuxRunner?.protonOrWineBinary);
+      }
+
+      mod.deployedFiles = deployed;
+      return layout.hasAsi ? pluginsDir : cfg.win64PluginsPath;
+    } else {
+      await withdrawExistingFiles();
       return undefined;
     }
   }
@@ -1898,6 +2123,7 @@ export async function installModArchive(
     const format = detectModFormat(destDir);
     const { shaderHashes, iniKeybinds } = parseModIniFiles(modId, destDir);
     const pakToggles = scanModPakToggles(destDir);
+    const asiLayout = format === 'win64-asi' ? inspectWin64AsiLayout(destDir) : null;
     const inferredVersion = meta?.version || inferModVersionFromDir(destDir, baseDisplayName);
     const sizeBytes = calculateDirSize(destDir);
 
@@ -1947,7 +2173,7 @@ export async function installModArchive(
           : format === 'ue5-pak'
             ? 'UE5 PAK'
             : format === 'win64-asi'
-              ? 'Win64 ASI'
+              ? 'Win64 ASI/DLL'
               : 'Mod',
         ...(meta?.gbModId ? ['GameBanana'] : []),
       ],
@@ -1964,6 +2190,12 @@ export async function installModArchive(
       shaderHashes,
       iniKeybinds,
       pakToggles,
+      ...(asiLayout && asiLayout.variants.length > 1
+        ? {
+            asiVariants: asiLayout.variants,
+            selectedAsiVariant: asiLayout.selectedVariant,
+          }
+        : {}),
       hasBackup: false,
       installedAt: now,
       updatedAt: now,
@@ -2250,6 +2482,7 @@ export async function updateModMeta(
       | 'characterId'
       | 'category'
       | 'pakToggles'
+      | 'selectedAsiVariant'
     >
   >
 ): Promise<LibrarySnapshot> {
@@ -2260,6 +2493,9 @@ export async function updateModMeta(
     const locationChanged =
       (patch.characterId !== undefined && patch.characterId !== mod.characterId) ||
       (patch.category !== undefined && patch.category !== mod.category);
+    const variantChanged =
+      patch.selectedAsiVariant !== undefined &&
+      patch.selectedAsiVariant !== mod.selectedAsiVariant;
     Object.assign(mod, patch, { updatedAt: new Date().toISOString() });
     if (
       locationChanged &&
@@ -2271,6 +2507,14 @@ export async function updateModMeta(
         Boolean(mod.enabled && !mod.suspendedByMode),
         cfg
       );
+    }
+    if (
+      variantChanged &&
+      mod.format === 'win64-asi' &&
+      mod.enabled &&
+      !mod.suspendedByMode
+    ) {
+      mod.deployedPath = await deployModFiles(mod, true, cfg);
     }
     saveLibraryDb(db);
   }
@@ -3474,7 +3718,9 @@ export async function ensureActiveModsStaged(cfgInput?: SilveriumConfig): Promis
       const expectedDir = path.join(cfg.ue5PakModsPath, mod.folderName);
       const hasPakOnDisk =
         fs.existsSync(expectedDir) &&
-        getAllFilesRecursive(expectedDir, 2).some((f) => f.toLowerCase().endsWith('.pak'));
+        getAllFilesRecursive(expectedDir, 2).some(
+          (f) => f.toLowerCase().endsWith('.pak') && !path.basename(f).includes('\\')
+        );
 
       if (!hasPakOnDisk) {
         mod.deployedPath = await deployModFiles(mod, true, cfg);
@@ -3483,6 +3729,17 @@ export async function ensureActiveModsStaged(cfgInput?: SilveriumConfig): Promis
       }
     } else if (mod.format === 'xxmi') {
       if (!mod.deployedPath || !fs.existsSync(mod.deployedPath)) {
+        mod.deployedPath = await deployModFiles(mod, true, cfg);
+        mod.suspendedByMode = false;
+        changed = true;
+      }
+    } else if (mod.format === 'win64-asi') {
+      if (!validWin64) continue;
+      const missingDeployed =
+        !mod.deployedFiles ||
+        mod.deployedFiles.length === 0 ||
+        mod.deployedFiles.some((f) => !fs.existsSync(f));
+      if (missingDeployed) {
         mod.deployedPath = await deployModFiles(mod, true, cfg);
         mod.suspendedByMode = false;
         changed = true;

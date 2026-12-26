@@ -1,5 +1,8 @@
 import * as net from 'node:net';
 import * as path from 'node:path';
+import { IS_WINDOWS } from './linuxSupport';
+import { getRuntimeVaultDir, loadConfig } from './storage';
+import { readRuntimeTelemetry } from './runtimePatterns';
 
 const STUDIO_PIPE_PATH = '\\\\.\\pipe\\silverium-studio';
 
@@ -12,6 +15,7 @@ export interface StudioPipeStatus {
   mountedPaks?: number;
   hotMountedPaks?: number;
   nextPriority?: number;
+  studioTcpPort?: number;
   error?: string;
 }
 
@@ -42,7 +46,7 @@ export interface LiveSwapProbeResponse {
 }
 
 const RETRY_DELAYS_MS = [15, 35, 70, 140];
-const RETRYABLE_ERROR_CODES = new Set(['ENOENT', 'EBUSY', 'EAGAIN', 'EPIPE']);
+const RETRYABLE_ERROR_CODES = new Set(['ENOENT', 'EBUSY', 'EAGAIN', 'EPIPE', 'ECONNREFUSED']);
 
 interface PipeAttemptResult<T> {
   data: T | null;
@@ -54,7 +58,33 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function sendStudioPipeCommandOnce<T>(
+function resolveStudioTcpEndpoint(): { port: number; token: string } | null {
+  try {
+    const cfg = loadConfig();
+    const primary = readRuntimeTelemetry(cfg.win64PluginsPath);
+    const fallback = readRuntimeTelemetry(getRuntimeVaultDir());
+    const candidates = [primary, fallback].filter(
+      (t): t is NonNullable<typeof t> =>
+        Boolean(
+          t &&
+            typeof t.studioTcpPort === 'number' &&
+            t.studioTcpPort > 0 &&
+            t.studioAuthToken
+        )
+    );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    return {
+      port: candidates[0].studioTcpPort!,
+      token: candidates[0].studioAuthToken!,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sendRawSocketCommandOnce<T>(
+  connectFn: () => net.Socket,
   payload: Record<string, unknown>,
   timeoutMs: number
 ): Promise<PipeAttemptResult<T>> {
@@ -79,8 +109,9 @@ function sendStudioPipeCommandOnce<T>(
       }
     };
 
-    const client = net.createConnection(STUDIO_PIPE_PATH, () => {
-      client.write(JSON.stringify(payload));
+    const client = connectFn();
+    client.once('connect', () => {
+      client.write(`${JSON.stringify(payload)}\n`);
     });
 
     const timer = setTimeout(() => {
@@ -112,15 +143,16 @@ function sendStudioPipeCommandOnce<T>(
   });
 }
 
-async function sendStudioPipeCommand<T>(
+async function sendWithRetry<T>(
+  connectFn: () => net.Socket,
   payload: Record<string, unknown>,
-  timeoutMs = 3000
+  timeoutMs: number
 ): Promise<T | null> {
   const deadline = Date.now() + timeoutMs;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
-    const res = await sendStudioPipeCommandOnce<T>(payload, remaining);
+    const res = await sendRawSocketCommandOnce<T>(connectFn, payload, remaining);
     if (res.data !== null) return res.data;
     if (!res.retryableError || attempt >= RETRY_DELAYS_MS.length) {
       return null;
@@ -134,16 +166,70 @@ async function sendStudioPipeCommand<T>(
   return null;
 }
 
+async function sendStudioPipeCommand<T>(
+  payload: Record<string, unknown>,
+  timeoutMs = 3000
+): Promise<T | null> {
+  if (IS_WINDOWS) {
+    const namedPipeRes = await sendWithRetry<T>(
+      () => net.createConnection(STUDIO_PIPE_PATH),
+      payload,
+      timeoutMs
+    );
+    if (namedPipeRes) return namedPipeRes;
+  }
+
+  // Cross-Wine / Linux loopback TCP bridge (also works as fallback on Windows)
+  const tcp = resolveStudioTcpEndpoint();
+  if (!tcp) return null;
+
+  return sendWithRetry<T>(
+    () => net.createConnection({ host: '127.0.0.1', port: tcp.port }),
+    { ...payload, token: tcp.token },
+    timeoutMs
+  );
+}
+
+function buildPakPathFields(
+  pakPath: string,
+  win64Dir?: string
+): { pakPath?: string; pakRelPath?: string } {
+  // Already a Wine/Windows or UE-relative path (e.g. returned by list_mounted)
+  if (
+    /^[a-zA-Z]:[\\/]/.test(pakPath) ||
+    pakPath.startsWith('\\\\') ||
+    pakPath.startsWith('../') ||
+    pakPath.startsWith('..\\')
+  ) {
+    return { pakPath };
+  }
+  const effectiveWin64 = win64Dir || loadConfig().win64PluginsPath || '';
+  if (effectiveWin64) {
+    const rel = path.relative(path.resolve(effectiveWin64), path.resolve(pakPath));
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      const pakRelPath = rel.replace(/\\/g, '/');
+      return IS_WINDOWS ? { pakPath, pakRelPath } : { pakRelPath };
+    }
+  }
+  return { pakPath };
+}
+
 export async function getStudioPipeStatus(): Promise<StudioPipeStatus | null> {
   return sendStudioPipeCommand<StudioPipeStatus>({ cmd: 'status' }, 1200);
 }
 
 export async function sendStudioKeyPulse(
   vkCode: number,
-  scanCode = 0
+  scanCode = 0,
+  mods: number[] = []
 ): Promise<{ ok: boolean; error?: string }> {
   const res = await sendStudioPipeCommand<{ ok: boolean; error?: string }>(
-    { cmd: 'send_key', vk: vkCode, scan: scanCode },
+    {
+      cmd: 'send_key',
+      vk: vkCode,
+      scan: scanCode,
+      ...(mods.length > 0 ? { mods } : {}),
+    },
     1500
   );
   if (!res) {
@@ -154,7 +240,7 @@ export async function sendStudioKeyPulse(
 
 export async function hotMountPakFiles(
   deployedFiles: string[],
-  options?: { refresh?: boolean }
+  options?: { refresh?: boolean; win64Dir?: string }
 ): Promise<{
   attempted: number;
   mounted: number;
@@ -182,7 +268,11 @@ export async function hotMountPakFiles(
     const isLast = i === pakFiles.length - 1;
     const doRefresh = shouldRefreshEnd && isLast;
     const res = await sendStudioPipeCommand<StudioHotMountResult>(
-      { cmd: 'mount_hot', pakPath, refresh: doRefresh },
+      {
+        cmd: 'mount_hot',
+        ...buildPakPathFields(pakPath, options?.win64Dir),
+        refresh: doRefresh,
+      },
       doRefresh ? 15000 : 9000
     );
     if (res?.ok) {
@@ -213,7 +303,7 @@ export async function hotMountPakFiles(
 
 export async function unmountPakFiles(
   paths: string[],
-  options?: { refresh?: boolean }
+  options?: { refresh?: boolean; win64Dir?: string }
 ): Promise<{
   attempted: number;
   unmounted: number;
@@ -239,7 +329,11 @@ export async function unmountPakFiles(
     const isLast = i === pakFiles.length - 1;
     const doRefresh = shouldRefreshEnd && isLast;
     const res = await sendStudioPipeCommand<StudioHotMountResult>(
-      { cmd: 'unmount_hot', pakPath, refresh: doRefresh },
+      {
+        cmd: 'unmount_hot',
+        ...buildPakPathFields(pakPath, options?.win64Dir),
+        refresh: doRefresh,
+      },
       doRefresh ? 15000 : 9000
     );
     if (res?.ok) {

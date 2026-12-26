@@ -2,12 +2,13 @@ import { app } from 'electron';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { path7za } from '7zip-bin';
 import type { AppUpdateInfo, AppUpdateProgress } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { ensureDirSync, getRuntimeVaultDir, getTempDir, saveConfig } from './storage';
+import { extractArchiveLinux, IS_LINUX, IS_WINDOWS } from './linuxSupport';
 
 const execFileAsync = promisify(execFile);
 
@@ -20,7 +21,7 @@ try {
 }
 
 const RELEASES_API_URL =
-  'https://api.github.com/repos/Three2001/Silverium---open-source/releases/latest';
+  'https://api.github.com/repos/Wolfkid200444/Silverium---open-source/releases/latest';
 
 interface GitHubAsset {
   name?: string;
@@ -40,6 +41,7 @@ interface CachedReleaseInfo {
   info: AppUpdateInfo;
   setupExe?: { url: string; name: string; size: number };
   portableExe?: { url: string; name: string; size: number };
+  appImage?: { url: string; name: string; size: number };
   hotBundle?: { url: string; name: string; size: number };
 }
 
@@ -96,6 +98,7 @@ async function removeDirSafe(targetDir: string): Promise<void> {
   } catch {
     // Fallback to external PowerShell when Electron/AV temporarily holds handles
   }
+  if (!IS_WINDOWS) return;
   try {
     const encoded = Buffer.from(
       `Remove-Item -LiteralPath '${psSingleQuote(targetDir)}' -Recurse -Force -ErrorAction SilentlyContinue`,
@@ -191,10 +194,27 @@ async function downloadFileWithProgress(
   }
 }
 
+function shSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function spawnDetachedSh(scriptPath: string): void {
+  fs.chmodSync(scriptPath, 0o755);
+  const child = spawn('/bin/sh', [scriptPath], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+}
+
 async function extractZipClean(zipPath: string, destDir: string): Promise<void> {
   await removeDirSafe(destDir);
   ensureDirSync(destDir);
   const resolved7za = path7za.replace('app.asar', 'app.asar.unpacked');
+  if (!IS_WINDOWS) {
+    await extractArchiveLinux(zipPath, destDir, [resolved7za, path7za]);
+    return;
+  }
   for (const bin of [resolved7za, path7za]) {
     if (!fs.existsSync(bin)) continue;
     try {
@@ -252,7 +272,7 @@ function buildWaitForAppExitLines(targetPid: number, exeVar: string): string[] {
 export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
   const currentVersion = SILVERIUM_BRANDING.version;
   const isPackaged = app.isPackaged;
-  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
+  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE || process.env.APPIMAGE);
 
   try {
     const res = await fetch(RELEASES_API_URL, {
@@ -276,6 +296,7 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
     let hotBundle: CachedReleaseInfo['hotBundle'];
     let setupExe: CachedReleaseInfo['setupExe'];
     let portableExe: CachedReleaseInfo['portableExe'];
+    let appImage: CachedReleaseInfo['appImage'];
 
     for (const a of assets) {
       const name = String(a.name || '');
@@ -283,8 +304,10 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
       const size = Number(a.size || 0);
       if (!name || !url) continue;
 
-      if (/^silverium-bundle-.*\.zip$/i.test(name)) {
+      if (/^silverium-(?:bundle|hot-update)-.*\.zip$/i.test(name)) {
         hotBundle = { url, name, size };
+      } else if (/\.appimage$/i.test(name)) {
+        appImage = { url, name, size };
       } else if (/\.exe$/i.test(name) && /portable/i.test(name)) {
         portableExe = { url, name, size };
       } else if (/\.exe$/i.test(name) && (/setup/i.test(name) || !setupExe)) {
@@ -295,7 +318,18 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
     let updateMode: AppUpdateInfo['updateMode'] = 'external';
     let targetAsset: { url: string; name: string; size: number } | undefined;
 
-    if (isPortable && portableExe) {
+    if (IS_LINUX) {
+      if (process.env.APPIMAGE && appImage) {
+        updateMode = 'portable';
+        targetAsset = appImage;
+      } else if (hotBundle && !process.env.APPIMAGE) {
+        updateMode = 'hot-bundle';
+        targetAsset = hotBundle;
+      } else if (appImage) {
+        updateMode = 'external';
+        targetAsset = appImage;
+      }
+    } else if (isPortable && portableExe) {
       updateMode = 'portable';
       targetAsset = portableExe;
     } else if (hotBundle) {
@@ -326,7 +360,7 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
       isPackaged,
     };
 
-    cachedRelease = { info, setupExe, portableExe, hotBundle };
+    cachedRelease = { info, setupExe, portableExe, appImage, hotBundle };
     return info;
   } catch (err) {
     return {
@@ -425,6 +459,47 @@ export async function installAppUpdate(
     }
 
     const release = cachedRelease!;
+    if (IS_LINUX && latest.updateMode === 'portable' && release.appImage && process.env.APPIMAGE) {
+      const targetAppImage = process.env.APPIMAGE;
+      const dlPath = path.join(stageDir, release.appImage.name);
+      await downloadFileWithProgress(
+        release.appImage.url,
+        dlPath,
+        release.appImage.size,
+        onProgress,
+        release.appImage.name
+      );
+      onProgress({ stage: 'verifying', percent: 92, message: 'Verifying AppImage integrity...' });
+      const stat = await fs.promises.stat(dlPath);
+      const fd = fs.openSync(dlPath, 'r');
+      const elf = Buffer.alloc(4);
+      fs.readSync(fd, elf, 0, 4, 0);
+      fs.closeSync(fd);
+      if (stat.size < 1_000_000 || elf[0] !== 0x7f || elf[1] !== 0x45 || elf[2] !== 0x4c || elf[3] !== 0x46) {
+        throw new Error('Downloaded AppImage failed ELF integrity check.');
+      }
+
+      const scriptPath = path.join(stageDir, 'apply-appimage.sh');
+      const shScript = [
+        '#!/bin/sh',
+        `TARGET_PID=${process.pid}`,
+        `SRC=${shSingleQuote(dlPath)}`,
+        `DST=${shSingleQuote(targetAppImage)}`,
+        `STAGE=${shSingleQuote(stageDir)}`,
+        'i=0; while kill -0 "$TARGET_PID" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.5; i=$((i+1)); done',
+        'chmod +x "$SRC"',
+        'mv -f "$SRC" "$DST" || cp -f "$SRC" "$DST"',
+        'chmod +x "$DST"',
+        '"$DST" >/dev/null 2>&1 &',
+        'rm -rf "$STAGE"',
+      ].join('\n');
+      await fs.promises.writeFile(scriptPath, shScript, 'utf-8');
+      spawnDetachedSh(scriptPath);
+      onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
+      setTimeout(() => app.quit(), 250);
+      return { ok: true };
+    }
+
     if (latest.updateMode === 'portable' && release.portableExe) {
       const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
       const dlPath = path.join(stageDir, release.portableExe.name);
@@ -544,6 +619,37 @@ export async function installAppUpdate(
         const srcRuntime = path.join(extractedDir, 'runtime');
         const destRuntime = path.join(process.resourcesPath, 'runtime');
         const vaultRuntime = getRuntimeVaultDir();
+
+        if (!IS_WINDOWS) {
+          const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.sh`);
+          const shScript = [
+            '#!/bin/sh',
+            `TARGET_PID=${process.pid}`,
+            `SRC_ASAR=${shSingleQuote(newAsarPath)}`,
+            `DST_ASAR=${shSingleQuote(destAsar)}`,
+            `SRC_RT=${shSingleQuote(srcRuntime)}`,
+            `DST_RT=${shSingleQuote(destRuntime)}`,
+            `VAULT_RT=${shSingleQuote(vaultRuntime)}`,
+            `EXE=${shSingleQuote(process.execPath)}`,
+            `STAGE=${shSingleQuote(stageDir)}`,
+            `SELF=${shSingleQuote(scriptPath)}`,
+            'i=0; while kill -0 "$TARGET_PID" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.5; i=$((i+1)); done',
+            'cp -f "$SRC_ASAR" "$DST_ASAR"',
+            'if [ -d "$SRC_RT" ]; then',
+            '  mkdir -p "$DST_RT" "$VAULT_RT"',
+            '  cp -f "$SRC_RT"/* "$DST_RT"/ 2>/dev/null || true',
+            '  cp -f "$SRC_RT"/* "$VAULT_RT"/ 2>/dev/null || true',
+            'fi',
+            '"$EXE" >/dev/null 2>&1 &',
+            'rm -rf "$STAGE" "$SELF"',
+          ].join('\n');
+          await fs.promises.writeFile(scriptPath, shScript, 'utf-8');
+          spawnDetachedSh(scriptPath);
+          onProgress({ stage: 'restarting', percent: 100, message: 'Restarting Silverium...' });
+          setTimeout(() => app.quit(), 250);
+          return { ok: true };
+        }
+
         const scriptPath = path.join(getTempDir(), `silverium-apply-update-${Date.now()}.ps1`);
 
         const psScript = [
@@ -593,7 +699,7 @@ export async function installAppUpdate(
         setTimeout(() => app.quit(), 250);
         return { ok: true };
       } catch (hotErr) {
-        if (release.setupExe) {
+        if (IS_WINDOWS && release.setupExe) {
           onProgress({
             stage: 'downloading',
             percent: 10,

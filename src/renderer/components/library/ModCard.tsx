@@ -25,14 +25,17 @@ interface ModCardProps {
   onAutoFix: (mod: ModItem) => void;
 }
 
-function getFormatPill(format: ModItem['format']) {
+function getFormatPill(format: ModItem['format'], selectedVariant?: string) {
   switch (format) {
     case 'ue5-pak':
       return { label: 'UE5 PAK', tone: 'text-[#93ddfd] border-[#6ec8f5]/30' };
     case 'xxmi':
       return { label: 'XXMI', tone: 'text-[#f3d999] border-[#D4AF6A]/35' };
     case 'win64-asi':
-      return { label: 'PLUGIN', tone: 'text-[#fda4af] border-[#E26D6D]/35' };
+      return {
+        label: selectedVariant ? `ASI • ${selectedVariant.toUpperCase()}` : 'ASI / DLL',
+        tone: 'text-[#fda4af] border-[#E26D6D]/35',
+      };
     default:
       return { label: 'MOD', tone: 'text-[#ECEFF6] border-[rgba(215,224,242,0.18)]' };
   }
@@ -60,7 +63,7 @@ export function ModCard({
   } = useApp();
   const [nsfwRevealed, setNsfwRevealed] = useState(false);
 
-  const fmt = getFormatPill(mod.format);
+  const fmt = getFormatPill(mod.format, mod.selectedAsiVariant);
   const attrMeta = character ? ATTRIBUTE_META[character.attribute] : ATTRIBUTE_META.Neutral;
   const locChar = localizeChar(character);
   const isSuspended = Boolean(mod.enabled && mod.suspendedByMode);

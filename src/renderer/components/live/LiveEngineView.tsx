@@ -248,9 +248,10 @@ export function LiveEngineView() {
     }
   };
 
+  const pathSep = gameStatus.platform === 'linux' ? '/' : '\\';
   const engineIniPath = config?.ue5ConfigDir
-    ? `${config.ue5ConfigDir.replace(/[\\/]+$/, '')}\\Engine.ini`
-    : 'SilverPalace\\Saved\\Config\\WindowsClient\\Engine.ini';
+    ? `${config.ue5ConfigDir.replace(/[\\/]+$/, '')}${pathSep}Engine.ini`
+    : `SilverPalace${pathSep}Saved${pathSep}Config${pathSep}WindowsClient${pathSep}Engine.ini`;
 
   const reloadMode = config?.reloadKeyMode ?? 'postmessage';
   const autoReload = config?.autoReloadOnToggle ?? true;
@@ -627,7 +628,7 @@ export function LiveEngineView() {
                 <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3.5 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-[#ECEFF6]">
                     <Cpu className="h-3.5 w-3.5 text-[#D4AF6A]" />
-                    <span>Win32 Mode</span>
+                    <span>{gameStatus.platform === 'linux' ? 'Wine IPC / Key Mode' : 'Win32 Mode'}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button

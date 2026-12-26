@@ -65,13 +65,36 @@ See [CHANGELOG.md](CHANGELOG.md) for v2.0.0 live `.pak` outfit swapping details 
 - **Open-source runtime.** The C++20 runtime lives in `native/SilveriumRuntime` and compiles via GitHub Actions.
 - **Strict network boundary.** Silverium only connects to `gamebanana.com`, `github.com` / `raw.githubusercontent.com`, and `reshade.me` when you choose to install ReShade. It collects zero analytics or telemetry.
 
+## Linux support (Wine / Proton)
+
+Silverium runs natively on Linux and manages Silver Palace inside your Wine or Proton prefix:
+
+- **Automatic Wine / Proton prefix discovery:** Scans Steam `compatdata`, Lutris, Heroic, Bottles, `~/.wine`, and `~/Games` (or use **Settings → Locate Game Folder**).
+- **Multi-runner support:** Auto-detects and launches via Steam / Proton (GE-Proton, Proton-CachyOS, Proton Experimental), `umu-run`, Lutris, Heroic, Bottles, system Wine, or a custom shell command.
+- **Automatic `winmm.dll` override:** Launching from Silverium in **Modded** mode automatically sets `WINEDLLOVERRIDES="winmm=n,b"` so Wine loads `winmm.dll` → `SilveriumRuntime.asi`. If you launch directly from the Steam UI, add `WINEDLLOVERRIDES="winmm=n,b" %command%` to your Steam Launch Options.
+- **Cross-Wine live hot-swapping & key delivery:** `SilveriumRuntime.asi` exposes an authenticated loopback TCP bridge (`127.0.0.1`) alongside the Windows named pipe so in-game `.pak` hot-mounting and toggle hotkeys work across Wine/Proton and Wayland.
+- **Native Linux integration:** `/proc`-based game & module detection, zero-copy directory symlinks for XXMI, Linux Discord/Vesktop Unix IPC sockets, and AppImage / `tar.gz` packaging.
+
 ## Build from source
+
+### Windows
 
 ```powershell
 npm install
 npm run typecheck
 npm run build
 npm run dist:win
+```
+
+### Linux
+
+```bash
+npm install
+npm run typecheck
+npm run build
+npm run dist:linux
+# Optional: cross-compile SilveriumRuntime.asi on Linux (requires cmake, ninja, llvm-mingw or mingw-w64)
+npm run build:runtime:linux
 ```
 
 ## Community and support
