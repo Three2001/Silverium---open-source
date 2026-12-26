@@ -21,7 +21,7 @@ try {
 }
 
 const RELEASES_API_URL =
-  'https://api.github.com/repos/Wolfkid200444/Silverium---open-source/releases/latest';
+  'https://api.github.com/repos/Three2001/Silverium---open-source/releases/latest';
 
 interface GitHubAsset {
   name?: string;
@@ -475,7 +475,13 @@ export async function installAppUpdate(
       const elf = Buffer.alloc(4);
       fs.readSync(fd, elf, 0, 4, 0);
       fs.closeSync(fd);
-      if (stat.size < 1_000_000 || elf[0] !== 0x7f || elf[1] !== 0x45 || elf[2] !== 0x4c || elf[3] !== 0x46) {
+      if (
+        stat.size < 1_000_000 ||
+        elf[0] !== 0x7f ||
+        elf[1] !== 0x45 ||
+        elf[2] !== 0x4c ||
+        elf[3] !== 0x46
+      ) {
         throw new Error('Downloaded AppImage failed ELF integrity check.');
       }
 

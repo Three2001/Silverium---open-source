@@ -216,16 +216,16 @@ test('inspectWin64AsiLayout detects multi-variant ASI folders cleanly', () => {
   });
 });
 
-test('Security invariants: fork releases URL and authenticated loopback TCP bridge', () => {
+test('Security invariants: upstream releases URL and authenticated loopback TCP bridge', () => {
   const updaterSrc = fs.readFileSync(
     path.resolve(__dirname, '../electron/services/appUpdater.ts'),
     'utf-8'
   );
   assert.match(
     updaterSrc,
-    /https:\/\/api\.github\.com\/repos\/Wolfkid200444\/Silverium---open-source\/releases\/latest/
+    /https:\/\/api\.github\.com\/repos\/Three2001\/Silverium---open-source\/releases\/latest/
   );
-  assert.doesNotMatch(updaterSrc, /Three2001/i);
+  assert.doesNotMatch(updaterSrc, /Wolfkid200444/i);
 
   const cppSrc = fs.readFileSync(
     path.resolve(__dirname, '../native/SilveriumRuntime/SilveriumRuntime.cpp'),
