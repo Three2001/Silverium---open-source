@@ -25,6 +25,7 @@ import {
   Sparkles,
   Terminal,
   Wand2,
+  Wrench,
 } from 'lucide-react';
 import type {
   LaunchTarget,
@@ -175,12 +176,14 @@ const LINUX_RUNNER_OPTIONS: Array<{
 
 export function SettingsView() {
   const {
+    t,
     config,
     updateConfig,
     gameStatus,
     refreshLibrary,
     handleSetModdingMode,
     handleDeployPakRuntime,
+    handleFullRepair,
     handleSyncCloudDb,
     openSupportModal,
     setTransparencyOpen,
@@ -210,6 +213,7 @@ export function SettingsView() {
   const [savingPaths, setSavingPaths] = useState(false);
   const [generatingFolders, setGeneratingFolders] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
+  const [runningRepair, setRunningRepair] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
 
   const applyConfigToDrafts = (cfg: SilveriumConfig) => {
@@ -460,6 +464,28 @@ export function SettingsView() {
                 <Compass className="h-3.5 w-3.5" />
               )}
               Locate Game Folder (1-Click)
+            </button>
+
+            <button
+              type="button"
+              disabled={runningRepair}
+              onClick={async () => {
+                setRunningRepair(true);
+                try {
+                  await handleFullRepair();
+                } finally {
+                  setRunningRepair(false);
+                }
+              }}
+              title={t('fullRepairDesc')}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#161820] border border-[#e5c17b]/45 px-3.5 py-2 text-xs font-semibold text-[#f3d999] hover:bg-[#e5c17b]/18 disabled:opacity-60 transition-colors"
+            >
+              {runningRepair ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Wrench className="h-3.5 w-3.5 text-[#e5c17b]" />
+              )}
+              {runningRepair ? t('fullRepairRunning') : t('fullRepairBtn')}
             </button>
 
             <button

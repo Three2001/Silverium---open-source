@@ -6,6 +6,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { path7za } from '7zip-bin';
 import type {
+  FullRepairReport,
   GameLiveStatus,
   LaunchTarget,
   PakLoaderDiagnosticCode,
@@ -15,6 +16,7 @@ import type {
 } from '../../src/shared/types';
 import {
   copyFileWithElevation,
+  detectSilverPalacePaths,
   discoverBoundSilverPalaceGameRoots,
   ensureDirSync,
   getBundled7zPath,
@@ -1534,6 +1536,263 @@ export async function deployBundledPakRuntime(
     switchedGamePath,
     defenderExcluded: deployRes.defenderExcluded,
     smartAppControlBlocked,
+  };
+}
+
+function measureDirPakBytesSync(dirPath: string): number {
+  let total = 0;
+  try {
+    if (!fs.existsSync(dirPath)) return 0;
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const full = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        total += measureDirPakBytesSync(full);
+      } else if (entry.isFile() && /\.(pak|utoc|ucas)$/i.test(entry.name)) {
+        try {
+          total += fs.statSync(full).size;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return total;
+}
+
+function resolveBestActiveGameRootForRepair(cfg: SilveriumConfig): {
+  win64Path?: string;
+  switchedFrom?: string;
+} {
+  const candidates = new Map<string, number>();
+  const addWin64 = (win64Dir: string | null | undefined, bonus: number) => {
+    if (!win64Dir) return;
+    const resolved = path.resolve(win64Dir);
+    if (!fs.existsSync(path.join(resolved, `${SHIPPING_PROCESS_NAME}.exe`))) return;
+    const key = resolved.toLowerCase();
+    const gameRoot = path.resolve(resolved, '..', '..', '..');
+    const contentPakBytes = measureDirPakBytesSync(path.join(gameRoot, 'SilverPalace', 'Content', 'Paks'));
+    const persistentPakBytes = measureDirPakBytesSync(
+      path.join(gameRoot, 'SilverPalace', 'Saved', 'PersistentDownloadDir')
+    );
+    const sizeGbScore = Math.min(500, Math.round((contentPakBytes + persistentPakBytes) / (1024 * 1024 * 100)));
+    const prev = candidates.get(key) ?? -1;
+    const total = bonus + sizeGbScore;
+    if (total > prev) {
+      candidates.set(key, total);
+    }
+  };
+
+  addWin64(cfg.win64PluginsPath, 100);
+  if (runningProcessMismatchPath) addWin64(runningProcessMismatchPath, 2000);
+  if (lastObservedMismatchWin64) addWin64(lastObservedMismatchWin64, 1500);
+
+  if (IS_WINDOWS) {
+    for (const root of discoverBoundSilverPalaceGameRoots(cfg.launcherPath ? [cfg.launcherPath] : [])) {
+      addWin64(path.join(root, 'SilverPalace', 'Binaries', 'Win64'), 1000);
+    }
+    const detected = detectSilverPalacePaths(cfg);
+    addWin64(detected.win64PluginsPath, 250);
+  }
+
+  let bestKey: string | undefined;
+  let bestScore = -1;
+  for (const [k, score] of candidates.entries()) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestKey = k;
+    }
+  }
+  if (!bestKey) return { win64Path: cfg.win64PluginsPath };
+
+  const currentLower = cfg.win64PluginsPath ? path.resolve(cfg.win64PluginsPath).toLowerCase() : '';
+  if (bestKey !== currentLower) {
+    return { win64Path: bestKey, switchedFrom: cfg.win64PluginsPath };
+  }
+  return { win64Path: cfg.win64PluginsPath };
+}
+
+async function forceCloseLauncherAndGameProcesses(): Promise<number> {
+  const baseRes = await forceCloseSilverPalaceProcesses();
+  let closed = baseRes.closedCount || 0;
+
+  if (IS_WINDOWS) {
+    const script = `
+$count = 0
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+  ($_.Name -match '^(Launcher|hesdk_monitor)\\.exe$') -and ($_.ExecutablePath -match 'SilverPalaceLauncher')
+} | ForEach-Object {
+  try {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    $count++
+  } catch {}
+}
+Write-Output $count
+`;
+    try {
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(script)],
+        { windowsHide: true, timeout: 6000 }
+      );
+      closed += Number.parseInt(stdout.trim(), 10) || 0;
+    } catch {
+      // ignore non-fatal launcher close errors
+    }
+  }
+  return closed;
+}
+
+function checkVcRedistPresentSync(): boolean {
+  if (!IS_WINDOWS) return true;
+  const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+  return (
+    fs.existsSync(path.join(sys32, 'vcruntime140.dll')) &&
+    fs.existsSync(path.join(sys32, 'msvcp140.dll'))
+  );
+}
+
+export async function fullRepairSilverium(cfgInput?: SilveriumConfig): Promise<FullRepairReport> {
+  const steps: string[] = [];
+  const warnings: string[] = [];
+  let cfg = cfgInput || loadConfig();
+
+  // 1) Force close stuck game & Official Launcher tray sweepers.
+  const closedProcesses = await forceCloseLauncherAndGameProcesses();
+  steps.push(
+    closedProcesses > 0
+      ? `Closed ${closedProcesses} stuck game/launcher process(es).`
+      : 'Verified no stuck game or launcher processes are running.'
+  );
+
+  // 2) Disambiguate dual installs (empty stub vs real game directory).
+  const best = resolveBestActiveGameRootForRepair(cfg);
+  let switchedGamePath: string | undefined;
+  if (best.win64Path && best.switchedFrom !== undefined) {
+    cfg = locateGameRoot(best.win64Path);
+    switchedGamePath = cfg.win64PluginsPath;
+    runningProcessMismatchPath = null;
+    lastObservedMismatchWin64 = null;
+    steps.push(`Switched active game folder to "${cfg.win64PluginsPath}".`);
+  } else if (cfg.win64PluginsPath) {
+    steps.push(`Verified active game folder at "${cfg.win64PluginsPath}".`);
+  }
+
+  // 3) Ensure Modded (Hybrid) mode is enabled so pak loader runs.
+  if ((cfg.moddingMode || 'hybrid') !== 'hybrid') {
+    cfg = saveConfig({ moddingMode: 'hybrid', lastModdedMode: 'hybrid' });
+    steps.push('Switched active mode to Modded (Hybrid).');
+  }
+
+  // 4) Remove conflicting third-party proxy DLLs that collide with winmm.dll.
+  if (cfg.win64PluginsPath && fs.existsSync(cfg.win64PluginsPath)) {
+    const extraConflicts = ['dinput8.dll', 'dwmapi.dll', 'dsound.dll'];
+    for (const conflict of extraConflicts) {
+      const target = path.join(cfg.win64PluginsPath, conflict);
+      if (fs.existsSync(target)) {
+        try {
+          await removePathWithElevation(target);
+          steps.push(`Removed conflicting loader proxy "${conflict}".`);
+        } catch {
+          warnings.push(`Could not remove "${conflict}" from Binaries\\Win64.`);
+        }
+      }
+    }
+  }
+
+  // 5) Freshly re-sync Runtime Vault + redeploy winmm.dll & SilveriumRuntime.asi with hash check.
+  syncBundledRuntimeToVaultSync(true);
+  vaultAssetCache.clear();
+  const deployRes = await deployBundledPakRuntime(cfg, {
+    forceCloseGame: false,
+    fullRepair: true,
+  });
+
+  if (deployRes.ok) {
+    steps.push('Verified winmm.dll and SilveriumRuntime.asi SHA-256 hashes in Binaries\\Win64.');
+    steps.push('Rebuilt same-volume hardlink shield and refreshed Win64 permissions.');
+  } else {
+    warnings.push(deployRes.error || 'Runtime redeployment failed.');
+  }
+
+  // 6) Add Windows Defender exclusion for Runtime Vault as well.
+  let defenderExcluded = Boolean(deployRes.defenderExcluded);
+  if (IS_WINDOWS && deployRes.ok) {
+    const vaultDir = getRuntimeVaultDir();
+    try {
+      const esc = (p: string) => p.replace(/'/g, "''");
+      const cmd = `Add-MpPreference -ExclusionPath '${esc(vaultDir)}' -ErrorAction Stop`;
+      await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(cmd)],
+        { windowsHide: true, timeout: 4000 }
+      );
+      defenderExcluded = true;
+      steps.push('Verified Windows Security exclusions for Binaries\\Win64 and Runtime Vault.');
+    } catch {
+      if (defenderExcluded) {
+        steps.push('Added Windows Security exclusion for Binaries\\Win64.');
+      } else {
+        warnings.push(
+          'Could not add automatic Windows Security exclusion. Add Binaries\\Win64 manually if antivirus removes .asi files.'
+        );
+      }
+    }
+  }
+
+  // 7) Linux Wine/Proton direct user.reg DllOverrides repair.
+  let wineOverridesApplied: boolean | undefined;
+  if (IS_LINUX) {
+    const prefix =
+      cfg.linuxRunner?.winePrefix ||
+      inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+      inferWinePrefixFromPath(cfg.launcherPath);
+    if (prefix) {
+      const ov = await applyWinePrefixDllOverrides(
+        prefix,
+        ['winmm'],
+        cfg.linuxRunner?.protonOrWineBinary
+      );
+      wineOverridesApplied = ov.ok;
+      if (ov.ok) {
+        steps.push('Updated Wine/Proton user.reg DllOverrides for winmm=native,builtin.');
+      } else {
+        warnings.push(ov.error || 'Could not update Wine prefix DllOverrides.');
+      }
+    }
+  }
+
+  // 8) Environment health checks.
+  const vcRedistPresent = checkVcRedistPresentSync();
+  if (!vcRedistPresent) {
+    warnings.push(
+      'Microsoft Visual C++ 2015-2022 (x64) runtime was not found in System32. Install vc_redist.x64.exe if third-party .asi plugins fail to load.'
+    );
+  }
+  const smartAppControlBlocked = Boolean(deployRes.smartAppControlBlocked);
+  if (smartAppControlBlocked) {
+    warnings.push(
+      'Windows Smart App Control is enforced and blocks unsigned .dll/.asi loaders. Turn it off in Windows Security -> App & browser control.'
+    );
+  }
+
+  const finalStatus = getPakLoaderStatus(cfg);
+  return {
+    ok: deployRes.ok,
+    closedProcesses,
+    switchedGamePath,
+    activeWin64Path: cfg.win64PluginsPath,
+    runtimeVerified: deployRes.ok,
+    defenderExcluded,
+    wineOverridesApplied,
+    vcRedistPresent,
+    smartAppControlBlocked,
+    restagedModsCount: 0,
+    steps,
+    warnings,
+    status: finalStatus,
+    error: deployRes.error,
   };
 }
 

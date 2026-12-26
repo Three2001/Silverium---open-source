@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.2.0',
+  version: '2.3.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.0',
+    date: '2026-12-26',
+    title: 'DLSS 5 Pre-SR Neural Mode, Expanded ReShade Shaders, 1-Click Full Repair & Russian Fix',
+    highlights: [
+      'DLSS 5 Pre-SR Neural Rendering Toggle & Hover Preview: Switch between Standard OptiScaler and DLSS 5 Pre-SR Neural (Skynizz/optiscaler-dlss5) inside Filters & FPS. Choose Quality (1x), Performance (2x), or Ultra FPS (x8) cadences with Natural, Default, or Cinematic styles, import and auto-back up nvngx_dlssnr.dll safely in the vault, and compare results live with the hover and drag split preview.',
+      'ReShade Shader Repair, Expanded Packs & Simple Preset Names: Added missing CeeJayDK/SweetFX alongside qUINT, AstrayFX, OtisFX, Legacy, and core ReShade slim (applied last so ReShade 6.x headers stay intact). Fixed preset technique names to ContrastAdaptiveSharpen@CAS.fx, renamed built-in presets to simple single-word names (Rose, Gold, Sunset, Crisp, Vivid, Noir, Soft, Cinema, HDR, Dream), and migrated legacy .ini names automatically.',
+      '1-Click Full Silverium Repair: Added a Full Silverium Repair button in Pak Loader, Settings, and the bottom status bar on standby. It closes stuck game and launcher processes, picks the active install across dual folders, removes conflicting proxy DLLs, verifies winmm.dll and SilveriumRuntime.asi SHA-256 hashes, updates Windows Security exclusions and Linux Wine user.reg overrides, checks VC++ runtime and Smart App Control, and re-stages active mods.',
+      'Russian Language Switcher Fix: Fixed the RU / Русский selector reverting to English on reload by validating against LANGUAGE_OPTIONS in AppContext, and added Russian and CJK translations for all new presets, DLSS 5 options, and repair labels.',
+    ],
+  },
   {
     version: '2.2.0',
     date: '2026-12-25',

@@ -13,6 +13,12 @@ export const LANGUAGE_OPTIONS: Array<{
   { id: 'ru', badge: 'RU', label: 'Русский', gameTitle: 'Silver Palace' },
 ];
 
+const SUPPORTED_LANGUAGE_IDS = new Set<string>(LANGUAGE_OPTIONS.map((opt) => opt.id));
+
+export function isSupportedLanguage(value: unknown): value is AppLanguage {
+  return typeof value === 'string' && SUPPORTED_LANGUAGE_IDS.has(value);
+}
+
 export function detectDefaultLanguage(): AppLanguage {
   if (typeof navigator === 'undefined') return 'en';
   const raw = (navigator.language || '').toLowerCase();
@@ -268,6 +274,24 @@ const EN_STRINGS = {
   modDescription: 'Description & Notes',
   replaceInstalledMod: 'Update & Replace Installed',
   installAsSeparate: 'Install as Separate Copy',
+  fullRepairBtn: 'Full Silverium Repair',
+  fullRepairShort: 'Full Repair',
+  fullRepairDesc:
+    'Closes stuck game and launcher processes, checks the real game install folder, refreshes winmm.dll and SilveriumRuntime.asi, updates exclusions, and re-stages active mods.',
+  fullRepairRunning: 'Running Full Repair...',
+  fullRepairSuccess: 'Full repair complete. Pak Loader is armed and ready.',
+  optiModeStandard: 'Standard OptiScaler',
+  optiModeStandardDesc: 'Classic DLSS, FSR 4.1 / 3.1, and XeSS 3.0 upscaling for all GPUs.',
+  optiModeDlss5: 'DLSS 5 (Pre-SR Neural)',
+  optiModeDlss5Desc:
+    'Low-cost Pre-Super Resolution neural relighting, micro-detail, and anti-flicker cache for RTX GPUs.',
+  dlss5PresetLabel: 'Pre-SR Cadence',
+  dlss5StyleLabel: 'Neural Style',
+  dlss5ModelReadyLabel: 'DLSS 5 Model Ready',
+  dlss5ModelMissingLabel: 'Select nvngx_dlssnr.dll',
+  dlss5ModelHint:
+    'Select your NVIDIA nvngx_dlssnr.dll once to activate in-game DLSS 5 Neural Rendering (Insert menu / F6 compare).',
+  hoverOrDragToCompare: 'Hover or drag across the preview to compare',
 };
 
 export type TranslationKeys = keyof typeof EN_STRINGS;
@@ -509,6 +533,23 @@ const ZH_STRINGS: TranslationDict = {
   modDescription: '模组说明与备注',
   replaceInstalledMod: '覆盖更新已安装模组',
   installAsSeparate: '另存为独立版本',
+  fullRepairBtn: '全面修复 Silverium',
+  fullRepairShort: '全面修复',
+  fullRepairDesc:
+    '强制结束残留游戏与启动器进程，校验真实游戏目录，刷新 winmm.dll 与 SilveriumRuntime.asi，更新安全排除项并重新挂载已启用模组。',
+  fullRepairRunning: '正在全面修复...',
+  fullRepairSuccess: '全面修复完成，Pak 加载器已就绪。',
+  optiModeStandard: '标准 OptiScaler',
+  optiModeStandardDesc: '适用于所有显卡的经典 DLSS、FSR 4.1 / 3.1 与 XeSS 3.0 超分方案。',
+  optiModeDlss5: 'DLSS 5 (Pre-SR 神经渲染)',
+  optiModeDlss5Desc: '面向 RTX 显卡的低开销 Pre-SR 神经重打光、细节增强与防闪烁缓存方案。',
+  dlss5PresetLabel: 'Pre-SR 刷新频率',
+  dlss5StyleLabel: '神经渲染风格',
+  dlss5ModelReadyLabel: 'DLSS 5 模型已就绪',
+  dlss5ModelMissingLabel: '选择 nvngx_dlssnr.dll',
+  dlss5ModelHint:
+    '选择一次 NVIDIA nvngx_dlssnr.dll 即可启用局内 DLSS 5 神经渲染（Insert 菜单 / F6 对比）。',
+  hoverOrDragToCompare: '悬停或拖动预览图进行对比',
 };
 
 const JA_STRINGS: TranslationDict = {
@@ -747,6 +788,23 @@ const JA_STRINGS: TranslationDict = {
   modDescription: '説明・作者ノート',
   replaceInstalledMod: '導入済みModを上書き更新',
   installAsSeparate: '別バリエーションとして導入',
+  fullRepairBtn: 'Silverium 完全修復',
+  fullRepairShort: '完全修復',
+  fullRepairDesc:
+    'ゲームとランチャーの残留プロセスを終了し、正しいインストール先を検証して winmm.dll と SilveriumRuntime.asi を再配置し、除外設定とModを再適用します。',
+  fullRepairRunning: '完全修復を実行中...',
+  fullRepairSuccess: '完全修復が完了しました。Pakローダーの準備が整っています。',
+  optiModeStandard: '標準 OptiScaler',
+  optiModeStandardDesc: 'すべてのGPU向けの基本DLSS、FSR 4.1 / 3.1、XeSS 3.0アップスケーリング。',
+  optiModeDlss5: 'DLSS 5 (Pre-SR ニューラル)',
+  optiModeDlss5Desc: 'RTX GPU向けの低負荷Pre-SRニューラルリライティング、細部強化、フリッカー抑制キャッシュ。',
+  dlss5PresetLabel: 'Pre-SR 間隔',
+  dlss5StyleLabel: 'ニューラルスタイル',
+  dlss5ModelReadyLabel: 'DLSS 5 モデル準備完了',
+  dlss5ModelMissingLabel: 'nvngx_dlssnr.dll を選択',
+  dlss5ModelHint:
+    'NVIDIA nvngx_dlssnr.dll を一度選択するとゲーム内DLSS 5ニューラルレンダリングが有効になります（Insert / F6比較）。',
+  hoverOrDragToCompare: 'プレビュー上をホバーまたはドラッグして比較',
 };
 
 const KO_STRINGS: TranslationDict = {
@@ -985,6 +1043,23 @@ const KO_STRINGS: TranslationDict = {
   modDescription: '모드 설명 및 노트',
   replaceInstalledMod: '설치된 모드 덮어쓰기 업데이트',
   installAsSeparate: '별도 사본으로 설치',
+  fullRepairBtn: 'Silverium 전체 복구',
+  fullRepairShort: '전체 복구',
+  fullRepairDesc:
+    '게임 및 런처 잔여 프로세스를 종료하고 실제 게임 경로를 검증한 뒤 winmm.dll, SilveriumRuntime.asi, 보안 예외 및 활성 모드를 다시 배치합니다.',
+  fullRepairRunning: '전체 복구 실행 중...',
+  fullRepairSuccess: '전체 복구가 완료되었습니다. Pak 로더가 준비되었습니다.',
+  optiModeStandard: '표준 OptiScaler',
+  optiModeStandardDesc: '모든 GPU를 위한 기본 DLSS, FSR 4.1 / 3.1 및 XeSS 3.0 업스케일링입니다.',
+  optiModeDlss5: 'DLSS 5 (Pre-SR 뉴럴)',
+  optiModeDlss5Desc: 'RTX GPU용 저부하 Pre-SR 뉴럴 리라이팅, 디테일 강화 및 플리커 방지 캐시입니다.',
+  dlss5PresetLabel: 'Pre-SR 주기',
+  dlss5StyleLabel: '뉴럴 스타일',
+  dlss5ModelReadyLabel: 'DLSS 5 모델 준비됨',
+  dlss5ModelMissingLabel: 'nvngx_dlssnr.dll 선택',
+  dlss5ModelHint:
+    'NVIDIA nvngx_dlssnr.dll을 한 번 선택하면 게임 내 DLSS 5 뉴럴 렌더링이 활성화됩니다 (Insert 메뉴 / F6 비교).',
+  hoverOrDragToCompare: '미리보기 위에 마우스를 올리거나 드래그해 비교',
 };
 
 const RU_STRINGS: TranslationDict = {
@@ -1225,6 +1300,23 @@ const RU_STRINGS: TranslationDict = {
   modDescription: 'Описание и заметки',
   replaceInstalledMod: 'Обновить и заменить',
   installAsSeparate: 'Установить отдельной копией',
+  fullRepairBtn: 'Полное восстановление Silverium',
+  fullRepairShort: 'Починить',
+  fullRepairDesc:
+    'Закрывает зависшие процессы игры и лаунчера, проверяет реальную папку игры, обновляет winmm.dll и SilveriumRuntime.asi, добавляет исключения и заново применяет моды.',
+  fullRepairRunning: 'Выполняется восстановление...',
+  fullRepairSuccess: 'Восстановление завершено. Pak-загрузчик готов к работе.',
+  optiModeStandard: 'Стандартный OptiScaler',
+  optiModeStandardDesc: 'Классический апскейлинг DLSS, FSR 4.1 / 3.1 и XeSS 3.0 для любых видеокарт.',
+  optiModeDlss5: 'DLSS 5 (Pre-SR Neural)',
+  optiModeDlss5Desc: 'Нейросетевой свет Pre-SR, детализация и кеш против мерцания для видеокарт RTX.',
+  dlss5PresetLabel: 'Частота Pre-SR',
+  dlss5StyleLabel: 'Стиль Neural',
+  dlss5ModelReadyLabel: 'Модель DLSS 5 готова',
+  dlss5ModelMissingLabel: 'Выбрать nvngx_dlssnr.dll',
+  dlss5ModelHint:
+    'Выберите файл NVIDIA nvngx_dlssnr.dll один раз для запуска DLSS 5 Neural Rendering в игре (Insert / F6).',
+  hoverOrDragToCompare: 'Наведите курсор или потяните для сравнения',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDict> = {

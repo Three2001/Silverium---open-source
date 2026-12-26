@@ -14,10 +14,13 @@ import {
 } from 'lucide-react';
 import type {
   AppLanguage,
+  Dlss5PreSrPreset,
+  Dlss5Style,
   GraphicsEnhancerConfig,
   GraphicsEnhancerStatus,
   GraphicsInstallProgress,
   GraphicsPresetItem,
+  OptiScalerVariant,
   UpscalerBackend,
 } from '../../../shared/types';
 import type { TranslationKeys } from '../../../shared/i18n';
@@ -42,140 +45,224 @@ const PRESET_I18N: Record<
   string,
   Partial<Record<AppLanguage, { name: string; desc: string; bestFor: string }>>
 > = {
-  'warm-rose': {
+  rose: {
     zh: {
-      name: '暖粉玫瑰 (Warm Rose)',
-      desc: '柔和玫瑰色调搭配柔光泛光与细腻锐化，让角色肤色呈现通透红润光泽，街景更具温暖氛围。',
+      name: '玫瑰',
+      desc: '柔和玫瑰色调搭配柔光泛光与细腻锐化，让肤色更通透，街景更温暖。',
       bestFor: '全场景通用',
     },
     ja: {
-      name: 'ウォームローズ',
-      desc: '温かみのあるローズ色調とソフトブルーム・繊細なシャープ化で肌と街並みを華やかに演出します。',
+      name: 'ローズ',
+      desc: '温かみのあるローズ色調とソフトブルーム、繊細なシャープ化で肌と街並みを華やかに整えます。',
       bestFor: 'オールラウンド',
     },
     ko: {
-      name: '웜 로즈 (Warm Rose)',
-      desc: '따뜻한 로즈 색감 보정과 은은한 블룸, 섬세한 샤프닝으로 피부 톤과 거리를 화사하게 연출합니다.',
+      name: '로즈',
+      desc: '따뜻한 로즈 색감과 은은한 블룸, 섬세한 샤프닝으로 피부 톤과 거리를 화사하게 연출합니다.',
       bestFor: '올라운드',
     },
+    ru: {
+      name: 'Роза',
+      desc: 'Тёплая розовая цветокоррекция, мягкий bloom и деликатная резкость для кожи и улиц.',
+      bestFor: 'Универсальный',
+    },
   },
-  'victorian-gold': {
+  gold: {
     zh: {
-      name: '维多利亚鎏金',
-      desc: '白银之城标志性暖金高光与深邃建筑暗部对比，大幅提升石板路与服饰材质细节。',
+      name: '鎏金',
+      desc: '暖金高光与深邃暗部对比，增强石板路与服饰纹理细节。',
       bestFor: '城市探索',
     },
     ja: {
-      name: 'ヴィクトリアン・ゴールド',
-      desc: '真鍮色のハイライトと重厚な陰影コントラストで、石畳や衣装の質感を際立たせます。',
+      name: 'ゴールド',
+      desc: '真鍮色のハイライトと重厚な陰影で、石畳や衣装の質感を際立たせます。',
       bestFor: '街探索',
     },
     ko: {
-      name: '빅토리안 골드',
-      desc: '황동빛 하이라이트와 깊이 있는 그림자 대비로 건축물과 의상 디테일을 선명하게 살려줍니다.',
+      name: '골드',
+      desc: '황동빛 하이라이트와 깊은 그림자 대비로 건축물과 의상 디테일을 선명하게 살립니다.',
       bestFor: '도시 탐험',
     },
+    ru: {
+      name: 'Золото',
+      desc: 'Латунные блики, глубокие тени и чёткая детализация брусчатки и костюмов.',
+      bestFor: 'Прогулки по городу',
+    },
   },
-  'neural-sunset': {
+  sunset: {
     zh: {
-      name: '神经落日重打光',
-      desc: '浓郁黄金时刻 HDR 氛围光效与高光泛光，呈现次世代光影质感。',
-      bestFor: '黄昏与摄影',
+      name: '落日',
+      desc: '浓郁黄金时刻 HDR 氛围光效与高光泛光，适合黄昏与摄影。',
+      bestFor: '黄昏与截图',
     },
     ja: {
-      name: 'ニューラル・サンセット',
-      desc: '黄金色のHDRリライティングと大気ブルームでドラマチックな夕景を描き出します。',
+      name: 'サンセット',
+      desc: '黄金色のHDRライティングと大気ブルームで夕景を印象的に演出します。',
       bestFor: '夕景・撮影',
     },
     ko: {
-      name: '뉴럴 선셋 리라이트',
-      desc: '풍부한 골든아워 HDR 조명과 대기 블룸 효과로 차세대 광원 분위기를 연출합니다.',
-      bestFor: '노을 & 스크린샷',
+      name: '선셋',
+      desc: '풍부한 골든아워 HDR 조명과 대기 블룸 효과로 노을 분위기를 강조합니다.',
+      bestFor: '노을과 스크린샷',
+    },
+    ru: {
+      name: 'Закат',
+      desc: 'Золотистый HDR-свет, атмосферный bloom и сбалансированный контраст для закатных кадров.',
+      bestFor: 'Закат и скрины',
     },
   },
-  'crisp-sharpen': {
+  crisp: {
     zh: {
-      name: '原色超清锐化',
-      desc: '零偏色抗锯齿与自适应锐化，彻底消除虚幻 5 超分模糊，保持原版色彩。',
+      name: '清晰',
+      desc: '原色抗锯齿与自适应锐化，消除虚幻 5 超分模糊，不改变原版色彩。',
       bestFor: '高帧率战斗',
     },
     ja: {
-      name: 'クリスタル・シャープ',
-      desc: '色味を変えずにUE5特有のぼやけを除去する軽量シャープ＆アンチエイリアス設定。',
-      bestFor: '戦闘・高FPS',
+      name: 'クリア',
+      desc: '色味を変えずにUE5特有のぼやけを抑える軽量シャープ＆AA設定。',
+      bestFor: '高FPS・戦闘',
     },
     ko: {
-      name: '크리스탈 네이티브 선명화',
-      desc: '원본 색감을 유지하면서 UE5 업스케일링 흐림만 깔끔하게 제거하는 초경량 프리셋.',
-      bestFor: '전투 & 고프레임',
+      name: '선명',
+      desc: '원본 색감을 유지하며 UE5 업스케일링 흐림만 제거하는 초경량 프리셋.',
+      bestFor: '고프레임 전투',
+    },
+    ru: {
+      name: 'Чёткий',
+      desc: 'Чистое сглаживание и адаптивная резкость без искажения родных цветов UE5.',
+      bestFor: 'Высокий FPS',
     },
   },
-  'bright-anime': {
+  vivid: {
     zh: {
-      name: '鲜亮二次元',
-      desc: '提亮中间调与服装色彩饱和度，强化角色轮廓线条表现。',
+      name: '鲜亮',
+      desc: '提亮中间调与服装色彩饱和度，让角色轮廓更加突出。',
       bestFor: '角色展示',
     },
     ja: {
-      name: 'セルシェード・ポップ',
-      desc: '明るい中間調と鮮やかな彩度でキャラクター衣装と輪郭をくっきり見せます。',
+      name: 'ビビッド',
+      desc: '明るい中間調と鮮やかな彩度でキャラクター衣装を引き立てます。',
       bestFor: 'キャラ鑑賞',
     },
     ko: {
-      name: '셀 셰이드 팝',
-      desc: '화사한 중간 톤과 선명한 채도로 캐릭터 의상과 외곽선을 또렷하게 강조합니다.',
+      name: '비비드',
+      desc: '화사한 중간 톤과 선명한 채도로 캐릭터 의상을 또렷하게 강조합니다.',
       bestFor: '캐릭터 감상',
     },
+    ru: {
+      name: 'Яркий',
+      desc: 'Выразительные средние тона и насыщенные цвета костюмов для показа персонажей.',
+      bestFor: 'Скины персонажей',
+    },
   },
-  'silvernia-noir': {
+  noir: {
     zh: {
-      name: '银城侦探黑色电影',
-      desc: '冷冽月光银色调与哥特暗部层次，专为夜间推理与剧情探索打造。',
+      name: '夜影',
+      desc: '冷冽月光银色调与深邃暗部层次，适合夜间与剧情场景。',
       bestFor: '夜景与剧情',
     },
     ja: {
-      name: '探偵ノワール',
-      desc: '冷ややかな月光シルバーと重厚なシャドウで夜のシルバニアを引き立てます。',
+      name: 'ノワール',
+      desc: '冷ややかな月光シルバーと重厚なシャドウで夜のシーンを引き立てます。',
       bestFor: '夜景・ストーリー',
     },
     ko: {
-      name: '디텍티브 느와르',
-      desc: '차가운 달빛 실버 톤과 묵직한 그림자로 밤거리와 추리 스토리에 몰입감을 더합니다.',
-      bestFor: '야경 & 스토리',
+      name: '느와르',
+      desc: '차가운 달빛 톤과 묵직한 그림자로 야경과 스토리에 몰입감을 더합니다.',
+      bestFor: '야경과 스토리',
+    },
+    ru: {
+      name: 'Нуар',
+      desc: 'Глубокие тени, холодные серебристые тона и мягкая виньетка для ночных сцен.',
+      bestFor: 'Ночь и сюжет',
     },
   },
-  'porcelain-portrait': {
+  soft: {
     zh: {
-      name: '凝脂人像摄影棚',
-      desc: '柔化面部高光过渡并精准锐化眼眸与发丝，适合近景角色特写。',
+      name: '柔光',
+      desc: '柔化面部高光过渡并精准锐化眼眸与发丝，适合近景人像。',
       bestFor: '近景人像',
     },
     ja: {
-      name: 'ポーセリン・スタジオ',
+      name: 'ソフト',
       desc: '柔らかなハイライト拡散と瞳・髪の繊細なシャープ化で近接撮影に最適です。',
       bestFor: 'ポートレート',
     },
     ko: {
-      name: '포슬린 스튜디오',
-      desc: '부드러운 하이라이트 확산과 눈매·머리카락 디테일 보정으로 클로즈업 촬영에 최적화되었습니다.',
-      bestFor: '클로즈업 인물',
+      name: '소프트',
+      desc: '부드러운 하이라이트 확산과 눈매·머리카락 디테일로 클로즈업 촬영에 알맞습니다.',
+      bestFor: '포트레이트',
+    },
+    ru: {
+      name: 'Мягкий',
+      desc: 'Деликатное свечение бликов и точная резкость глаз и волос для портретов.',
+      bestFor: 'Портреты',
     },
   },
-  'emerald-gaslight': {
+  cinema: {
     zh: {
-      name: '炼金煤气灯影调',
-      desc: '翡翠冷青暗部与暖钨丝街灯冷暖撞色，浓郁蒸汽朋克胶片感。',
+      name: '电影',
+      desc: '冷青暗部搭配暖色街灯与局部清晰度，呈现柔和电影质感。',
       bestFor: '过场演出',
     },
     ja: {
-      name: 'アルケミカル・ガスライト',
-      desc: 'エメラルドの影と暖かい街灯の対比が美しいスチームパンク映画風カラー。',
+      name: 'シネマ',
+      desc: '青緑の影と暖かい街灯の対比、局所的な明瞭度で映画調に仕上げます。',
       bestFor: 'カットシーン',
     },
     ko: {
-      name: '알케미컬 가스라이트',
-      desc: '에메랄드빛 그림자와 따뜻한 가로등 불빛이 어우러진 스팀펑크 시네마틱 색감.',
+      name: '시네마',
+      desc: '청록빛 그림자와 따뜻한 가로등 대비, 선명한 질감으로 영화 같은 색감을 만듭니다.',
       bestFor: '컷신 연출',
+    },
+    ru: {
+      name: 'Кино',
+      desc: 'Изумрудные тени, тёплый свет фонарей и локальная чёткость для кат-сцен.',
+      bestFor: 'Кат-сцены',
+    },
+  },
+  hdr: {
+    zh: {
+      name: 'HDR',
+      desc: '增强版 AstrayFX 泛光 HDR、局部清晰与去色带，高光通透无断层。',
+      bestFor: '明亮外景',
+    },
+    ja: {
+      name: 'HDR',
+      desc: 'AstrayFX の Blooming HDR と Clarity、Deband で明るい屋外をくっきり描写します。',
+      bestFor: '屋外シーン',
+    },
+    ko: {
+      name: 'HDR',
+      desc: 'AstrayFX Blooming HDR과 Clarity, Deband로 밝은 야외의 하이라이트를 깔끔하게 살립니다.',
+      bestFor: '밝은 야외',
+    },
+    ru: {
+      name: 'HDR',
+      desc: 'Расширенный AstrayFX Blooming HDR, Clarity и Deband для чистых светлых сцен.',
+      bestFor: 'Дневной свет',
+    },
+  },
+  dream: {
+    zh: {
+      name: '梦境',
+      desc: '柔和胶片对比与轻盈泛光，适合轻松截图与街区漫步。',
+      bestFor: '氛围截图',
+    },
+    ja: {
+      name: 'ドリーム',
+      desc: 'やわらかなフィルム調コントラストと空気感のあるブルームで心地よく仕上げます。',
+      bestFor: 'スクリーンショット',
+    },
+    ko: {
+      name: '드림',
+      desc: '부드러운 필름 대비와 가벼운 블룸으로 감성적인 스크린샷을 완성합니다.',
+      bestFor: '스크린샷',
+    },
+    ru: {
+      name: 'Сон',
+      desc: 'Мягкий плёночный контраст и воздушный bloom для спокойных прогулок и скриншотов.',
+      bestFor: 'Скриншоты',
     },
   },
 };
@@ -318,18 +405,24 @@ function PreviewCanvas({
   portraitUrl,
   filterCss,
   upscaleCrisp,
+  neuralMode = 'off',
 }: {
   customImage: string | null;
   portraitUrl?: string;
   filterCss?: string;
   upscaleCrisp: boolean;
+  neuralMode?: 'off' | 'standard' | 'dlss5-presr';
 }) {
   const [portraitBroken, setPortraitBroken] = useState(false);
 
   const combinedFilter = useMemo(() => {
     const parts: string[] = [];
-    if (!upscaleCrisp) {
-      parts.push('blur(0.65px) contrast(0.95)');
+    if (neuralMode === 'dlss5-presr') {
+      parts.push('contrast(1.15) saturate(1.16) brightness(1.03)');
+    } else if (neuralMode === 'standard') {
+      parts.push('contrast(1.05) saturate(1.03)');
+    } else if (!upscaleCrisp) {
+      parts.push('blur(0.75px) contrast(0.94) saturate(0.96)');
     } else {
       parts.push('contrast(1.04)');
     }
@@ -337,17 +430,32 @@ function PreviewCanvas({
       parts.push(filterCss);
     }
     return parts.join(' ');
-  }, [filterCss, upscaleCrisp]);
+  }, [filterCss, upscaleCrisp, neuralMode]);
+
+  const neuralOverlay =
+    neuralMode === 'dlss5-presr' ? (
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 66% 28%, rgba(255,226,168,0.16), transparent 52%), radial-gradient(circle at 30% 78%, rgba(110,185,255,0.08), transparent 45%)',
+          mixBlendMode: 'screen',
+        }}
+      />
+    ) : null;
 
   if (customImage) {
     return (
-      <img
-        src={customImage}
-        alt="Preset comparison"
-        draggable={false}
-        style={{ filter: combinedFilter }}
-        className="h-full w-full object-cover select-none"
-      />
+      <div className="relative h-full w-full overflow-hidden select-none">
+        <img
+          src={customImage}
+          alt="Preset comparison"
+          draggable={false}
+          style={{ filter: combinedFilter }}
+          className="h-full w-full object-cover select-none"
+        />
+        {neuralOverlay}
+      </div>
     );
   }
 
@@ -410,6 +518,7 @@ function PreviewCanvas({
           className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 h-[94%] object-contain drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)]"
         />
       )}
+      {neuralOverlay}
     </div>
   );
 }
@@ -426,6 +535,9 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
 
   const [splitPct, setSplitPct] = useState(46);
   const [draggingSplit, setDraggingSplit] = useState(false);
+  const [upscalerSplitPct, setUpscalerSplitPct] = useState(50);
+  const [hoveredVariant, setHoveredVariant] = useState<OptiScalerVariant | null>(null);
+  const [upscalerLeftCompare, setUpscalerLeftCompare] = useState<'off' | 'standard'>('off');
   const [leftBase, setLeftBase] = useState<'original' | 'upscale' | 'filter'>('original');
   const [previewFilterOn, setPreviewFilterOn] = useState(true);
   const [previewUpscaleOn, setPreviewUpscaleOn] = useState(true);
@@ -442,6 +554,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
   });
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const upscalerStageRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeModdingMode = config?.moddingMode || 'hybrid';
 
@@ -506,7 +619,6 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
   );
 
   useEffect(() => {
-    if (mode !== 'filters') return;
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -523,7 +635,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [mode, loadPreviewBlob]);
+  }, [loadPreviewBlob]);
 
   const updateSplitFromClientX = useCallback((clientX: number) => {
     const el = stageRef.current;
@@ -554,14 +666,14 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
       presets.find((p) => p.fileName === inspectedPresetFile) ||
       presets.find((p) => p.fileName === settings?.activePresetFile) ||
       presets[0] || {
-        id: 'warm-rose',
-        name: 'Warm Rose',
+        id: 'rose',
+        name: 'Rose',
         description: 'Warm rose grading with soft bloom and gentle sharpening.',
-        fileName: 'Warm_Rose_Glow.ini',
+        fileName: 'Rose.ini',
         builtIn: true,
         previewFilterCss: 'contrast(1.10) saturate(1.22) sepia(0.14)',
         tags: ['Portrait', 'Scenery', 'Soft'],
-        effects: ['Sharpening', 'Color grading', 'Bloom'],
+        effects: ['CAS Sharpen', 'Lightroom', 'Bloom'],
         perfCost: 2,
         bestFor: 'All-round',
       }
@@ -602,13 +714,18 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
     }
   };
 
-  const handleInstall = async (target: 'optiscaler' | 'reshade' | 'both') => {
+  const handleInstall = async (target: 'optiscaler' | 'dlss5' | 'reshade' | 'both') => {
     setBusy(true);
     try {
       const res = await window.silverium.installOrUpdateGraphics(target);
       setStatus(res.status);
       if (res.ok) {
-        notify(`${t('ready')} (${res.status.shaderCount || 60}+ .FX)`, 'success');
+        notify(
+          target === 'dlss5'
+            ? `DLSS 5 Pre-SR ${res.status.dlss5Version || ''} ${t('ready')}`
+            : `${t('ready')} (${res.status.shaderCount || 100}+ .FX)`,
+          'success'
+        );
       } else {
         notify(res.error || 'Download failed.', 'error');
       }
@@ -617,6 +734,24 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
     } finally {
       setBusy(false);
       setProgress(null);
+    }
+  };
+
+  const handleImportDlss5Model = async () => {
+    setBusy(true);
+    try {
+      const res = await window.silverium.importDlss5Model();
+      setStatus(res.status);
+      if (res.ok) {
+        notify(
+          `${t('dlss5ModelReadyLabel')}${res.modelVariant ? ` (${res.modelVariant})` : ''}`,
+          'success'
+        );
+      } else if (res.error) {
+        notify(res.error, 'error');
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -671,11 +806,39 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
         : t('original');
 
   // ============================================================================
-  // MODE B: UPSCALER & SHARPNESS STUDIO
+  // MODE B: UPSCALER, DLSS 5 PRE-SR & HOVER COMPARISON STUDIO
   // ============================================================================
   if (mode === 'upscaler') {
+    const activeVariant: OptiScalerVariant = settings?.optiscalerVariant || 'standard';
+    const previewVariant: OptiScalerVariant = hoveredVariant || activeVariant;
+    const isDlss5Selected = activeVariant === 'dlss5-presr';
+    const isDlss5Previewed = previewVariant === 'dlss5-presr';
+    const leftNeuralLabel =
+      upscalerLeftCompare === 'standard' ? t('optiModeStandard') : t('original');
+    const rightNeuralLabel = isDlss5Previewed ? t('optiModeDlss5') : t('optiModeStandard');
+
+    const updateUpscalerSplit = (clientX: number) => {
+      const el = upscalerStageRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      setUpscalerSplitPct(Math.max(4, Math.min(96, ((clientX - rect.left) / rect.width) * 100)));
+    };
+
     return (
       <div className="space-y-5">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) loadPreviewBlob(f);
+            e.target.value = '';
+          }}
+        />
+
         {progress && (
           <div className="rounded-[12px] border border-[#D4AF6A]/35 bg-[#161820] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
@@ -710,7 +873,13 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     }`}
                   >
                     {settings?.optiscalerEnabled
-                      ? `${t('statusActive')}${status?.optiscalerVersion ? ` • ${status.optiscalerVersion}` : ''}`
+                      ? `${t('statusActive')}${
+                          isDlss5Selected
+                            ? ` • DLSS 5${status?.dlss5Version ? ` ${status.dlss5Version}` : ''}`
+                            : status?.optiscalerVersion
+                              ? ` • ${status.optiscalerVersion}`
+                              : ''
+                        }`
                       : t('statusDisabled')}
                   </span>
                 </div>
@@ -722,7 +891,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleInstall('optiscaler')}
+                onClick={() => handleInstall(isDlss5Selected ? 'dlss5' : 'optiscaler')}
                 className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium"
               >
                 {busy ? (
@@ -731,7 +900,13 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   <Download className="h-3.5 w-3.5 text-[#D4AF6A]" />
                 )}
                 <span>
-                  {status?.optiscalerDownloaded ? t('updateUpscaler') : t('downloadUpscaler')}
+                  {isDlss5Selected
+                    ? status?.dlss5Downloaded
+                      ? `${t('updateUpscaler')} (DLSS 5)`
+                      : `${t('downloadUpscaler')} (DLSS 5)`
+                    : status?.optiscalerDownloaded
+                      ? t('updateUpscaler')
+                      : t('downloadUpscaler')}
                 </span>
               </button>
 
@@ -743,7 +918,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 onClick={() =>
                   updateSetting(
                     { optiscalerEnabled: !settings?.optiscalerEnabled },
-                    !settings?.optiscalerEnabled ? 'OptiScaler ON (Insert)' : 'OptiScaler OFF'
+                    !settings?.optiscalerEnabled
+                      ? isDlss5Selected
+                        ? 'DLSS 5 Pre-SR ON (Insert)'
+                        : 'OptiScaler ON (Insert)'
+                      : 'Upscaler OFF'
                   )
                 }
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
@@ -759,41 +938,303 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-            {(['auto', 'dlss', 'fsr31', 'xess'] as UpscalerBackend[]).map((backendId) => {
-              const selected = (settings?.upscalerBackend || 'auto') === backendId;
-              const copy = UPSCALER_I18N[backendId][lang] || UPSCALER_I18N[backendId].en;
+          {/* Engine Mode Toggle: Standard OptiScaler vs DLSS 5 Pre-SR Neural */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {(
+              [
+                {
+                  id: 'standard' as const,
+                  title: t('optiModeStandard'),
+                  badge: 'DLSS / FSR / XeSS',
+                  desc: t('optiModeStandardDesc'),
+                },
+                {
+                  id: 'dlss5-presr' as const,
+                  title: t('optiModeDlss5'),
+                  badge: 'Pre-SR • Low Cost • RTX',
+                  desc: t('optiModeDlss5Desc'),
+                },
+              ]
+            ).map((opt) => {
+              const selected = activeVariant === opt.id;
               return (
                 <button
-                  key={backendId}
+                  key={opt.id}
                   type="button"
                   disabled={busy}
+                  onMouseEnter={() => setHoveredVariant(opt.id)}
+                  onMouseLeave={() => setHoveredVariant(null)}
                   onClick={() =>
                     updateSetting(
-                      { upscalerBackend: backendId, optiscalerEnabled: true },
-                      copy.title
+                      {
+                        optiscalerVariant: opt.id,
+                        optiscalerEnabled: true,
+                        ...(opt.id === 'dlss5-presr' ? { upscalerBackend: 'dlss' } : {}),
+                      },
+                      opt.title
                     )
                   }
                   className={`flex flex-col justify-between rounded-[12px] border p-4 text-left transition ${
                     selected
-                      ? 'border-[#D4AF6A]/55 bg-[#D4AF6A]/12 text-[#ECEFF6]'
-                      : 'border-[rgba(215,224,242,0.07)] bg-[#111318] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.18)] hover:text-[#ECEFF6]'
+                      ? 'border-[#D4AF6A]/65 bg-[#D4AF6A]/14 text-[#ECEFF6] shadow-[0_0_0_1px_rgba(212,175,106,0.2)]'
+                      : 'border-[rgba(215,224,242,0.08)] bg-[#111318] text-[#9BA3B5] hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded bg-[#1D202A] px-2 py-0.5 text-[10px] font-semibold text-[#D4AF6A]">
-                        {copy.badge}
+                      <span
+                        className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
+                          opt.id === 'dlss5-presr'
+                            ? 'bg-[#5CC48A]/15 text-[#86efac]'
+                            : 'bg-[#1D202A] text-[#D4AF6A]'
+                        }`}
+                      >
+                        {opt.badge}
                       </span>
                       {selected && <Check className="h-4 w-4 text-[#D4AF6A]" />}
                     </div>
-                    <div className="mt-2.5 text-sm font-semibold text-[#ECEFF6]">{copy.title}</div>
-                    <p className="mt-1 text-xs leading-relaxed text-[#9BA3B5]">{copy.desc}</p>
+                    <div className="mt-2.5 text-sm font-semibold text-[#ECEFF6]">{opt.title}</div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#9BA3B5]">{opt.desc}</p>
                   </div>
                 </button>
               );
             })}
           </div>
+
+          {/* Interactive Hover & Split Comparison Preview */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="inline-flex items-center gap-2">
+                <span className="text-[#5E6576]">{t('leftBase')}</span>
+                <div className="inline-flex items-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#111318] p-0.5">
+                  {(
+                    [
+                      ['off', t('original')],
+                      ['standard', t('optiModeStandard')],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setUpscalerLeftCompare(id)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                        upscalerLeftCompare === id
+                          ? 'bg-[#222634] text-[#ECEFF6]'
+                          : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                >
+                  <ImageIcon className="h-3 w-3 text-[#D4AF6A]" />
+                  <span>{t('changeImage')}</span>
+                </button>
+                {customImage && (
+                  <button
+                    type="button"
+                    onClick={resetCustomImage}
+                    className="btn-obsidian inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px]"
+                  >
+                    <RotateCcw className="h-3 w-3 text-[#9BA3B5]" />
+                    <span>{t('resetImage')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div
+              ref={upscalerStageRef}
+              onMouseMove={(e) => updateUpscalerSplit(e.clientX)}
+              onMouseDown={(e) => updateUpscalerSplit(e.clientX)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const f = e.dataTransfer.files?.[0];
+                if (f) loadPreviewBlob(f);
+              }}
+              className="relative aspect-[16/9] max-h-[340px] w-full cursor-ew-resize overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] shadow-xl"
+            >
+              <div className="absolute inset-0">
+                <PreviewCanvas
+                  customImage={customImage}
+                  portraitUrl={fallbackPortraitUrl}
+                  upscaleCrisp={true}
+                  neuralMode={isDlss5Previewed ? 'dlss5-presr' : 'standard'}
+                />
+              </div>
+
+              <div
+                className="absolute inset-0"
+                style={{ clipPath: `inset(0 ${100 - upscalerSplitPct}% 0 0)` }}
+              >
+                <PreviewCanvas
+                  customImage={customImage}
+                  portraitUrl={fallbackPortraitUrl}
+                  upscaleCrisp={upscalerLeftCompare === 'standard'}
+                  neuralMode={upscalerLeftCompare}
+                />
+              </div>
+
+              <div
+                className="pointer-events-none absolute inset-y-0 w-[1.5px] bg-white/85 shadow-[0_0_12px_rgba(0,0,0,0.9)]"
+                style={{ left: `${upscalerSplitPct}%` }}
+              >
+                <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-white/40 bg-[#0D0E12]/85 text-[10px] font-mono text-[#ECEFF6] shadow-lg backdrop-blur-md">
+                  ||
+                </div>
+              </div>
+
+              <span className="pointer-events-none absolute left-3 top-3 rounded-md bg-[#0D0E12]/80 px-2.5 py-1 text-[11px] font-medium text-[#ECEFF6] backdrop-blur-md">
+                {leftNeuralLabel}
+              </span>
+              <span className="pointer-events-none absolute right-3 top-3 rounded-md bg-[#0D0E12]/80 px-2.5 py-1 text-[11px] font-semibold text-[#ECEFF6] backdrop-blur-md">
+                {rightNeuralLabel}
+              </span>
+
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent py-1.5 text-center text-[11px] text-[#9BA3B5]">
+                {t('hoverOrDragToCompare')}
+              </div>
+            </div>
+          </div>
+
+          {/* DLSS 5 Pre-SR Controls Strip */}
+          {isDlss5Previewed && (
+            <div className="rounded-[12px] border border-[#5CC48A]/25 bg-[#111318] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#ECEFF6]">
+                    <span>{t('dlss5PresetLabel')}</span>
+                    <span className="rounded bg-[#5CC48A]/15 px-1.5 py-0.5 text-[10px] font-mono text-[#86efac]">
+                      Pre-SR
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['quality', 'Quality (1x)'],
+                        ['performance', 'Performance (2x)'],
+                        ['x8', 'Ultra FPS (x8)'],
+                      ] as Array<[Dlss5PreSrPreset, string]>
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => updateSetting({ dlss5Preset: id })}
+                        className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                          (settings?.dlss5Preset || 'quality') === id
+                            ? 'border-[#D4AF6A]/60 bg-[#D4AF6A]/18 text-[#f3d999]'
+                            : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5] hover:text-[#ECEFF6]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-[#ECEFF6]">{t('dlss5StyleLabel')}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['natural', 'Natural'],
+                        ['default', 'Default'],
+                        ['cinematic', 'Cinematic'],
+                      ] as Array<[Dlss5Style, string]>
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => updateSetting({ dlss5Style: id })}
+                        className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                          (settings?.dlss5Style || 'natural') === id
+                            ? 'border-[#D4AF6A]/60 bg-[#D4AF6A]/18 text-[#f3d999]'
+                            : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5] hover:text-[#ECEFF6]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleImportDlss5Model}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      status?.dlss5ModelReady
+                        ? 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac]'
+                        : 'border-[#D4AF6A]/55 bg-[#D4AF6A]/16 text-[#f3d999] hover:bg-[#D4AF6A]/24'
+                    }`}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>
+                      {status?.dlss5ModelReady
+                        ? `${t('dlss5ModelReadyLabel')}${
+                            status.dlss5ModelVariant && status.dlss5ModelVariant !== 'missing'
+                              ? ` (${status.dlss5ModelVariant})`
+                              : ''
+                          }`
+                        : t('dlss5ModelMissingLabel')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#9BA3B5]">{t('dlss5ModelHint')}</p>
+            </div>
+          )}
+
+          {/* Standard Upscaler Backend Cards */}
+          {!isDlss5Selected && (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              {(['auto', 'dlss', 'fsr31', 'xess'] as UpscalerBackend[]).map((backendId) => {
+                const selected = (settings?.upscalerBackend || 'auto') === backendId;
+                const copy = UPSCALER_I18N[backendId][lang] || UPSCALER_I18N[backendId].en;
+                return (
+                  <button
+                    key={backendId}
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      updateSetting(
+                        { upscalerBackend: backendId, optiscalerEnabled: true },
+                        copy.title
+                      )
+                    }
+                    className={`flex flex-col justify-between rounded-[12px] border p-4 text-left transition ${
+                      selected
+                        ? 'border-[#D4AF6A]/55 bg-[#D4AF6A]/12 text-[#ECEFF6]'
+                        : 'border-[rgba(215,224,242,0.07)] bg-[#111318] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.18)] hover:text-[#ECEFF6]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded bg-[#1D202A] px-2 py-0.5 text-[10px] font-semibold text-[#D4AF6A]">
+                          {copy.badge}
+                        </span>
+                        {selected && <Check className="h-4 w-4 text-[#D4AF6A]" />}
+                      </div>
+                      <div className="mt-2.5 text-sm font-semibold text-[#ECEFF6]">{copy.title}</div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#9BA3B5]">{copy.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-[rgba(215,224,242,0.07)]">
             <div className="rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318] p-3.5 space-y-2">
@@ -827,24 +1268,26 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             </div>
 
             <div className="rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-[#9BA3B5]">{t('releaseLabel')}</span>
-                {(['nightly', 'stable'] as const).map((ch) => (
-                  <button
-                    key={ch}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => updateSetting({ optiscalerChannel: ch })}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition ${
-                      (settings?.optiscalerChannel || 'nightly') === ch
-                        ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
-                        : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5]'
-                    }`}
-                  >
-                    {ch === 'nightly' ? t('nightlyRec') : t('stableLabel')}
-                  </button>
-                ))}
-              </div>
+              {!isDlss5Selected && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[#9BA3B5]">{t('releaseLabel')}</span>
+                  {(['nightly', 'stable'] as const).map((ch) => (
+                    <button
+                      key={ch}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => updateSetting({ optiscalerChannel: ch })}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition ${
+                        (settings?.optiscalerChannel || 'nightly') === ch
+                          ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
+                          : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5]'
+                      }`}
+                    >
+                      {ch === 'nightly' ? t('nightlyRec') : t('stableLabel')}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <label className="inline-flex items-center gap-2 cursor-pointer text-xs text-[#ECEFF6]">
                 <input

@@ -15,9 +15,10 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Wrench,
   Zap,
 } from 'lucide-react';
-import type { ModIniKeybind, ModItem, Ue5TweakPreset } from '../../../shared/types';
+import type { FullRepairReport, ModIniKeybind, ModItem, Ue5TweakPreset } from '../../../shared/types';
 import { useApp } from '../../state/AppContext';
 import { GraphicsEnhancerSection } from './GraphicsEnhancerSection';
 
@@ -45,6 +46,7 @@ export function LiveEngineView() {
     mods,
     gameStatus,
     handleDeployPakRuntime,
+    handleFullRepair,
     handleTriggerReload,
     handleSyncCloudDb,
     refreshLibrary,
@@ -54,6 +56,8 @@ export function LiveEngineView() {
   const [subTab, setSubTab] = useState<StudioSubTab>('filters');
   const [pulsing, setPulsing] = useState(false);
   const [deployingRuntime, setDeployingRuntime] = useState(false);
+  const [runningFullRepair, setRunningFullRepair] = useState(false);
+  const [repairReport, setRepairReport] = useState<FullRepairReport | null>(null);
   const [syncingPatterns, setSyncingPatterns] = useState(false);
   const [killingZombies, setKillingZombies] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, KeybindRowDraft>>({});
@@ -145,6 +149,16 @@ export function LiveEngineView() {
       await handleDeployPakRuntime();
     } finally {
       setDeployingRuntime(false);
+    }
+  };
+
+  const onRunFullRepair = async () => {
+    setRunningFullRepair(true);
+    try {
+      const report = await handleFullRepair();
+      if (report) setRepairReport(report);
+    } finally {
+      setRunningFullRepair(false);
     }
   };
 
@@ -541,7 +555,7 @@ export function LiveEngineView() {
 
                   <button
                     type="button"
-                    disabled={deployingRuntime || activeMode !== 'hybrid'}
+                    disabled={deployingRuntime || runningFullRepair || activeMode !== 'hybrid'}
                     onClick={onDeployRuntime}
                     className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
                   >
@@ -559,8 +573,67 @@ export function LiveEngineView() {
                           : t('installPakLoader')}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    disabled={runningFullRepair || deployingRuntime}
+                    onClick={onRunFullRepair}
+                    title={t('fullRepairDesc')}
+                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF6A]/45 px-3.5 py-2 text-xs font-semibold text-[#f3d999] hover:border-[#D4AF6A] disabled:opacity-50"
+                  >
+                    {runningFullRepair ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF6A]" />
+                    ) : (
+                      <Wrench className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                    )}
+                    <span>
+                      {runningFullRepair ? t('fullRepairRunning') : t('fullRepairBtn')}
+                    </span>
+                  </button>
                 </div>
               </div>
+
+              {repairReport && (
+                <div
+                  className={`rounded-[10px] border p-3.5 text-xs space-y-2 ${
+                    repairReport.ok && repairReport.warnings.length === 0
+                      ? 'border-[#5CC48A]/40 bg-[#5CC48A]/8'
+                      : 'border-[#D4AF6A]/40 bg-[#D4AF6A]/8'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#ECEFF6] flex items-center gap-1.5">
+                      {repairReport.ok && repairReport.warnings.length === 0 ? (
+                        <CheckCircle2 className="h-4 w-4 text-[#5CC48A]" />
+                      ) : (
+                        <AlertTriangle className="h-4 w-4 text-[#f3d999]" />
+                      )}
+                      {t('fullRepairBtn')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRepairReport(null)}
+                      className="text-[11px] text-[#9BA3B5] hover:text-[#ECEFF6]"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  <ul className="space-y-1 text-[11px] text-[#cbd5e1]">
+                    {repairReport.steps.map((s, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <Check className="h-3 w-3 mt-0.5 shrink-0 text-[#5CC48A]" />
+                        <span>{s}</span>
+                      </li>
+                    ))}
+                    {repairReport.warnings.map((w, idx) => (
+                      <li key={`w-${idx}`} className="flex items-start gap-1.5 text-[#f3d999]">
+                        <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+                        <span>{w}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3">

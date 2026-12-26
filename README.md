@@ -1,4 +1,4 @@
-# Silverium (v2.2.0)
+# Silverium (v2.3.0)
 
 Created and maintained by 3.
 
@@ -10,14 +10,14 @@ Silverium is a free, open-source Windows and Linux mod manager and graphics hub 
 
 **Windows**
 
-1. Download **`Silverium.Setup.2.2.0.exe`** or **`Silverium-Portable-2.2.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium.Setup.2.3.0.exe`** or **`Silverium-Portable-2.3.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects Official Global Launcher and Epic Games Store installations automatically. If it asks for a folder, open **Settings** and select your game directory.
 
 **Linux (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam)**
 
-1. Download **`Silverium-2.2.0-x64.AppImage`** (or `Silverium-2.2.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
-2. Make it executable with `chmod +x Silverium-2.2.0-x64.AppImage` and launch it.
+1. Download **`Silverium-2.3.0-x64.AppImage`** (or `Silverium-2.3.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Make it executable with `chmod +x Silverium-2.3.0-x64.AppImage` and launch it.
 3. Open **Settings -> Linux Wine & Proton Runner** to confirm your detected runner and `WINEPREFIX`. Silverium persists `WINEDLLOVERRIDES="winmm=n,b"` automatically when launching in Modded mode.
 
 ### 2. Update Silverium in one click
@@ -48,14 +48,14 @@ You do not need to download a new installer for future releases.
 2. Silverium pauses all active mods, persists live OptiScaler/ReShade `.ini` edits, and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.2.0
+## What is new in v2.3.0
 
-- **Linux support.** Full AppImage and `tar.gz` builds, Wine/Proton/GE-Proton/Heroic/Lutris/Bottles/UMU/Steam runner discovery, automatic `WINEDLLOVERRIDES="winmm=n,b"`, `/proc` game monitoring, Unix Discord RPC sockets, Wayland overlay fallback, and an authenticated `127.0.0.1` loopback TCP live-swap bridge.
-- **Epic Games Store support (Windows and Linux).** Detects Epic manifests, `LauncherInstalled.dat`, `.egstore` markers, `EOSSDK-Win64-Shipping.dll`, and Heroic installs. Adds an **Epic Games Store** launch target and upgrades `SilveriumRuntime.asi` (`v2.1.0-studio`) with `.pdata` constellation matching so Epic builds support live in-place `.pak` swapping.
-- **Russian (`RU` / `Русский`) localization.** Added full Russian translations for the interface, Graphics Studio presets, and every roster and category entry.
-- **UE4SS Lua and Win64 plugin upgrades.** Automatic `Scripts/main.lua` deployment with non-destructive `mods.txt` journaling, multi-variant `.asi`/`.dll` switching with bundled proxy DLL conflict protection, and OptiScaler/ReShade `.ini` persist-back before Vanilla cleanup.
+- **DLSS 5 Pre-SR Neural Rendering toggle and hover preview.** Switch between Standard OptiScaler and DLSS 5 Pre-SR Neural (`Skynizz/optiscaler-dlss5`) with `Quality (1x)`, `Performance (2x)`, and `Ultra FPS (x8)` presets, `Natural`, `Default`, and `Cinematic` styles, safe `nvngx_dlssnr.dll` vault backup, and an interactive hover/drag split comparison preview.
+- **Expanded ReShade shaders and simple preset names.** Added `CeeJayDK/SweetFX`, `AstrayFX`, and `OtisFX` alongside `qUINT`, `Legacy`, and core `slim` headers applied last. Fixed `CAS.fx` technique identifiers and renamed presets to `Rose`, `Gold`, `Sunset`, `Crisp`, `Vivid`, `Noir`, `Soft`, `Cinema`, `HDR`, and `Dream` with automatic migration.
+- **One-click Full Silverium Repair.** Available in Pak Loader, Settings, and the bottom status bar on standby. Closes stuck game and launcher processes, picks the real install folder across dual installs, refreshes `winmm.dll` and `SilveriumRuntime.asi` with SHA-256 checks, updates Windows Security exclusions and Linux Wine `user.reg` overrides, checks VC++ runtime and Smart App Control, and re-stages active mods.
+- **Russian language switcher fix.** Fixed `RU` / `Русский` persistence across reloads and completed 5-language coverage for all new presets, DLSS 5 controls, and repair labels.
 
-See [CHANGELOG.md](CHANGELOG.md) for v2.1.0, v2.0.0, and the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.2.0, v2.1.0, v2.0.0, and the complete version history.
 
 ## Core features
 
@@ -64,7 +64,7 @@ See [CHANGELOG.md](CHANGELOG.md) for v2.1.0, v2.0.0, and the complete version hi
 - **XXMI, UE4SS Lua, and `.asi`/`.dll` support.** Manages 3DMigoto mods using zero-copy junctions/symlinks, UE4SS Lua scripts with non-destructive `mods.txt` journaling, and multi-variant `.asi` plugins routed cleanly into `Binaries/Win64/plugins/`.
 - **Discover browser.** Search, filter, preview, install, and update Silver Palace mods directly from GameBanana inside **Discover**.
 - **3D outfit viewer.** Inspect `.glb` and `.obj` meshes and toggle pieces inside the mod inspector drawer.
-- **Filters & FPS hub.** Install and configure OptiScaler (DLSS, FSR, XeSS) and official ReShade presets with 80+ `.fx` shaders.
+- **Filters & FPS hub.** Switch between Standard OptiScaler and DLSS 5 Pre-SR Neural mode with hover/drag comparison previews, and apply official ReShade presets across 6 curated `.fx` shader packs (`SweetFX`, `qUINT`, `AstrayFX`, `OtisFX`, `Legacy`, and `slim`).
 - **Five languages.** Switch between English, Simplified Chinese, Japanese, Korean, and Russian in the top bar.
 
 ## Safety and transparency

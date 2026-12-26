@@ -1,14 +1,18 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { path7za } from '7zip-bin';
 import type {
+  Dlss5PreSrPreset,
+  Dlss5Style,
   GraphicsEnhancerConfig,
   GraphicsEnhancerStatus,
   GraphicsInstallProgress,
   GraphicsPresetItem,
   ModdingMode,
+  OptiScalerVariant,
   SilveriumConfig,
 } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
@@ -27,44 +31,110 @@ import { ensureExecutableBit, extractArchiveLinux, IS_WINDOWS } from './linuxSup
 
 const execFileAsync = promisify(execFile);
 
-const OPTISCALER_NIGHTLY_API =
-  'https://api.github.com/repos/optiscaler/OptiScaler-nightly/releases/latest';
-const OPTISCALER_STABLE_API =
-  'https://api.github.com/repos/optiscaler/OptiScaler/releases/latest';
+const OPTISCALER_NIGHTLY_REPO = 'optiscaler/OptiScaler-nightly';
+const OPTISCALER_STABLE_REPO = 'optiscaler/OptiScaler';
+const OPTISCALER_DLSS5_REPO = 'Skynizz/optiscaler-dlss5';
+const OPTISCALER_STABLE_FALLBACK = {
+  url: 'https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z',
+  name: 'Optiscaler_0.9.5-final.20261116.7z',
+  tag: 'v0.9.5',
+};
+const OPTISCALER_DLSS5_FALLBACK = {
+  url: 'https://github.com/Skynizz/optiscaler-dlss5/releases/download/v1.3.0/OptiScaler-DLSS5-1.3.0-win-x64.zip',
+  name: 'OptiScaler-DLSS5-1.3.0-win-x64.zip',
+  tag: 'v1.3.0',
+};
 const RESHADE_HOMEPAGE_URL = 'https://reshade.me';
 const RESHADE_FALLBACK_URL = 'https://reshade.me/downloads/ReShade_Setup_6.9.0.exe';
 
-// Core headers + Standard/SweetFX effects + Marty McFly qUINT suite (80+ .fx filters)
-const SHADER_PACK_SOURCES: Array<{ id: string; label: string; url: string }> = [
+const DLSS5_RTX50_SIGNED_SHA256 =
+  'e16bcf15e16e13f527491cdf7845b2fe6521a738d8f7c9c721866a8496e1fc8e';
+const DLSS5_COMPAT_SHA256 =
+  'e67dee209320cdafe0e93e45675d7aa34323a53acc57a72b2e40a181581c989a';
+
+export const SHADER_PACK_SCHEMA = 2;
+
+interface ShaderPackSource {
+  id: string;
+  label: string;
+  url: string;
+  subfolder?: string;
+  excludeFiles?: string[];
+}
+
+// Merge order matters: core-slim MUST run last so official ReShade 6.x headers
+// (ReShade.fxh, ReShadeUI.fxh, Macros.fxh, Blending.fxh) are never overwritten.
+export const SHADER_PACK_SOURCES: ShaderPackSource[] = [
+  {
+    id: 'sweetfx',
+    label: 'SweetFX Core Filters (CAS, SMAA, Curves, Vibrance)',
+    url: 'https://github.com/CeeJayDK/SweetFX/archive/refs/heads/master.zip',
+  },
+  {
+    id: 'quint-fx',
+    label: 'qUINT Lightroom, Bloom & Sharpness',
+    url: 'https://github.com/martymcmodding/qUINT/archive/refs/heads/master.zip',
+  },
+  {
+    id: 'astray-fx',
+    label: 'AstrayFX Clarity, Blooming HDR & Smart Sharp',
+    url: 'https://github.com/BlueSkyDefender/AstrayFX/archive/refs/heads/master.zip',
+    subfolder: 'AstrayFX',
+    excludeFiles: ['RadiantGI.fx', 'Limbo_Mod.fx', 'SnowScape.fx'],
+  },
+  {
+    id: 'otis-fx',
+    label: 'OtisFX Cinematic DOF, Emphasize & MultiLUT',
+    url: 'https://github.com/FransBouma/OtisFX/archive/refs/heads/master.zip',
+    subfolder: 'OtisFX',
+  },
+  {
+    id: 'standard-legacy',
+    label: 'Standard ReShade Effects (FilmicPass, AmbientLight, MagicBloom)',
+    url: 'https://github.com/crosire/reshade-shaders/archive/refs/heads/legacy.zip',
+    subfolder: 'Legacy',
+    excludeFiles: ['ReflectiveBumpMapping.fx', 'HQ4X.fx'],
+  },
   {
     id: 'core-slim',
     label: 'ReShade Core Headers & LUTs',
     url: 'https://github.com/crosire/reshade-shaders/archive/refs/heads/slim.zip',
-  },
-  {
-    id: 'standard-fx',
-    label: 'SweetFX & Standard Visual Filters (.fx)',
-    url: 'https://github.com/crosire/reshade-shaders/archive/refs/heads/legacy.zip',
-  },
-  {
-    id: 'quint-fx',
-    label: 'qUINT Lightroom, Bloom & Sharpness (.fx)',
-    url: 'https://github.com/martymcmodding/qUINT/archive/refs/heads/master.zip',
   },
 ];
 
 export const DEFAULT_GRAPHICS_CONFIG: GraphicsEnhancerConfig = {
   optiscalerEnabled: false,
   optiscalerChannel: 'nightly',
+  optiscalerVariant: 'standard',
+  dlss5Preset: 'quality',
+  dlss5Style: 'natural',
+  dlss5Passes: 1,
   upscalerBackend: 'auto',
   sharpnessOverride: true,
   sharpnessValue: 0.45,
   dxgiSpoofing: 'auto',
   fpsOverlayEnabled: false,
   reshadeEnabled: false,
-  activePresetFile: 'Warm_Rose_Glow.ini',
+  activePresetFile: 'Rose.ini',
   effectToggleKey: 'F6',
 };
+
+export const LEGACY_PRESET_FILE_MAP: Record<string, string> = {
+  'warm_rose_glow.ini': 'Rose.ini',
+  'victorian_gold_clarity.ini': 'Gold.ini',
+  'neural_sunset_relight.ini': 'Sunset.ini',
+  'pure_native_sharpness.ini': 'Crisp.ini',
+  'vibrant_anime_pop.ini': 'Vivid.ini',
+  'silvernia_noir.ini': 'Noir.ini',
+  'porcelain_portrait.ini': 'Soft.ini',
+  'emerald_gaslight_cinema.ini': 'Cinema.ini',
+};
+
+export function migratePresetFileName(fileName: string): string {
+  if (!fileName) return DEFAULT_GRAPHICS_CONFIG.activePresetFile;
+  const mapped = LEGACY_PRESET_FILE_MAP[fileName.toLowerCase()];
+  return mapped || fileName;
+}
 
 interface BuiltInPresetSpec {
   id: string;
@@ -80,21 +150,21 @@ interface BuiltInPresetSpec {
   iniBody: string;
 }
 
-const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
+export const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
   {
-    id: 'warm-rose',
-    name: 'Warm Rose',
+    id: 'rose',
+    name: 'Rose',
     description:
-      'Warm rose Lightroom grading with soft bloom and gentle sharpening gives skin a rosy glow and bathes sunlit streets in pastel warmth.',
-    fileName: 'Warm_Rose_Glow.ini',
+      'Warm rose grading with soft bloom and gentle sharpening for natural skin tones and sunlit streets.',
+    fileName: 'Rose.ini',
     previewFilterCss: 'contrast(1.10) saturate(1.22) sepia(0.14) hue-rotate(-6deg) brightness(1.04)',
     accentHex: '#f497a9',
     tags: ['Portrait', 'Scenery', 'Soft', 'Lighting'],
-    effects: ['Sharpening', 'Color grading', 'Bloom', 'Soft contrast'],
+    effects: ['CAS Sharpen', 'Lightroom', 'Bloom', 'Curves'],
     perfCost: 2,
     bestFor: 'All-round',
     iniBody: [
-      'Techniques=AMD_CAS@CAS.fx,CAS@CAS.fx,Lightroom@qUINT_lightroom.fx,Bloom@qUINT_bloom.fx,Curves@Curves.fx,Vibrance@Vibrance.fx',
+      'Techniques=ContrastAdaptiveSharpen@CAS.fx,Lightroom@qUINT_lightroom.fx,Bloom@qUINT_bloom.fx,Curves@Curves.fx,Vibrance@Vibrance.fx',
       '',
       '[CAS.fx]',
       'Contrast=0.100000',
@@ -116,19 +186,19 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'victorian-gold',
-    name: 'Victorian Gold',
+    id: 'gold',
+    name: 'Gold',
     description:
-      'Signature Silver Palace brass highlights, deeper architectural shadows, and crisp texture detail across cobblestone streets.',
-    fileName: 'Victorian_Gold_Clarity.ini',
+      'Warm brass highlights, deeper shadows, and crisp texture detail across cobblestone streets and outfits.',
+    fileName: 'Gold.ini',
     previewFilterCss: 'contrast(1.16) saturate(1.16) sepia(0.16) brightness(1.03)',
     accentHex: '#D4AF6A',
     tags: ['Scenery', 'Realistic', 'Cinematic', 'Sharp'],
-    effects: ['CAS Sharpening', 'Curves', 'Warm Brass Tone'],
+    effects: ['CAS Sharpen', 'Curves', 'LumaSharpen'],
     perfCost: 1,
     bestFor: 'City Exploration',
     iniBody: [
-      'Techniques=AMD_CAS@CAS.fx,CAS@CAS.fx,Curves@Curves.fx,Vibrance@Vibrance.fx,LumaSharpen@LumaSharpen.fx',
+      'Techniques=ContrastAdaptiveSharpen@CAS.fx,Curves@Curves.fx,Vibrance@Vibrance.fx,LumaSharpen@LumaSharpen.fx',
       '',
       '[CAS.fx]',
       'Contrast=0.180000',
@@ -148,19 +218,19 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'neural-sunset',
-    name: 'Neural Sunset Relight',
+    id: 'sunset',
+    name: 'Sunset',
     description:
-      'Rich golden-hour HDR relighting, atmospheric bloom, and micro-contrast inspired by next-gen neural lighting showcases.',
-    fileName: 'Neural_Sunset_Relight.ini',
+      'Golden-hour HDR relighting with atmospheric bloom and balanced contrast for scenic captures.',
+    fileName: 'Sunset.ini',
     previewFilterCss: 'contrast(1.18) saturate(1.28) sepia(0.24) hue-rotate(-8deg) brightness(1.03)',
     accentHex: '#fb923c',
     tags: ['Lighting', 'Scenery', 'Cinematic'],
-    effects: ['HDR Relight', 'Bloom', 'Lightroom', 'Sharpening'],
+    effects: ['FakeHDR', 'Bloom', 'CAS Sharpen', 'Vibrance'],
     perfCost: 2,
-    bestFor: 'Golden Hour & Screenshots',
+    bestFor: 'Golden Hour',
     iniBody: [
-      'Techniques=HDR@FakeHDR.fx,FakeHDR@FakeHDR.fx,Bloom@qUINT_bloom.fx,AMD_CAS@CAS.fx,CAS@CAS.fx,Vibrance@Vibrance.fx',
+      'Techniques=HDR@FakeHDR.fx,Bloom@qUINT_bloom.fx,ContrastAdaptiveSharpen@CAS.fx,Vibrance@Vibrance.fx',
       '',
       '[FakeHDR.fx]',
       'HDRPower=1.220000',
@@ -182,19 +252,19 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'crisp-sharpen',
-    name: 'Crystal Native Clarity',
+    id: 'crisp',
+    name: 'Crisp',
     description:
-      'Zero-bloat anti-aliasing and adaptive sharpening that removes UE5 upscaler softness without changing the game’s original colors.',
-    fileName: 'Pure_Native_Sharpness.ini',
+      'Clean anti-aliasing and adaptive sharpening that removes UE5 softness without altering original colors.',
+    fileName: 'Crisp.ini',
     previewFilterCss: 'contrast(1.10) saturate(1.04) brightness(1.02)',
     accentHex: '#6ec8f5',
     tags: ['Sharp', 'Realistic'],
-    effects: ['SMAA Edge Clean', 'AMD CAS', 'Deluma'],
+    effects: ['SMAA', 'CAS Sharpen', 'DELC Sharpen'],
     perfCost: 1,
-    bestFor: 'Competitive & High FPS',
+    bestFor: 'High FPS',
     iniBody: [
-      'Techniques=SMAA@SMAA.fx,AMD_CAS@CAS.fx,CAS@CAS.fx,DELC_Sharpen@qUINT_sharp.fx',
+      'Techniques=SMAA@SMAA.fx,ContrastAdaptiveSharpen@CAS.fx,DELC_Sharpen@qUINT_sharp.fx',
       '',
       '[CAS.fx]',
       'Contrast=0.120000',
@@ -207,19 +277,19 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'bright-anime',
-    name: 'Cel-Shade Pop',
+    id: 'vivid',
+    name: 'Vivid',
     description:
-      'Lifted anime midtones, vivid outfit colors, and clean ink outlines that make character skins pop in combat and cutscenes.',
-    fileName: 'Vibrant_Anime_Pop.ini',
+      'Bright anime midtones and stronger outfit saturation that help character models stand out.',
+    fileName: 'Vivid.ini',
     previewFilterCss: 'contrast(1.09) saturate(1.38) brightness(1.06)',
     accentHex: '#c084fc',
     tags: ['Anime', 'Portrait', 'Sharp'],
-    effects: ['Technicolor', 'Vibrance', 'Edge Crispness'],
+    effects: ['CAS Sharpen', 'Technicolor2', 'Vibrance'],
     perfCost: 1,
-    bestFor: 'Character Showcases',
+    bestFor: 'Character Skins',
     iniBody: [
-      'Techniques=AMD_CAS@CAS.fx,CAS@CAS.fx,Technicolor2@Technicolor2.fx,Vibrance@Vibrance.fx',
+      'Techniques=ContrastAdaptiveSharpen@CAS.fx,Technicolor2@Technicolor2.fx,Vibrance@Vibrance.fx',
       '',
       '[CAS.fx]',
       'Contrast=0.060000',
@@ -236,17 +306,17 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'silvernia-noir',
-    name: 'Detective Noir',
+    id: 'noir',
+    name: 'Noir',
     description:
-      'Moody gothic shadows, cool moonlight silver tones, and subtle framing built for night missions in Silvernia.',
-    fileName: 'Silvernia_Noir.ini',
+      'Deep shadows, cool silver moonlight tones, and subtle vignette framing for night scenes.',
+    fileName: 'Noir.ini',
     previewFilterCss: 'contrast(1.26) saturate(0.76) hue-rotate(-10deg) brightness(0.95)',
     accentHex: '#94a3b8',
     tags: ['Cinematic', 'Scenery', 'Lighting'],
-    effects: ['Black Levels', 'S-Curve', 'Subtle Vignette', 'LumaSharpen'],
+    effects: ['Levels', 'Curves', 'Vignette', 'LumaSharpen'],
     perfCost: 1,
-    bestFor: 'Night & Story Mode',
+    bestFor: 'Night & Story',
     iniBody: [
       'Techniques=Levels@Levels.fx,Curves@Curves.fx,Vibrance@Vibrance.fx,Vignette@Vignette.fx,LumaSharpen@LumaSharpen.fx',
       '',
@@ -272,19 +342,19 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'porcelain-portrait',
-    name: 'Porcelain Studio',
+    id: 'soft',
+    name: 'Soft',
     description:
-      'Soft highlight diffusion with delicate eye/hair sharpening designed for close-up character photography.',
-    fileName: 'Porcelain_Portrait.ini',
+      'Gentle highlight diffusion with fine hair and eye sharpening built for close-up portraits.',
+    fileName: 'Soft.ini',
     previewFilterCss: 'contrast(1.06) saturate(1.12) brightness(1.07)',
     accentHex: '#fbcfe8',
     tags: ['Portrait', 'Soft', 'Anime'],
-    effects: ['Soft Bloom', 'Skin Highlight Roll-off', 'Fine Sharpen'],
+    effects: ['Bloom', 'Curves', 'CAS Sharpen', 'Vibrance'],
     perfCost: 2,
-    bestFor: 'Close-Up Portraits',
+    bestFor: 'Portraits',
     iniBody: [
-      'Techniques=Bloom@qUINT_bloom.fx,Curves@Curves.fx,AMD_CAS@CAS.fx,CAS@CAS.fx,Vibrance@Vibrance.fx',
+      'Techniques=Bloom@qUINT_bloom.fx,Curves@Curves.fx,ContrastAdaptiveSharpen@CAS.fx,Vibrance@Vibrance.fx',
       '',
       '[qUINT_bloom.fx]',
       'BLOOM_INTENSITY=0.620000',
@@ -304,24 +374,19 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
     ].join('\r\n'),
   },
   {
-    id: 'emerald-gaslight',
-    name: 'Alchemical Gaslight',
+    id: 'cinema',
+    name: 'Cinema',
     description:
-      'Rich emerald-teal shadows paired with warm tungsten streetlamps for a dramatic Victorian steampunk film grade.',
-    fileName: 'Emerald_Gaslight_Cinema.ini',
+      'Teal-emerald shadows paired with warm lamps and local clarity for dramatic cutscene tone.',
+    fileName: 'Cinema.ini',
     previewFilterCss: 'contrast(1.19) saturate(1.14) sepia(0.10) hue-rotate(8deg) brightness(0.99)',
     accentHex: '#5CC48A',
     tags: ['Cinematic', 'Lighting', 'Realistic'],
-    effects: ['Split Toning', 'HDR Contrast', 'CAS Sharpening'],
+    effects: ['Clarity', 'Curves', 'Vibrance', 'CAS Sharpen'],
     perfCost: 2,
-    bestFor: 'Atmospheric Cutscenes',
+    bestFor: 'Cutscenes',
     iniBody: [
-      'Techniques=HDR@FakeHDR.fx,FakeHDR@FakeHDR.fx,Curves@Curves.fx,Vibrance@Vibrance.fx,AMD_CAS@CAS.fx,CAS@CAS.fx',
-      '',
-      '[FakeHDR.fx]',
-      'HDRPower=1.160000',
-      'radius1=0.800000',
-      'radius2=0.860000',
+      'Techniques=Clarity@Clarity.fx,Curves@Curves.fx,Vibrance@Vibrance.fx,ContrastAdaptiveSharpen@CAS.fx',
       '',
       '[Curves.fx]',
       'Contrast=0.220000',
@@ -335,6 +400,54 @@ const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
       '[CAS.fx]',
       'Contrast=0.120000',
       'Sharpening=0.580000',
+    ].join('\r\n'),
+  },
+  {
+    id: 'hdr',
+    name: 'HDR',
+    description:
+      'Expanded AstrayFX Blooming HDR with Clarity and Deband for clean highlights and crisp midtones.',
+    fileName: 'HDR.ini',
+    previewFilterCss: 'contrast(1.17) saturate(1.20) brightness(1.04)',
+    accentHex: '#38bdf8',
+    tags: ['Lighting', 'Realistic', 'Sharp'],
+    effects: ['Blooming HDR', 'Clarity', 'CAS Sharpen', 'Deband'],
+    perfCost: 2,
+    bestFor: 'Bright Exteriors',
+    iniBody: [
+      'Techniques=Blooming_HDR@BloomingHDR.fx,Clarity@Clarity.fx,ContrastAdaptiveSharpen@CAS.fx,Deband@Deband.fx',
+      '',
+      '[CAS.fx]',
+      'Contrast=0.100000',
+      'Sharpening=0.560000',
+    ].join('\r\n'),
+  },
+  {
+    id: 'dream',
+    name: 'Dream',
+    description:
+      'Soft filmic contrast with airy bloom and subtle warmth for relaxed screenshots and town walks.',
+    fileName: 'Dream.ini',
+    previewFilterCss: 'contrast(1.07) saturate(1.18) sepia(0.10) brightness(1.06)',
+    accentHex: '#a78bfa',
+    tags: ['Soft', 'Anime', 'Scenery'],
+    effects: ['Bloom', 'FilmicPass', 'CAS Sharpen', 'Vibrance'],
+    perfCost: 2,
+    bestFor: 'Screenshots',
+    iniBody: [
+      'Techniques=Bloom@qUINT_bloom.fx,FilmicPass@FilmicPass.fx,ContrastAdaptiveSharpen@CAS.fx,Vibrance@Vibrance.fx',
+      '',
+      '[qUINT_bloom.fx]',
+      'BLOOM_INTENSITY=0.780000',
+      'BLOOM_CURVE=1.700000',
+      'BLOOM_SAT=1.180000',
+      '',
+      '[CAS.fx]',
+      'Contrast=0.060000',
+      'Sharpening=0.450000',
+      '',
+      '[Vibrance.fx]',
+      'Vibrance=0.140000',
     ].join('\r\n'),
   },
 ];
@@ -351,6 +464,12 @@ function getOptiVaultDir(): string {
   return dir;
 }
 
+function getDlss5VaultDir(): string {
+  const dir = path.join(getGraphicsVaultRoot(), 'optiscaler-dlss5');
+  ensureDirSync(dir);
+  return dir;
+}
+
 function getReshadeVaultDir(): string {
   const dir = path.join(getGraphicsVaultRoot(), 'reshade');
   ensureDirSync(dir);
@@ -361,6 +480,161 @@ function getPresetsVaultDir(): string {
   const dir = path.join(getGraphicsVaultRoot(), 'presets');
   ensureDirSync(dir);
   return dir;
+}
+
+function isPeBinarySync(filePath: string, minBytes = 1024): boolean {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < minBytes) return false;
+    const fd = fs.openSync(filePath, 'r');
+    const hdr = Buffer.alloc(2);
+    fs.readSync(fd, hdr, 0, 2, 0);
+    fs.closeSync(fd);
+    return hdr[0] === 0x4d && hdr[1] === 0x5a;
+  } catch {
+    return false;
+  }
+}
+
+function sha256FileLocalSync(filePath: string): string | null {
+  try {
+    const hash = crypto.createHash('sha256');
+    const buf = fs.readFileSync(filePath);
+    hash.update(buf);
+    return hash.digest('hex').toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function classifyDlss5ModelVariant(
+  filePath: string
+): 'rtx50-signed' | 'rtx20-50-compat' | 'custom' {
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.size > 50 * 1024 * 1024) {
+      // Hash large model files via streaming read
+      const hash = crypto.createHash('sha256');
+      const fd = fs.openSync(filePath, 'r');
+      const chunk = Buffer.alloc(4 * 1024 * 1024);
+      try {
+        let bytesRead = 0;
+        while ((bytesRead = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0) {
+          hash.update(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+      const digest = hash.digest('hex').toLowerCase();
+      if (digest === DLSS5_RTX50_SIGNED_SHA256) return 'rtx50-signed';
+      if (digest === DLSS5_COMPAT_SHA256) return 'rtx20-50-compat';
+      return 'custom';
+    }
+    const digest = sha256FileLocalSync(filePath);
+    if (digest === DLSS5_RTX50_SIGNED_SHA256) return 'rtx50-signed';
+    if (digest === DLSS5_COMPAT_SHA256) return 'rtx20-50-compat';
+  } catch {
+    // ignore hash errors
+  }
+  return 'custom';
+}
+
+const dlss5ModelCache = new Map<
+  string,
+  { size: number; mtimeMs: number; variant: 'rtx50-signed' | 'rtx20-50-compat' | 'custom' }
+>();
+
+function discoverOrVerifyDlss5Model(cfg?: SilveriumConfig): {
+  ready: boolean;
+  path?: string;
+  variant: 'rtx50-signed' | 'rtx20-50-compat' | 'custom' | 'missing';
+} {
+  const vaultModel = path.join(getDlss5VaultDir(), 'nvngx_dlssnr.dll');
+  const win64Model = cfg?.win64PluginsPath
+    ? path.join(cfg.win64PluginsPath, 'nvngx_dlssnr.dll')
+    : '';
+
+  const candidates: string[] = [vaultModel];
+  if (win64Model) candidates.push(win64Model);
+
+  if (cfg?.win64PluginsPath) {
+    const gameRoot = path.resolve(cfg.win64PluginsPath, '..', '..', '..');
+    const pluginDirs = [
+      path.join(gameRoot, 'SilverPalace', 'Plugins'),
+      path.join(gameRoot, 'Engine', 'Plugins'),
+    ];
+    for (const dir of pluginDirs) {
+      const found = findFileRecursive(dir, (n) => n.toLowerCase() === 'nvngx_dlssnr.dll');
+      if (found) candidates.push(found);
+    }
+  }
+
+  if (IS_WINDOWS) {
+    const ngxModelsDir = path.join(
+      process.env.ProgramData || 'C:\\ProgramData',
+      'NVIDIA',
+      'NGX',
+      'models'
+    );
+    const foundNgx = findFileRecursive(
+      ngxModelsDir,
+      (n) => n.toLowerCase() === 'nvngx_dlssnr.dll'
+    );
+    if (foundNgx) candidates.push(foundNgx);
+  }
+
+  for (const cand of candidates) {
+    if (!cand || !isPeBinarySync(cand, 1024 * 1024)) continue;
+
+    // Back up any valid model found in Win64 into the vault so Vanilla switches never delete it.
+    let activePath = cand;
+    if (
+      win64Model &&
+      path.resolve(cand).toLowerCase() === path.resolve(win64Model).toLowerCase() &&
+      !fs.existsSync(vaultModel)
+    ) {
+      try {
+        fs.copyFileSync(win64Model, vaultModel);
+        activePath = vaultModel;
+      } catch {
+        // leave activePath pointing at win64Model
+      }
+    }
+
+    const st = fs.statSync(activePath);
+    const cached = dlss5ModelCache.get(activePath);
+    let variant: 'rtx50-signed' | 'rtx20-50-compat' | 'custom';
+    if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
+      variant = cached.variant;
+    } else {
+      variant = classifyDlss5ModelVariant(activePath);
+      dlss5ModelCache.set(activePath, { size: st.size, mtimeMs: st.mtimeMs, variant });
+    }
+    return { ready: true, path: activePath, variant };
+  }
+
+  return { ready: false, variant: 'missing' };
+}
+
+function hasRequiredCoreShaders(reshadeVaultDir: string): boolean {
+  const shadersDir = path.join(reshadeVaultDir, 'reshade-shaders', 'Shaders');
+  const hasCoreHeader = fs.existsSync(path.join(shadersDir, 'ReShade.fxh'));
+  const hasSweetFxCas =
+    fs.existsSync(path.join(shadersDir, 'SweetFX', 'CAS.fx')) ||
+    fs.existsSync(path.join(shadersDir, 'CAS.fx'));
+  if (!hasCoreHeader || !hasSweetFxCas) return false;
+  try {
+    const vPath = path.join(reshadeVaultDir, 'version.json');
+    if (fs.existsSync(vPath)) {
+      const meta = JSON.parse(fs.readFileSync(vPath, 'utf-8')) as {
+        shaderPackSchema?: number;
+      };
+      if ((meta.shaderPackSchema || 0) < SHADER_PACK_SCHEMA) return false;
+    }
+  } catch {
+    return false;
+  }
+  return countFxFilesRecursive(shadersDir) >= 35;
 }
 
 function countFxFilesRecursive(dirPath: string): number {
@@ -381,11 +655,35 @@ function countFxFilesRecursive(dirPath: string): number {
   return count;
 }
 
-function mergeExtractedShadersIntoVault(extractRoot: string, shadersDest: string): void {
-  const destShaders = path.join(shadersDest, 'Shaders');
+export function mergeExtractedShadersIntoVault(
+  extractRoot: string,
+  shadersDest: string,
+  options?: { subfolder?: string; excludeFiles?: string[] }
+): void {
+  const destShadersRoot = path.join(shadersDest, 'Shaders');
+  const targetShadersDir = options?.subfolder
+    ? path.join(destShadersRoot, options.subfolder)
+    : destShadersRoot;
   const destTextures = path.join(shadersDest, 'Textures');
-  ensureDirSync(destShaders);
+  ensureDirSync(destShadersRoot);
+  ensureDirSync(targetShadersDir);
   ensureDirSync(destTextures);
+
+  const excludeSet = new Set((options?.excludeFiles || []).map((f) => f.toLowerCase()));
+
+  const copyFilteredDir = (srcDir: string, dstDir: string) => {
+    ensureDirSync(dstDir);
+    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      const src = path.join(srcDir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.toLowerCase() === 'oneshot') continue;
+        copyFilteredDir(src, path.join(dstDir, entry.name));
+      } else if (entry.isFile()) {
+        if (excludeSet.has(entry.name.toLowerCase())) continue;
+        fs.copyFileSync(src, path.join(dstDir, entry.name));
+      }
+    }
+  };
 
   const walk = (dir: string) => {
     if (!fs.existsSync(dir)) return;
@@ -394,16 +692,17 @@ function mergeExtractedShadersIntoVault(extractRoot: string, shadersDest: string
       if (entry.isDirectory()) {
         const lower = entry.name.toLowerCase();
         if (lower === 'shaders') {
-          fs.cpSync(full, destShaders, { recursive: true, force: true });
+          copyFilteredDir(full, targetShadersDir);
           continue;
         }
         if (lower === 'textures') {
-          fs.cpSync(full, destTextures, { recursive: true, force: true });
+          copyFilteredDir(full, destTextures);
           continue;
         }
         walk(full);
       } else if (entry.isFile() && /\.(fx|fxh)$/i.test(entry.name)) {
-        fs.copyFileSync(full, path.join(destShaders, entry.name));
+        if (excludeSet.has(entry.name.toLowerCase())) continue;
+        fs.copyFileSync(full, path.join(targetShadersDir, entry.name));
       }
     }
   };
@@ -435,6 +734,20 @@ export function isLikelyReshadePresetIni(filePath: string): boolean {
 
 function ensureBuiltInPresets(): GraphicsPresetItem[] {
   const presetsDir = getPresetsVaultDir();
+
+  // Remove obsolete legacy built-in preset .ini files so they do not appear as duplicate custom entries.
+  for (const legacyName of Object.keys(LEGACY_PRESET_FILE_MAP)) {
+    try {
+      for (const entry of fs.readdirSync(presetsDir)) {
+        if (entry.toLowerCase() === legacyName) {
+          fs.unlinkSync(path.join(presetsDir, entry));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   for (const spec of BUILTIN_RESHADE_PRESETS) {
     const target = path.join(presetsDir, spec.fileName);
     // Keep built-in preset .ini definitions synced to the latest shader techniques
@@ -648,17 +961,20 @@ function setIniKeyValues(
   return lines.join('\r\n');
 }
 
-function buildOptiScalerIni(
+export function buildOptiScalerIni(
   templateIni: string,
   settings: GraphicsEnhancerConfig
 ): string {
-  // For 'dlss' (RTX Neural / DLSS Passthrough), disable dxgi spoofing so RTX hardware DLSS 4.5/5 runs natively
-  const effectiveSpoof = settings.upscalerBackend === 'dlss' ? 'false' : settings.dxgiSpoofing;
+  const variant: OptiScalerVariant = settings.optiscalerVariant || 'standard';
+  const isDlss5 = variant === 'dlss5-presr';
+  const effectiveBackend = isDlss5 ? 'dlss' : settings.upscalerBackend;
+  // For 'dlss' (RTX Neural / DLSS Passthrough), disable dxgi spoofing so RTX hardware DLSS runs natively.
+  const effectiveSpoof = effectiveBackend === 'dlss' ? 'false' : settings.dxgiSpoofing;
 
-  return setIniKeyValues(templateIni, {
+  const patches: Record<string, Record<string, string>> = {
     Upscalers: {
-      Dx12Upscaler: settings.upscalerBackend,
-      Dx11Upscaler: settings.upscalerBackend === 'dlss' ? 'auto' : settings.upscalerBackend,
+      Dx12Upscaler: effectiveBackend,
+      Dx11Upscaler: effectiveBackend === 'dlss' ? 'auto' : effectiveBackend,
     },
     Menu: {
       OverlayMenu: 'true',
@@ -676,7 +992,32 @@ function buildOptiScalerIni(
       LoadAsiPlugins: 'false',
       LoadReshade: settings.reshadeEnabled ? 'true' : 'false',
     },
-  });
+  };
+
+  if (isDlss5) {
+    const preset: Dlss5PreSrPreset = settings.dlss5Preset || 'quality';
+    const style: Dlss5Style = settings.dlss5Style || 'natural';
+    const passes = settings.dlss5Passes || 1;
+    const styleCode = style === 'default' ? '0' : style === 'cinematic' ? '2' : '1';
+    const cacheInterval = preset === 'x8' ? '8' : preset === 'performance' ? '2' : '1';
+    const workingScale = preset === 'x8' ? '0.50' : '0.67';
+
+    patches.DlssNr = {
+      Enabled: 'true',
+      PreSr: 'true',
+      RunBeforeSR: 'true',
+      CacheEnabled: 'true',
+      CacheInterval: cacheInterval,
+      WorkingScale: workingScale,
+      JbuUpsample: 'true',
+      CacheRefreshBlend: '1.0',
+      WhitePointSource: '3',
+      Style: styleCode,
+      Passes: String(passes),
+    };
+  }
+
+  return setIniKeyValues(templateIni, patches);
 }
 
 function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
@@ -707,6 +1048,78 @@ function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
   ].join('\r\n');
 }
 
+async function resolveGitHubReleaseAsset(
+  ownerRepo: string,
+  assetRegex: RegExp,
+  fallback?: { url: string; name: string; tag: string }
+): Promise<{ url: string; name: string; tag: string } | null> {
+  // 1) Try GitHub REST API first.
+  try {
+    const res = await fetch(`https://api.github.com/repos/${ownerRepo}/releases/latest`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) {
+      const rel = (await res.json()) as {
+        tag_name?: string;
+        assets?: Array<{ name: string; browser_download_url: string }>;
+      };
+      const match = (rel.assets || []).find((a) => assetRegex.test(a.name));
+      if (match) {
+        return {
+          url: match.browser_download_url,
+          name: match.name,
+          tag: rel.tag_name || 'latest',
+        };
+      }
+    }
+  } catch {
+    // fall through to HTML release resolver
+  }
+
+  // 2) Rate-limit-free web redirect + expanded_assets HTML fallback.
+  try {
+    const latestRes = await fetch(`https://github.com/${ownerRepo}/releases/latest`, {
+      headers: { 'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}` },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+    });
+    const tagPart = latestRes.url.split('/tag/')[1]?.split(/[?#]/)[0];
+    if (tagPart) {
+      const expRes = await fetch(
+        `https://github.com/${ownerRepo}/releases/expanded_assets/${tagPart}`,
+        {
+          headers: { 'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}` },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (expRes.ok) {
+        const html = await expRes.text();
+        const linkRegex = /href="(\/[^"]+\/releases\/download\/[^"]+)"/gi;
+        let m: RegExpExecArray | null;
+        while ((m = linkRegex.exec(html)) !== null) {
+          const href = m[1];
+          const fileName = path.posix.basename(href);
+          if (assetRegex.test(fileName)) {
+            return {
+              url: `https://github.com${href}`,
+              name: fileName,
+              tag: tagPart,
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // fall through to pinned fallback
+  }
+
+  return fallback || null;
+}
+
 async function downloadOptiScalerToVault(
   channel: 'nightly' | 'stable',
   onProgress?: (event: GraphicsInstallProgress) => void
@@ -717,44 +1130,26 @@ async function downloadOptiScalerToVault(
     percent: 5,
   });
 
-  const endpoints =
+  const repos =
     channel === 'nightly'
-      ? [OPTISCALER_NIGHTLY_API, OPTISCALER_STABLE_API]
-      : [OPTISCALER_STABLE_API, OPTISCALER_NIGHTLY_API];
+      ? [OPTISCALER_NIGHTLY_REPO, OPTISCALER_STABLE_REPO]
+      : [OPTISCALER_STABLE_REPO, OPTISCALER_NIGHTLY_REPO];
 
-  let assetUrl = '';
-  let assetName = '';
-  let tagVersion = '';
-
-  for (const apiUrl of endpoints) {
-    try {
-      const res = await fetch(apiUrl, {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}`,
-        },
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!res.ok) continue;
-      const rel = (await res.json()) as {
-        tag_name?: string;
-        assets?: Array<{ name: string; browser_download_url: string }>;
-      };
-      const archiveAsset = (rel.assets || []).find((a) => /\.(7z|zip)$/i.test(a.name));
-      if (archiveAsset) {
-        assetUrl = archiveAsset.browser_download_url;
-        assetName = archiveAsset.name;
-        tagVersion = rel.tag_name || channel;
-        break;
-      }
-    } catch {
-      // try fallback endpoint
-    }
+  let resolved: { url: string; name: string; tag: string } | null = null;
+  for (const repo of repos) {
+    resolved = await resolveGitHubReleaseAsset(
+      repo,
+      /\.(7z|zip)$/i,
+      repo === OPTISCALER_STABLE_REPO ? OPTISCALER_STABLE_FALLBACK : undefined
+    );
+    if (resolved) break;
   }
 
-  if (!assetUrl) {
+  if (!resolved) {
     throw new Error('Could not resolve an OptiScaler release archive from GitHub.');
   }
+
+  const { url: assetUrl, name: assetName, tag: tagVersion } = resolved;
 
   const tmpDir = path.join(getTempDir(), `opti-dl-${Date.now()}`);
   ensureDirSync(tmpDir);
@@ -839,6 +1234,98 @@ async function downloadOptiScalerToVault(
   }
 }
 
+async function downloadDlss5OptiScalerToVault(
+  onProgress?: (event: GraphicsInstallProgress) => void
+): Promise<string> {
+  onProgress?.({
+    component: 'optiscaler',
+    stage: 'Checking latest DLSS 5 Pre-SR OptiScaler...',
+    percent: 5,
+  });
+
+  const resolved = await resolveGitHubReleaseAsset(
+    OPTISCALER_DLSS5_REPO,
+    /win-x64\.zip$/i,
+    OPTISCALER_DLSS5_FALLBACK
+  );
+  if (!resolved) {
+    throw new Error('Could not resolve a DLSS 5 Pre-SR OptiScaler release archive.');
+  }
+
+  const tmpDir = path.join(getTempDir(), `dlss5-dl-${Date.now()}`);
+  ensureDirSync(tmpDir);
+  try {
+    const archivePath = path.join(tmpDir, resolved.name);
+    const buf = await fetchBufferWithProgress(resolved.url, (pct) => {
+      onProgress?.({
+        component: 'optiscaler',
+        stage: `Downloading DLSS 5 Pre-SR (${resolved.name})...`,
+        percent: 10 + Math.round(pct * 0.7),
+      });
+    });
+    fs.writeFileSync(archivePath, buf);
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: 'Extracting DLSS 5 Pre-SR files...',
+      percent: 85,
+    });
+    const unpackDir = path.join(tmpDir, 'unpacked');
+    await extractWith7z(archivePath, unpackDir);
+
+    const optiDll = findFileRecursive(unpackDir, (n) => /^optiscaler\.(dll|asi)$/i.test(n));
+    if (!optiDll) {
+      throw new Error('OptiScaler.dll not found inside DLSS 5 Pre-SR archive.');
+    }
+
+    const packageRoot = path.dirname(optiDll);
+    const vaultDir = getDlss5VaultDir();
+    const filesDir = path.join(vaultDir, 'files');
+    if (fs.existsSync(filesDir)) {
+      fs.rmSync(filesDir, { recursive: true, force: true });
+    }
+    ensureDirSync(filesDir);
+
+    fs.copyFileSync(optiDll, path.join(filesDir, 'OptiScaler.asi'));
+
+    const forwarder = path.join(packageRoot, 'nvngx.dll_dlssnr.dll');
+    if (fs.existsSync(forwarder)) {
+      fs.copyFileSync(forwarder, path.join(filesDir, 'nvngx.dll_dlssnr.dll'));
+    }
+    const iniTpl = path.join(packageRoot, 'OptiScaler.ini');
+    if (fs.existsSync(iniTpl)) {
+      fs.copyFileSync(iniTpl, path.join(filesDir, 'OptiScaler.ini'));
+    }
+
+    fs.writeFileSync(
+      path.join(vaultDir, 'version.json'),
+      JSON.stringify(
+        {
+          version: resolved.tag,
+          variant: 'dlss5-presr',
+          updatedAt: new Date().toISOString(),
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: `DLSS 5 Pre-SR ${resolved.tag} ready`,
+      percent: 100,
+    });
+    return resolved.tag;
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
+}
+
 async function resolveOfficialStandardReshadeUrl(): Promise<{ url: string; version: string }> {
   try {
     const res = await fetch(RESHADE_HOMEPAGE_URL, {
@@ -869,23 +1356,27 @@ async function downloadShaderPacksIntoVault(
   ensureDirSync(path.join(shadersDest, 'Shaders'));
   ensureDirSync(path.join(shadersDest, 'Textures'));
 
+  const spanPerPack = Math.max(6, Math.floor(54 / SHADER_PACK_SOURCES.length));
   for (let i = 0; i < SHADER_PACK_SOURCES.length; i++) {
     const pack = SHADER_PACK_SOURCES[i];
-    const basePct = 42 + i * 18;
+    const basePct = 42 + i * spanPerPack;
     try {
       const zipPath = path.join(tmpRoot, `${pack.id}.zip`);
       const buf = await fetchBufferWithProgress(pack.url, (pct) => {
         onProgress?.({
           component: 'reshade',
           stage: `Downloading ${pack.label}...`,
-          percent: basePct + Math.round(pct * 0.14),
+          percent: Math.min(98, basePct + Math.round(pct * ((spanPerPack - 1) / 100))),
         });
       });
       fs.writeFileSync(zipPath, buf);
 
       const unpackDir = path.join(tmpRoot, `unpack-${pack.id}`);
       await extractWith7z(zipPath, unpackDir);
-      mergeExtractedShadersIntoVault(unpackDir, shadersDest);
+      mergeExtractedShadersIntoVault(unpackDir, shadersDest, {
+        subfolder: pack.subfolder,
+        excludeFiles: pack.excludeFiles,
+      });
     } catch {
       // Continue installing remaining packs even if one GitHub mirror blips
     }
@@ -948,6 +1439,7 @@ async function downloadReshadeToVault(
           version,
           edition: 'standard-signed',
           shaderCount: fxCount,
+          shaderPackSchema: SHADER_PACK_SCHEMA,
           updatedAt: new Date().toISOString(),
         },
         null,
@@ -1024,6 +1516,11 @@ const MANAGED_WIN64_GRAPHICS_PATHS = [
   'OptiScaler.ini',
   'OptiScaler.log',
   'OptiScaler',
+  'nvngx.dll_dlssnr.dll',
+  'nvngx_dlssnr.dll',
+  'dlssnr-set.txt',
+  'dlssnr-benchmark.html',
+  'optiscaler-nr-cache.installed.json',
   'amd_fidelityfx_dx12.dll',
   'amd_fidelityfx_vk.dll',
   'amd_fidelityfx_upscaler_dx12.dll',
@@ -1043,11 +1540,29 @@ const MANAGED_WIN64_GRAPHICS_PATHS = [
   'SilveriumPresets',
 ];
 
+function backupWin64Dlss5ModelToVaultSync(win64Dir?: string): void {
+  if (!win64Dir) return;
+  const win64Model = path.join(win64Dir, 'nvngx_dlssnr.dll');
+  const vaultModel = path.join(getDlss5VaultDir(), 'nvngx_dlssnr.dll');
+  try {
+    if (isPeBinarySync(win64Model, 1024 * 1024) && !fs.existsSync(vaultModel)) {
+      fs.copyFileSync(win64Model, vaultModel);
+    }
+  } catch {
+    // non-fatal best-effort backup
+  }
+}
+
 export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerStatus {
   const cfg = cfgInput || loadConfig();
-  const settings: GraphicsEnhancerConfig = {
+  const rawSettings: GraphicsEnhancerConfig = {
     ...DEFAULT_GRAPHICS_CONFIG,
     ...(cfg.graphics || {}),
+  };
+  const migratedPreset = migratePresetFileName(rawSettings.activePresetFile);
+  const settings: GraphicsEnhancerConfig = {
+    ...rawSettings,
+    activePresetFile: migratedPreset,
   };
 
   const optiVault = getOptiVaultDir();
@@ -1064,11 +1579,26 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
     // ignore
   }
 
+  const dlss5Vault = getDlss5VaultDir();
+  const dlss5Downloaded = fs.existsSync(path.join(dlss5Vault, 'files', 'OptiScaler.asi'));
+  let dlss5Version: string | undefined;
+  try {
+    const vPath = path.join(dlss5Vault, 'version.json');
+    if (fs.existsSync(vPath)) {
+      dlss5Version = (JSON.parse(fs.readFileSync(vPath, 'utf-8')) as { version?: string })
+        .version;
+    }
+  } catch {
+    // ignore
+  }
+  const modelInfo = discoverOrVerifyDlss5Model(cfg);
+
   const reshadeVault = getReshadeVaultDir();
   const reshadeShadersDir = path.join(reshadeVault, 'reshade-shaders', 'Shaders');
   const shaderCount = countFxFilesRecursive(reshadeShadersDir);
   const reshadeDownloaded =
-    fs.existsSync(path.join(reshadeVault, 'ReShade64.dll')) && shaderCount >= 5;
+    fs.existsSync(path.join(reshadeVault, 'ReShade64.dll')) &&
+    hasRequiredCoreShaders(reshadeVault);
   let reshadeVersion: string | undefined;
   try {
     const vPath = path.join(reshadeVault, 'version.json');
@@ -1101,6 +1631,11 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
     optiscalerDownloaded,
     optiscalerVersion,
     optiscalerDeployed,
+    dlss5Downloaded,
+    dlss5Version,
+    dlss5ModelReady: modelInfo.ready,
+    dlss5ModelVariant: modelInfo.variant,
+    dlss5ModelPath: modelInfo.path,
     reshadeDownloaded,
     reshadeVersion,
     reshadeDeployed,
@@ -1121,15 +1656,26 @@ export async function syncGraphicsStackForMode(
     return { ok: false, error: 'Win64 path not configured.' };
   }
 
-  const settings: GraphicsEnhancerConfig = {
+  const rawSettings: GraphicsEnhancerConfig = {
     ...DEFAULT_GRAPHICS_CONFIG,
     ...(cfg.graphics || {}),
   };
+  const settings: GraphicsEnhancerConfig = {
+    ...rawSettings,
+    activePresetFile: migratePresetFileName(rawSettings.activePresetFile),
+  };
+
+  // Always preserve any user-supplied nvngx_dlssnr.dll before cleaning Win64.
+  backupWin64Dlss5ModelToVaultSync(cfg.win64PluginsPath);
 
   if (mode === 'safe' || (!settings.optiscalerEnabled && !settings.reshadeEnabled)) {
     // Persist user in-game tweaks from OptiScaler.ini / fakenvapi.ini / active preset back to vault before cleanup
     try {
-      const optiFiles = path.join(getOptiVaultDir(), 'files');
+      const isDlss5 = settings.optiscalerVariant === 'dlss5-presr';
+      const optiFiles = path.join(
+        isDlss5 ? getDlss5VaultDir() : getOptiVaultDir(),
+        'files'
+      );
       for (const iniName of ['OptiScaler.ini', 'fakenvapi.ini']) {
         const liveIni = path.join(cfg.win64PluginsPath, iniName);
         if (fs.existsSync(liveIni) && fs.existsSync(optiFiles)) {
@@ -1186,11 +1732,25 @@ export async function syncGraphicsStackForMode(
 
   try {
     if (settings.optiscalerEnabled) {
-      const optiFiles = path.join(getOptiVaultDir(), 'files');
-      if (!fs.existsSync(path.join(optiFiles, 'OptiScaler.asi'))) {
-        await downloadOptiScalerToVault(settings.optiscalerChannel, onProgress);
+      const isDlss5 = settings.optiscalerVariant === 'dlss5-presr';
+      if (isDlss5) {
+        const dlss5Files = path.join(getDlss5VaultDir(), 'files');
+        if (!fs.existsSync(path.join(dlss5Files, 'OptiScaler.asi'))) {
+          await downloadDlss5OptiScalerToVault(onProgress);
+        }
+        fs.cpSync(dlss5Files, stageDir, { recursive: true, force: true });
+
+        const modelInfo = discoverOrVerifyDlss5Model(cfg);
+        if (modelInfo.ready && modelInfo.path && fs.existsSync(modelInfo.path)) {
+          fs.copyFileSync(modelInfo.path, path.join(stageDir, 'nvngx_dlssnr.dll'));
+        }
+      } else {
+        const optiFiles = path.join(getOptiVaultDir(), 'files');
+        if (!fs.existsSync(path.join(optiFiles, 'OptiScaler.asi'))) {
+          await downloadOptiScalerToVault(settings.optiscalerChannel, onProgress);
+        }
+        fs.cpSync(optiFiles, stageDir, { recursive: true, force: true });
       }
-      fs.cpSync(optiFiles, stageDir, { recursive: true, force: true });
 
       const templatePath = path.join(stageDir, 'OptiScaler.ini');
       const rawTemplate = fs.existsSync(templatePath)
@@ -1201,12 +1761,12 @@ export async function syncGraphicsStackForMode(
 
     if (settings.reshadeEnabled) {
       const reshadeVault = getReshadeVaultDir();
-      const existingFxCount = countFxFilesRecursive(
-        path.join(reshadeVault, 'reshade-shaders', 'Shaders')
-      );
 
-      // Self-heal automatically if ReShade64.dll or .fx shaders are missing
-      if (!fs.existsSync(path.join(reshadeVault, 'ReShade64.dll')) || existingFxCount < 10) {
+      // Self-heal automatically if ReShade64.dll, core headers, or SweetFX packs are missing/outdated.
+      if (
+        !fs.existsSync(path.join(reshadeVault, 'ReShade64.dll')) ||
+        !hasRequiredCoreShaders(reshadeVault)
+      ) {
         await downloadReshadeToVault(onProgress);
       }
 
@@ -1251,7 +1811,7 @@ export async function syncGraphicsStackForMode(
 }
 
 export async function installOrUpdateGraphics(
-  target: 'optiscaler' | 'reshade' | 'both',
+  target: 'optiscaler' | 'dlss5' | 'reshade' | 'both',
   onProgress?: (event: GraphicsInstallProgress) => void
 ): Promise<{ ok: boolean; status: GraphicsEnhancerStatus; error?: string }> {
   const cfg = loadConfig();
@@ -1261,8 +1821,14 @@ export async function installOrUpdateGraphics(
   };
 
   try {
-    if (target === 'optiscaler' || target === 'both') {
-      await downloadOptiScalerToVault(settings.optiscalerChannel, onProgress);
+    if (target === 'dlss5') {
+      await downloadDlss5OptiScalerToVault(onProgress);
+    } else if (target === 'optiscaler' || target === 'both') {
+      if (settings.optiscalerVariant === 'dlss5-presr' && target === 'optiscaler') {
+        await downloadDlss5OptiScalerToVault(onProgress);
+      } else {
+        await downloadOptiScalerToVault(settings.optiscalerChannel, onProgress);
+      }
     }
     if (target === 'reshade' || target === 'both') {
       await downloadReshadeToVault(onProgress);
@@ -1286,6 +1852,51 @@ export async function installOrUpdateGraphics(
   }
 }
 
+export async function importDlss5ModelFile(
+  sourceDllPath: string
+): Promise<{
+  ok: boolean;
+  status: GraphicsEnhancerStatus;
+  modelVariant?: string;
+  error?: string;
+}> {
+  const cfg = loadConfig();
+  if (!sourceDllPath || !fs.existsSync(sourceDllPath)) {
+    return { ok: false, status: getGraphicsStatus(cfg), error: 'Selected DLL file was not found.' };
+  }
+  if (!isPeBinarySync(sourceDllPath, 1024 * 1024)) {
+    return {
+      ok: false,
+      status: getGraphicsStatus(cfg),
+      error: 'Selected file is not a valid nvngx_dlssnr.dll binary.',
+    };
+  }
+
+  try {
+    const dest = path.join(getDlss5VaultDir(), 'nvngx_dlssnr.dll');
+    fs.copyFileSync(sourceDllPath, dest);
+    dlss5ModelCache.clear();
+    const variant = classifyDlss5ModelVariant(dest);
+
+    const activeMode = cfg.moddingMode || 'hybrid';
+    if (
+      activeMode !== 'safe' &&
+      cfg.graphics?.optiscalerEnabled &&
+      cfg.graphics?.optiscalerVariant === 'dlss5-presr'
+    ) {
+      await syncGraphicsStackForMode(activeMode, cfg);
+    }
+
+    return { ok: true, status: getGraphicsStatus(cfg), modelVariant: variant };
+  } catch (err) {
+    return {
+      ok: false,
+      status: getGraphicsStatus(cfg),
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function applyGraphicsSettings(
   patch: Partial<GraphicsEnhancerConfig>,
   onProgress?: (event: GraphicsInstallProgress) => void
@@ -1293,16 +1904,21 @@ export async function applyGraphicsSettings(
   const current = loadConfig();
   const prevChannel =
     current.graphics?.optiscalerChannel || DEFAULT_GRAPHICS_CONFIG.optiscalerChannel;
-  const mergedGraphics: GraphicsEnhancerConfig = {
+  const rawMerged: GraphicsEnhancerConfig = {
     ...DEFAULT_GRAPHICS_CONFIG,
     ...(current.graphics || {}),
     ...patch,
+  };
+  const mergedGraphics: GraphicsEnhancerConfig = {
+    ...rawMerged,
+    activePresetFile: migratePresetFileName(rawMerged.activePresetFile),
   };
   const updatedCfg = saveConfig({ graphics: mergedGraphics });
 
   try {
     if (
       mergedGraphics.optiscalerEnabled &&
+      (mergedGraphics.optiscalerVariant || 'standard') === 'standard' &&
       patch.optiscalerChannel &&
       patch.optiscalerChannel !== prevChannel
     ) {

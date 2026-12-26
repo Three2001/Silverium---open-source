@@ -66,6 +66,7 @@ const api: SilveriumAPI = {
   setModdingMode: (mode) => ipcRenderer.invoke('mods:setMode', mode),
   getPakLoaderStatus: () => ipcRenderer.invoke('mods:getPakLoaderStatus'),
   deployBundledPakRuntime: () => ipcRenderer.invoke('mods:deployPakRuntime'),
+  fullRepairSilverium: () => ipcRenderer.invoke('mods:fullRepair'),
 
   // Live game bridge
   getGameStatus: () => ipcRenderer.invoke('game:getStatus'),
@@ -92,11 +93,12 @@ const api: SilveriumAPI = {
   applyUe5Tweaks: (tweakIds) => ipcRenderer.invoke('ue5:applyTweaks', tweakIds),
   restoreUe5ConfigBackup: () => ipcRenderer.invoke('ue5:restoreBackup'),
 
-  // Client-Side Graphics Enhancer (OptiScaler + Official Signed ReShade)
+  // Client-Side Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + Official Signed ReShade)
   getGraphicsStatus: () => ipcRenderer.invoke('graphics:getStatus'),
   installOrUpdateGraphics: (target) => ipcRenderer.invoke('graphics:install', target),
   applyGraphicsSettings: (patch) => ipcRenderer.invoke('graphics:apply', patch),
   importReshadePreset: () => ipcRenderer.invoke('graphics:importPreset'),
+  importDlss5Model: () => ipcRenderer.invoke('graphics:importDlss5Model'),
 
   // Main -> Renderer push events
   onModsUpdated: (cb) => {

@@ -8,6 +8,7 @@ import {
   Shield,
   ShieldCheck,
   Shuffle,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import { useApp } from '../../state/AppContext';
@@ -21,12 +22,13 @@ export function TopBar() {
     gameStatus,
     setTroubleshooterOpen,
     handleToggleVanillaShield,
+    handleFullRepair,
     handleSmartReload,
     refreshLibrary,
     notify,
   } = useApp();
 
-  const [busy, setBusy] = useState<'disable' | 'random' | 'zombie' | 'sync' | 'shield' | null>(null);
+  const [busy, setBusy] = useState<'disable' | 'random' | 'zombie' | 'sync' | 'shield' | 'repair' | null>(null);
 
   const activeCount = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
   const pausedCount = mods.filter((m) => m.enabled && m.suspendedByMode).length;
@@ -134,7 +136,7 @@ export function TopBar() {
 
         <span className="hidden sm:inline text-[#5E6576]">•</span>
 
-        <span className="hidden sm:inline-flex items-center gap-1 text-[10px]">
+        <span className="hidden sm:inline-flex items-center gap-1.5 text-[10px]">
           <ShieldCheck
             className={`h-3 w-3 ${
               activeMode === 'safe'
@@ -151,6 +153,29 @@ export function TopBar() {
                 ? t('pakReadyStatus')
                 : t('pakStandbyStatus')}
           </span>
+          {activeMode === 'hybrid' && !pakReady && (
+            <button
+              type="button"
+              disabled={busy === 'repair'}
+              onClick={async () => {
+                setBusy('repair');
+                try {
+                  await handleFullRepair();
+                } finally {
+                  setBusy(null);
+                }
+              }}
+              title={t('fullRepairDesc')}
+              className="inline-flex items-center gap-1 rounded border border-[#D4AF6A]/45 bg-[#D4AF6A]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#f3d999] hover:bg-[#D4AF6A]/25 disabled:opacity-50"
+            >
+              {busy === 'repair' ? (
+                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+              ) : (
+                <Wrench className="h-2.5 w-2.5" />
+              )}
+              <span>{t('fullRepairShort')}</span>
+            </button>
+          )}
         </span>
 
         {zombieCount > 0 && (

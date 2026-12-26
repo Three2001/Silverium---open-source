@@ -61,6 +61,7 @@ import {
 } from './services/modManager';
 import {
   deployBundledPakRuntime,
+  fullRepairSilverium,
   getCachedGameStatus,
   getPakLoaderStatus,
   killZombieProcesses,
@@ -88,6 +89,7 @@ import {
 import {
   applyGraphicsSettings,
   getGraphicsStatus,
+  importDlss5ModelFile,
   importReshadePresetFile,
   installOrUpdateGraphics,
   syncGraphicsStackForMode,
@@ -473,6 +475,22 @@ function registerIpcHandlers(): void {
     sendToRenderer('game:status', await queryGameStatus(true));
     return res;
   });
+  ipcMain.handle('mods:fullRepair', async () => {
+    const report = await fullRepairSilverium();
+    await ensureActiveModsStaged();
+    const cfgAfter = loadConfig();
+    if (cfgAfter.moddingMode !== 'safe') {
+      await syncGraphicsStackForMode(cfgAfter.moddingMode || 'hybrid', cfgAfter).catch(() => {});
+    }
+    const lib = getLibrary();
+    report.restagedModsCount = lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length;
+    if (report.restagedModsCount > 0) {
+      report.steps.push(`Re-staged ${report.restagedModsCount} active mod(s).`);
+    }
+    sendToRenderer('mods:updated', lib);
+    sendToRenderer('game:status', await queryGameStatus(true));
+    return report;
+  });
 
   // Live game bridge
   ipcMain.handle('game:getStatus', () => queryGameStatus());
@@ -559,11 +577,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle('ue5:applyTweaks', (_e, tweakIds: string[]) => applyUe5Tweaks(tweakIds));
   ipcMain.handle('ue5:restoreBackup', () => restoreUe5ConfigBackup());
 
-  // Client-Side Graphics Enhancer (OptiScaler + Official Signed ReShade)
+  // Client-Side Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + Official Signed ReShade)
   ipcMain.handle('graphics:getStatus', () => getGraphicsStatus());
   ipcMain.handle(
     'graphics:install',
-    async (_e, target: 'optiscaler' | 'reshade' | 'both') => {
+    async (_e, target: 'optiscaler' | 'dlss5' | 'reshade' | 'both') => {
       const res = await installOrUpdateGraphics(target, (evt: GraphicsInstallProgress) => {
         sendToRenderer('graphics:progress', evt);
       });
@@ -591,6 +609,19 @@ function registerIpcHandlers(): void {
       return { ok: false, status: getGraphicsStatus() };
     }
     const res = await importReshadePresetFile(result.filePaths[0], true);
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
+  ipcMain.handle('graphics:importDlss5Model', async () => {
+    const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+      title: 'Select NVIDIA DLSS 5 Model (nvngx_dlssnr.dll)',
+      properties: ['openFile'],
+      filters: [{ name: 'NVIDIA NGX Model DLL', extensions: ['dll'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { ok: false, status: getGraphicsStatus() };
+    }
+    const res = await importDlss5ModelFile(result.filePaths[0]);
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
   });

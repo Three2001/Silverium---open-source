@@ -1446,6 +1446,70 @@ function resolveWineBinaryForPrefix(
   return null;
 }
 
+export function patchWineUserRegFileSync(winePrefix: string, dllNames: string[]): boolean {
+  if (!winePrefix || dllNames.length === 0) return false;
+  try {
+    let resolvedPrefix = path.resolve(winePrefix);
+    if (fs.existsSync(path.join(resolvedPrefix, 'pfx', 'user.reg'))) {
+      resolvedPrefix = path.join(resolvedPrefix, 'pfx');
+    }
+    const userRegPath = path.join(resolvedPrefix, 'user.reg');
+    const normalized = Array.from(
+      new Set(
+        dllNames
+          .map((d) => d.trim().toLowerCase().replace(/\.dll$/i, ''))
+          .filter((d) => Boolean(d) && /^[a-z0-9_.-]+$/.test(d))
+      )
+    );
+    if (normalized.length === 0) return false;
+
+    const sectionHeader = '[Software\\\\Wine\\\\DllOverrides]';
+    let content = fs.existsSync(userRegPath)
+      ? fs.readFileSync(userRegPath, 'utf-8')
+      : 'WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21\n\n';
+
+    const lines = content.split(/\r?\n/);
+    const secIdx = lines.findIndex(
+      (line) => line.trim().toLowerCase() === sectionHeader.toLowerCase()
+    );
+
+    if (secIdx === -1) {
+      while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+      lines.push('', sectionHeader);
+      for (const dll of normalized) {
+        lines.push(`"${dll}"="native,builtin"`);
+      }
+      lines.push('');
+    } else {
+      let endIdx = lines.length;
+      for (let i = secIdx + 1; i < lines.length; i++) {
+        if (lines[i].trim().startsWith('[')) {
+          endIdx = i;
+          break;
+        }
+      }
+      for (const dll of normalized) {
+        const keyLower = `"${dll}"=`;
+        const existingIdx = lines
+          .slice(secIdx + 1, endIdx)
+          .findIndex((line) => line.trim().toLowerCase().startsWith(keyLower));
+        if (existingIdx !== -1) {
+          lines[secIdx + 1 + existingIdx] = `"${dll}"="native,builtin"`;
+        } else {
+          lines.splice(endIdx, 0, `"${dll}"="native,builtin"`);
+          endIdx += 1;
+        }
+      }
+    }
+
+    fs.mkdirSync(resolvedPrefix, { recursive: true });
+    fs.writeFileSync(userRegPath, lines.join('\n'), 'utf-8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function applyWinePrefixDllOverrides(
   winePrefix: string | null | undefined,
   dllNames: string[],
@@ -1483,8 +1547,15 @@ export async function applyWinePrefixDllOverrides(
     return { ok: true, applied: [] };
   }
 
+  // Always patch user.reg directly first so Proton/GE-Proton prefixes work even if system wine mismatches.
+  const patchedFile = patchWineUserRegFileSync(resolvedPrefix, pending);
+
   const wineBin = resolveWineBinaryForPrefix(resolvedPrefix, preferredBinary);
   if (!wineBin) {
+    if (patchedFile) {
+      pending.forEach((dll) => appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`));
+      return { ok: true, applied: pending };
+    }
     return {
       ok: false,
       applied: [],
@@ -1519,6 +1590,11 @@ export async function applyWinePrefixDllOverrides(
       appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`);
       applied.push(dll);
     } catch (err) {
+      if (patchedFile) {
+        appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`);
+        applied.push(dll);
+        continue;
+      }
       return {
         ok: false,
         applied,

@@ -176,6 +176,9 @@ export interface RuntimeTelemetryReport {
 }
 
 export type OptiScalerChannel = 'nightly' | 'stable';
+export type OptiScalerVariant = 'standard' | 'dlss5-presr';
+export type Dlss5PreSrPreset = 'quality' | 'performance' | 'x8';
+export type Dlss5Style = 'default' | 'natural' | 'cinematic';
 export type UpscalerBackend = 'auto' | 'fsr31' | 'xess' | 'dlss';
 
 export interface GraphicsPresetItem {
@@ -195,6 +198,10 @@ export interface GraphicsPresetItem {
 export interface GraphicsEnhancerConfig {
   optiscalerEnabled: boolean;
   optiscalerChannel: OptiScalerChannel;
+  optiscalerVariant?: OptiScalerVariant;
+  dlss5Preset?: Dlss5PreSrPreset;
+  dlss5Style?: Dlss5Style;
+  dlss5Passes?: 1 | 2 | 3;
   upscalerBackend: UpscalerBackend;
   sharpnessOverride: boolean;
   sharpnessValue: number;
@@ -209,6 +216,11 @@ export interface GraphicsEnhancerStatus {
   optiscalerDownloaded: boolean;
   optiscalerVersion?: string;
   optiscalerDeployed: boolean;
+  dlss5Downloaded?: boolean;
+  dlss5Version?: string;
+  dlss5ModelReady?: boolean;
+  dlss5ModelVariant?: 'rtx50-signed' | 'rtx20-50-compat' | 'custom' | 'missing';
+  dlss5ModelPath?: string;
   reshadeDownloaded: boolean;
   reshadeVersion?: string;
   reshadeDeployed: boolean;
@@ -216,6 +228,23 @@ export interface GraphicsEnhancerStatus {
   chainingMode: 'optiscaler-chain' | 'asi-direct' | 'none';
   presets: GraphicsPresetItem[];
   settings: GraphicsEnhancerConfig;
+}
+
+export interface FullRepairReport {
+  ok: boolean;
+  closedProcesses: number;
+  switchedGamePath?: string;
+  activeWin64Path?: string;
+  runtimeVerified: boolean;
+  defenderExcluded: boolean;
+  wineOverridesApplied?: boolean;
+  vcRedistPresent: boolean;
+  smartAppControlBlocked: boolean;
+  restagedModsCount: number;
+  steps: string[];
+  warnings: string[];
+  status: PakLoaderStatus;
+  error?: string;
 }
 
 export interface GraphicsInstallProgress {
@@ -665,6 +694,7 @@ export interface SilveriumAPI {
     defenderExcluded?: boolean;
     smartAppControlBlocked?: boolean;
   }>;
+  fullRepairSilverium(): Promise<FullRepairReport>;
 
   // Live game bridge
   getGameStatus(): Promise<GameLiveStatus>;
@@ -742,9 +772,9 @@ export interface SilveriumAPI {
   }>;
   restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: string }>;
 
-  // Graphics Enhancer (OptiScaler + ReShade Filters)
+  // Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + ReShade Filters)
   getGraphicsStatus(): Promise<GraphicsEnhancerStatus>;
-  installOrUpdateGraphics(target: 'optiscaler' | 'reshade' | 'both'): Promise<{
+  installOrUpdateGraphics(target: 'optiscaler' | 'dlss5' | 'reshade' | 'both'): Promise<{
     ok: boolean;
     status: GraphicsEnhancerStatus;
     error?: string;
@@ -758,6 +788,12 @@ export interface SilveriumAPI {
     ok: boolean;
     importedFile?: string;
     status: GraphicsEnhancerStatus;
+    error?: string;
+  }>;
+  importDlss5Model(): Promise<{
+    ok: boolean;
+    status: GraphicsEnhancerStatus;
+    modelVariant?: string;
     error?: string;
   }>;
 
