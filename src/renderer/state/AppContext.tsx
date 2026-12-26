@@ -114,6 +114,7 @@ const CJK_FONT_FAMILIES: Record<AppLanguage, string> = {
   zh: "'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif",
   ja: "'Inter', 'Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif",
   ko: "'Inter', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif",
+  ru: "'Inter', 'Plus Jakarta Sans', 'Segoe UI', 'Noto Sans', system-ui, sans-serif",
 };
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -656,11 +657,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const unsubLiveSwap = window.silverium?.onLiveSwap?.((evt) => {
       if (evt.ok) {
-        const stateText = evt.enabled ? 'turned on live' : 'turned off live';
-        if (evt.refreshedInPlace && (evt.swappedComponents ?? 0) > 0) {
-          notify(`${evt.modName} ${stateText} and refreshed in game.`, 'success');
+        const stateText = evt.enabled ? 'mounted' : 'unmounted';
+        if (evt.refreshedInPlace && (evt.reloadedPackages ?? 0) > 0) {
+          const count = evt.swappedComponents ?? 0;
+          if (count > 0) {
+            notify(
+              `${evt.modName} ${stateText}. Updated ${count} mesh component${count === 1 ? '' : 's'}.`,
+              'success'
+            );
+          } else {
+            notify(
+              `${evt.modName} ${stateText}. Packages reloaded, but no character mesh changed.`,
+              'warning'
+            );
+          }
         } else {
-          notify(`${evt.modName} ${stateText}.`, 'success');
+          notify(
+            `${evt.modName} ${stateText}. No game packages reloaded. Restart the game if the change is not visible.`,
+            'warning'
+          );
         }
       } else {
         notify(evt.error || `Live swap failed for ${evt.modName}.`, 'warning');

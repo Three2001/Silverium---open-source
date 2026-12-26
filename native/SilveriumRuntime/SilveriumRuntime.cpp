@@ -1,7 +1,13 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <bcrypt.h>
 #include <MinHook.h>
 #include <nlohmann/json.hpp>
+
+#ifndef UNW_FLAG_CHAININFO
+#define UNW_FLAG_CHAININFO 0x4
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -28,8 +34,9 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.0.0-studio";
+constexpr const char* kRuntimeVersion = "2.1.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
+constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
 constexpr UINT_PTR kSilveriumLateCheckTimerId = 0x517F;
 
@@ -132,6 +139,10 @@ std::mutex g_pendingReqMutex;
 std::atomic<uint64_t> g_nextReqId{1};
 std::atomic<int> g_activePipeClients{0};
 HANDLE g_workerThread = nullptr;
+HANDLE g_tcpThread = nullptr;
+std::atomic<uint16_t> g_studioTcpPort{0};
+std::string g_studioAuthToken;
+SOCKET g_tcpListenSock = INVALID_SOCKET;
 
 bool g_fpakPatched = false;
 bool g_iostorePatched = false;
@@ -515,7 +526,7 @@ std::vector<uint64_t> ExtractModPackageIds(const std::wstring& pakPath) {
 
   // 2. Pure .pak fallback (scan head 256 KB + tail 1 MB for .uasset paths)
   if (idSet.empty() && fs::exists(pakPath, ec) && fs::is_regular_file(pakPath, ec)) {
-    std::ifstream in(pakPath, std::ios::binary | std::ios::ate);
+    std::ifstream in(fs::path(pakPath), std::ios::binary | std::ios::ate);
     if (in.is_open()) {
       std::streamsize sz = in.tellg();
       if (sz > 512) {
@@ -607,6 +618,8 @@ void WriteTelemetry() {
       {"hotMountedPaks", g_hotMountedCount.load()},
       {"blockedUnmounts", g_blockedUnmountCount.load()},
       {"studioPipeReady", true},
+      {"studioTcpPort", g_studioTcpPort.load()},
+      {"studioAuthToken", g_studioAuthToken},
       {"matchedTargets", g_matchedTargets},
       {"unmatchedTargets", g_unmatchedTargets},
   };
@@ -732,7 +745,7 @@ bool ApplyBytesPatch(uintptr_t addr, const std::vector<uint8_t>& bytes) {
   return true;
 }
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
 struct UnwindInfoHdr {
   uint8_t Version : 3;
   uint8_t Flags : 5;
@@ -1006,7 +1019,7 @@ std::vector<uintptr_t> FindWideStringXrefs(
   return xrefs;
 }
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
 static uintptr_t FindDirectCallerBySize(
     const std::vector<SectionRange>& textSecs,
     uintptr_t targetFuncStart,
@@ -2284,24 +2297,111 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   uintptr_t chunksPtr = 0;
   int32_t numElements = 0;
 
-#ifdef _M_X64
-  auto bFlush = LookupFunctionBounds(baseAddr + 0x01507CE0, baseAddr, imageSize);
-  auto bRename = LookupFunctionBounds(baseAddr + 0x015E4910, baseAddr, imageSize);
-  auto bLoad = LookupFunctionBounds(baseAddr + 0x0167F8E0, baseAddr, imageSize);
-  auto bFind = LookupFunctionBounds(baseAddr + 0x0168BBD0, baseAddr, imageSize);
-  bool profileBoundsMatch =
-      bFlush.start == baseAddr + 0x01507CE0 && bFlush.end == baseAddr + 0x01507D30 &&
-      bRename.start == baseAddr + 0x015E4910 && bRename.end == baseAddr + 0x015E4D9F &&
-      bLoad.start == baseAddr + 0x0167F8E0 && bLoad.end == baseAddr + 0x0167FC1C &&
-      bFind.start == baseAddr + 0x0168BBD0 && bFind.end == baseAddr + 0x0168BD6B &&
-      IsRangeReadable(bFlush.start, 16, &cache) &&
-      IsRangeReadable(bRename.start, 16, &cache) &&
-      IsRangeReadable(bLoad.start, 16, &cache) &&
-      IsRangeReadable(bFind.start, 16, &cache);
-  if (profileBoundsMatch &&
-      ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
-    g_liveEngine.verifiedSp54Profile = true;
-    objObjectsAddr = baseAddr + 0x0C60B460;
+#if defined(_M_X64) || defined(__x86_64__)
+  // Match the 4-function UE 5.4.1 constellation via .pdata bounds.
+  // Check delta=0 (Global), delta=-0x1A0 (known Epic build), then scan .pdata
+  // for any shifted build matching the exact function sizes and relative offsets.
+  constexpr uintptr_t kFlushRva = 0x01507CE0;
+  constexpr uintptr_t kFlushEndRva = 0x01507D30;
+  constexpr uintptr_t kRenameRva = 0x015E4910;
+  constexpr uintptr_t kRenameEndRva = 0x015E4D9F;
+  constexpr uintptr_t kLoadRva = 0x0167F8E0;
+  constexpr uintptr_t kLoadEndRva = 0x0167FC1C;
+  constexpr uintptr_t kFindRva = 0x0168BBD0;
+  constexpr uintptr_t kFindEndRva = 0x0168BD6B;
+
+  constexpr uintptr_t kFlushSize = kFlushEndRva - kFlushRva;
+  constexpr uintptr_t kRenameDelta = kRenameRva - kFlushRva;
+  constexpr uintptr_t kRenameSize = kRenameEndRva - kRenameRva;
+  constexpr uintptr_t kLoadDelta = kLoadRva - kFlushRva;
+  constexpr uintptr_t kLoadSize = kLoadEndRva - kLoadRva;
+  constexpr uintptr_t kFindDelta = kFindRva - kFlushRva;
+  constexpr uintptr_t kFindSize = kFindEndRva - kFindRva;
+
+  auto checkConstellationAt = [&](uintptr_t flushAddr, FuncBounds& outFlush, FuncBounds& outRename,
+                                  FuncBounds& outLoad, FuncBounds& outFind) -> bool {
+    auto checked = [&](uintptr_t addr, uintptr_t expectedSize) -> FuncBounds {
+      auto bounds = LookupFunctionBounds(addr, baseAddr, imageSize);
+      if (bounds.start != addr || bounds.end != addr + expectedSize ||
+          !IsAddrInExecSections(bounds.start, textSecs) ||
+          !IsRangeReadable(bounds.start, 16, &cache)) {
+        return {};
+      }
+      return bounds;
+    };
+    outFlush = checked(flushAddr, kFlushSize);
+    if (!outFlush.start) return false;
+    outRename = checked(flushAddr + kRenameDelta, kRenameSize);
+    if (!outRename.start) return false;
+    outLoad = checked(flushAddr + kLoadDelta, kLoadSize);
+    if (!outLoad.start) return false;
+    outFind = checked(flushAddr + kFindDelta, kFindSize);
+    return outFind.start != 0;
+  };
+
+  bool epicBuild = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    epicBuild = g_exeSha256 == "95eae3002b9ae64c818ae766eb83b4e925a0bfa8c461d5631ce04a75b1d14c4c";
+  }
+
+  FuncBounds bFlush{}, bRename{}, bLoad{}, bFind{};
+  intptr_t matchedDelta = 0;
+  bool matchedConstellation = false;
+
+  const intptr_t fastDeltas[2] = {epicBuild ? -0x1A0 : 0, epicBuild ? 0 : -0x1A0};
+  for (intptr_t d : fastDeltas) {
+    if (d < 0 && static_cast<uintptr_t>(-d) >= kFlushRva) continue;
+    uintptr_t candidateFlush = static_cast<uintptr_t>(static_cast<intptr_t>(baseAddr + kFlushRva) + d);
+    if (checkConstellationAt(candidateFlush, bFlush, bRename, bLoad, bFind)) {
+      matchedDelta = d;
+      matchedConstellation = true;
+      break;
+    }
+  }
+
+  if (!matchedConstellation && imageSize > sizeof(IMAGE_DOS_HEADER) + sizeof(IMAGE_NT_HEADERS64)) {
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(baseAddr);
+    if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 &&
+        static_cast<size_t>(dos->e_lfanew) + sizeof(IMAGE_NT_HEADERS64) <= imageSize) {
+      const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(baseAddr + dos->e_lfanew);
+      if (nt->Signature == IMAGE_NT_SIGNATURE) {
+        const auto& excDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+        if (excDir.VirtualAddress > 0 && excDir.Size >= sizeof(RUNTIME_FUNCTION) &&
+            excDir.VirtualAddress + excDir.Size <= imageSize) {
+          const auto* table = reinterpret_cast<const RUNTIME_FUNCTION*>(baseAddr + excDir.VirtualAddress);
+          const size_t entryCount = excDir.Size / sizeof(RUNTIME_FUNCTION);
+          for (size_t i = 0; i < entryCount; ++i) {
+            const uint32_t begin = table[i].BeginAddress;
+            const uint32_t end = table[i].EndAddress;
+            if (end <= begin || (end - begin) != kFlushSize) continue;
+            uintptr_t candidateFlush = baseAddr + begin;
+            if (checkConstellationAt(candidateFlush, bFlush, bRename, bLoad, bFind)) {
+              matchedDelta = static_cast<intptr_t>(begin) - static_cast<intptr_t>(kFlushRva);
+              matchedConstellation = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (matchedConstellation) {
+    bool globalProfileOk =
+        matchedDelta == 0 &&
+        !epicBuild &&
+        ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache);
+    if (globalProfileOk) {
+      g_liveEngine.verifiedSp54Profile = true;
+      objObjectsAddr = baseAddr + 0x0C60B460;
+    } else {
+      std::ostringstream mlog;
+      mlog << "[LiveRefresh] Matched shifted/Epic UE 5.4 function ranges (delta="
+           << (matchedDelta >= 0 ? "+0x" : "-0x") << std::hex
+           << (matchedDelta >= 0 ? matchedDelta : -matchedDelta) << ")";
+      LogLine(mlog.str());
+    }
     g_liveEngine.fnFlushAsync = reinterpret_cast<FnFlushAsyncLoading>(bFlush.start);
     g_liveEngine.fnRename = reinterpret_cast<FnUObjectRename>(bRename.start);
     g_liveEngine.fnLoadPackage = reinterpret_cast<FnLoadPackage>(bLoad.start);
@@ -2366,7 +2466,7 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   g_liveEngine.objObjectsAddr = objObjectsAddr;
   g_liveEngine.itemStride = stride;
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
   auto resolveXrefFunc = [&](const wchar_t* needle) -> uintptr_t {
     auto xrefs = FindWideStringXrefs(rdataSecs, textSecs, needle, false, true, &dataSecs);
     for (uintptr_t xr : xrefs) {
@@ -2581,7 +2681,7 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   }
 
   // 5. Resolve UObject::ProcessEvent vtable slot from CallFunctionByNameWithArguments
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
   uintptr_t vtblPkg = 0, vtblCdo = 0;
   SafeCopyBytes(&vtblPkg, g_liveEngine.clsPackage, sizeof(vtblPkg), &cache);
   SafeCopyBytes(&vtblCdo, g_liveEngine.cdoSkeletalMeshComponent, sizeof(vtblCdo), &cache);
@@ -2643,38 +2743,13 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
     return false;
   }
 
-  // 6. Direct vtable slot for SetSkinnedAssetAndUpdate (verified UE5.4 profile slot, else thunk-1)
+  // Only use a direct setter for the verified layout. Other builds (including Epic)
+  // invoke the named UFunction via ProcessEvent instead of guessing a thunk slot.
   if (g_liveEngine.verifiedSp54Profile) {
     uintptr_t fnPtr = 0;
     if (SafeCopyBytes(&fnPtr, vtblCdo + kSp54SetSkinnedAssetVtblOffset, sizeof(fnPtr), &cache) &&
         IsAddrInExecSections(fnPtr, textSecs)) {
       g_liveEngine.setSkinnedAssetVtblSlot = static_cast<int32_t>(kSp54SetSkinnedAssetVtblOffset / sizeof(uintptr_t));
-    }
-  }
-  if (g_liveEngine.setSkinnedAssetVtblSlot < 0) {
-    for (int32_t slot = 0x100; slot <= 0x200; ++slot) {
-      uintptr_t fnPtr = 0;
-      if (!SafeCopyBytes(&fnPtr, vtblCdo + static_cast<size_t>(slot) * sizeof(uintptr_t), sizeof(fnPtr), &cache)) {
-        break;
-      }
-      if (!IsAddrInExecSections(fnPtr, textSecs)) continue;
-      uint8_t stub[24]{};
-      if (!SafeCopyBytes(stub, fnPtr, sizeof(stub), &cache)) continue;
-      if (stub[0] == 0x48 && stub[1] == 0x8B && stub[2] == 0x01) {
-        uint32_t disp = 0;
-        bool isThunk = false;
-        if (stub[3] == 0x48 && stub[4] == 0x8B && stub[5] == 0x80) {
-          std::memcpy(&disp, stub + 6, 4);
-          isThunk = true;
-        } else if (stub[3] == 0x48 && stub[4] == 0xFF && stub[5] == 0xA0) {
-          std::memcpy(&disp, stub + 6, 4);
-          isThunk = true;
-        }
-        if (isThunk && disp == static_cast<uint32_t>((slot - 1) * 8)) {
-          g_liveEngine.setSkinnedAssetVtblSlot = slot - 1;
-          break;
-        }
-      }
     }
   }
 
@@ -3285,12 +3360,18 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   }
 
   std::map<std::wstring, uintptr_t> reloadedPkgByPath;
+  bool loggedLoadFailure = false;
   for (const auto& p : renamedList) {
     void* newPkg = nullptr;
     SafeCallLoadPackageSeh(g_liveEngine.fnLoadPackage, p.origPathWide.c_str(), &newPkg, &sehCode);
     if (sehCode == 0 && newPkg != nullptr) {
       reloadedPkgByPath[ToLowerWide(p.origPathWide)] = reinterpret_cast<uintptr_t>(newPkg);
       ++result.reloadedPackages;
+    } else if (!loggedLoadFailure) {
+      loggedLoadFailure = true;
+      std::ostringstream failure;
+      failure << "[LiveRefresh] LoadPackage failed for " << p.origPath << " SEH=0x" << std::hex << sehCode;
+      LogLine(failure.str());
     }
   }
   for (const auto& hPath : hiddenRestorePaths) {
@@ -3451,6 +3532,28 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     return false;
   };
 
+  int failedMeshUpdates = 0;
+  auto setAndVerifyMesh = [&](uintptr_t comp, FnProcessEvent pe, uintptr_t mesh) {
+    auto* component = reinterpret_cast<void*>(comp);
+    auto* target = reinterpret_cast<void*>(mesh);
+    uint32_t seh = 0;
+    if (auto direct = GetSetSkinnedAssetVtblFn(comp, &cache)) {
+      SafeCallSetSkinnedAssetVtblSeh(direct, component, target, false, &seh);
+    } else {
+      SetSkinnedAssetParms args{target, false, {}};
+      SafeCallProcessEventSeh(pe, component,
+          reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate), &args, &seh);
+    }
+    GetSkinnedAssetParms current{};
+    if (seh == 0) {
+      SafeCallProcessEventSeh(pe, component,
+          reinterpret_cast<void*>(g_liveEngine.ufnGetSkinnedAsset), &current, &seh);
+      if (seh == 0 && current.returnValue == target) return true;
+    }
+    ++failedMeshUpdates;
+    return false;
+  };
+
   // Rebind live components to newly loaded meshes & materials
   std::map<uintptr_t, uintptr_t> swappedCompToNewMesh;
   for (const auto& snap : compSnaps) {
@@ -3467,18 +3570,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       }
       if (newMesh != 0) {
         clearComponentOverrideMaterials(snap.comp, pe);
-        FnSetSkinnedAssetVtbl directFn = GetSetSkinnedAssetVtblFn(snap.comp, &cache);
-        uint32_t swapSeh = 0;
-        if (directFn) {
-          SafeCallSetSkinnedAssetVtblSeh(directFn, reinterpret_cast<void*>(snap.comp),
-                                         reinterpret_cast<void*>(newMesh), false, &swapSeh);
-        } else {
-          SetSkinnedAssetParms sp{reinterpret_cast<void*>(newMesh), false, {}};
-          SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(snap.comp),
-                                  reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate),
-                                  &sp, &swapSeh);
-        }
-        if (swapSeh == 0) {
+        if (setAndVerifyMesh(snap.comp, pe, newMesh)) {
           swappedMesh = newMesh;
           swappedCompToNewMesh[snap.comp] = newMesh;
           g_hiddenModOnlyComps.erase(snap.comp);
@@ -3486,18 +3578,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
         }
       } else if (!snap.isHiddenRestore && reloadedPkgByPath.count(snap.meshOrigPkgPathLower) == 0) {
         clearComponentOverrideMaterials(snap.comp, pe);
-        FnSetSkinnedAssetVtbl directFn = GetSetSkinnedAssetVtblFn(snap.comp, &cache);
-        uint32_t hideSeh = 0;
-        if (directFn) {
-          SafeCallSetSkinnedAssetVtblSeh(directFn, reinterpret_cast<void*>(snap.comp),
-                                         nullptr, false, &hideSeh);
-        } else {
-          SetSkinnedAssetParms sp{nullptr, false, {}};
-          SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(snap.comp),
-                                  reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate),
-                                  &sp, &hideSeh);
-        }
-        if (hideSeh == 0) {
+        if (setAndVerifyMesh(snap.comp, pe, 0)) {
           g_hiddenModOnlyComps[snap.comp] = snap.meshOrigPkgPathLower;
           ++result.swappedComponents;
         }
@@ -3668,6 +3749,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   log << "[LiveRefresh] seedIds=" << targetPkgIds.size()
       << " renamed=" << result.renamedPackages
       << " reloaded=" << result.reloadedPackages
+      << " meshChecksFailed=" << failedMeshUpdates
       << " swappedComps=" << result.swappedComponents
       << " updatedMats=" << result.updatedMaterials
       << " clearedOverrides=" << clearedOverrides
@@ -3681,12 +3763,32 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   return result;
 }
 
+std::string GenerateSessionAuthToken() {
+  uint8_t bytes[16]{};
+  if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+    uint64_t a = GetTickCount64() ^ (static_cast<uint64_t>(GetCurrentProcessId()) << 32);
+    uint64_t b = reinterpret_cast<uintptr_t>(&bytes) ^ 0x9E3779B97F4A7C15ULL;
+    std::memcpy(bytes, &a, 8);
+    std::memcpy(bytes + 8, &b, 8);
+  }
+  std::ostringstream hex;
+  hex << std::hex << std::setfill('0');
+  for (uint8_t v : bytes) hex << std::setw(2) << static_cast<int>(v);
+  return hex.str();
+}
+
 // ============================================================================
-// BACKGROUND WORKER & NAMED PIPE SERVER (Runs OUTSIDE DllMain Loader Lock)
+// BACKGROUND WORKER & NAMED PIPE + LOOPBACK TCP SERVER (Runs OUTSIDE DllMain)
 // ============================================================================
-std::string HandleStudioCommandJson(const std::string& rawLine) {
+std::string HandleStudioCommandJson(const std::string& rawLine, bool requireAuthToken = false) {
   try {
     auto cmdObj = json::parse(rawLine);
+    if (requireAuthToken) {
+      std::string token = cmdObj.value("token", "");
+      if (g_studioAuthToken.empty() || token != g_studioAuthToken) {
+        return json{{"ok", false}, {"error", "Unauthorized studio token"}}.dump();
+      }
+    }
     std::string cmd = cmdObj.value("cmd", "ping");
 
     if (cmd == "ping" || cmd == "status") {
@@ -3699,17 +3801,30 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
           {"mountedPaks", g_mountedPakCount.load()},
           {"hotMountedPaks", g_hotMountedCount.load()},
           {"nextPriority", g_hotReloadOrder.load()},
+          {"studioTcpPort", g_studioTcpPort.load()},
       };
       return res.dump();
     }
 
     if (cmd == "mount_hot") {
       std::string pakPathUtf8 = cmdObj.value("pakPath", "");
-      if (pakPathUtf8.empty()) {
-        return json{{"ok", false}, {"error", "Missing pakPath"}}.dump();
-      }
+      std::string pakRelPathUtf8 = cmdObj.value("pakRelPath", "");
+      fs::path p;
       std::error_code ec;
-      fs::path p(Utf8ToWide(pakPathUtf8));
+
+      if (!pakRelPathUtf8.empty() && !g_win64Dir.empty()) {
+        std::wstring relW = Utf8ToWide(pakRelPathUtf8);
+        std::replace(relW.begin(), relW.end(), L'/', L'\\');
+        if (relW.find(L"..") != std::wstring::npos) {
+          return json{{"ok", false}, {"error", "Invalid relative pak path"}}.dump();
+        }
+        p = (g_win64Dir / fs::path(relW)).lexically_normal();
+      } else if (!pakPathUtf8.empty()) {
+        p = fs::path(Utf8ToWide(pakPathUtf8));
+      } else {
+        return json{{"ok", false}, {"error", "Missing pakPath or pakRelPath"}}.dump();
+      }
+
       if (!fs::exists(p, ec)) {
         return json{{"ok", false}, {"error", "Pak file does not exist on disk"}}.dump();
       }
@@ -3727,7 +3842,7 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
       return json{
           {"ok", ok},
           {"priority", prio},
-          {"pakPath", pakPathUtf8},
+          {"pakPath", WideToUtf8(p.wstring())},
           {"refreshedInPlace", refreshRes.ok},
           {"renamedPackages", refreshRes.renamedPackages},
           {"reloadedPackages", refreshRes.reloadedPackages},
@@ -3740,16 +3855,29 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
 
     if (cmd == "unmount_hot") {
       std::string pakPathUtf8 = cmdObj.value("pakPath", "");
-      if (pakPathUtf8.empty()) {
-        return json{{"ok", false}, {"error", "Missing pakPath"}}.dump();
+      std::string pakRelPathUtf8 = cmdObj.value("pakRelPath", "");
+      fs::path p;
+
+      if (!pakRelPathUtf8.empty() && !g_win64Dir.empty()) {
+        std::wstring relW = Utf8ToWide(pakRelPathUtf8);
+        std::replace(relW.begin(), relW.end(), L'/', L'\\');
+        if (relW.find(L"..") != std::wstring::npos) {
+          return json{{"ok", false}, {"error", "Invalid relative pak path"}}.dump();
+        }
+        p = (g_win64Dir / fs::path(relW)).lexically_normal();
+      } else if (!pakPathUtf8.empty()) {
+        p = fs::path(Utf8ToWide(pakPathUtf8));
+      } else {
+        return json{{"ok", false}, {"error", "Missing pakPath or pakRelPath"}}.dump();
       }
+
       std::string err;
       bool refresh = cmdObj.value("refresh", true);
       LiveRefreshResult refreshRes{};
-      bool ok = DispatchPakOpGameThread(PakOpRequest::Op::Unmount, Utf8ToWide(pakPathUtf8), 0, refresh, err, &refreshRes);
+      bool ok = DispatchPakOpGameThread(PakOpRequest::Op::Unmount, p.wstring(), 0, refresh, err, &refreshRes);
       return json{
           {"ok", ok},
-          {"pakPath", pakPathUtf8},
+          {"pakPath", WideToUtf8(p.wstring())},
           {"refreshedInPlace", refreshRes.ok},
           {"renamedPackages", refreshRes.renamedPackages},
           {"reloadedPackages", refreshRes.reloadedPackages},
@@ -3805,11 +3933,37 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
       if (!g_gameHwnd || !IsWindow(g_gameHwnd)) {
         return json{{"ok", false}, {"error", "Game window not ready"}}.dump();
       }
-      LPARAM downParam = 1 | (static_cast<LPARAM>(scan & 0xFF) << 16);
+
+      std::vector<uint32_t> mods;
+      if (cmdObj.contains("mods") && cmdObj["mods"].is_array()) {
+        for (const auto& m : cmdObj["mods"]) {
+          if (m.is_number_unsigned()) {
+            mods.push_back(m.get<uint32_t>());
+          }
+        }
+      }
+
+      for (uint32_t mvk : mods) {
+        UINT mscan = MapVirtualKeyW(mvk, MAPVK_VK_TO_VSC);
+        LPARAM mDown = 1 | (static_cast<LPARAM>(mscan & 0xFF) << 16);
+        PostMessageW(g_gameHwnd, WM_KEYDOWN, static_cast<WPARAM>(mvk), mDown);
+      }
+      if (!mods.empty()) Sleep(15);
+
+      UINT effScan = scan > 0 ? scan : MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+      LPARAM downParam = 1 | (static_cast<LPARAM>(effScan & 0xFF) << 16);
       LPARAM upParam = downParam | (1LL << 30) | (1LL << 31);
       PostMessageW(g_gameHwnd, WM_KEYDOWN, static_cast<WPARAM>(vk), downParam);
       Sleep(35);
       PostMessageW(g_gameHwnd, WM_KEYUP, static_cast<WPARAM>(vk), upParam);
+
+      if (!mods.empty()) Sleep(15);
+      for (auto it = mods.rbegin(); it != mods.rend(); ++it) {
+        UINT mscan = MapVirtualKeyW(*it, MAPVK_VK_TO_VSC);
+        LPARAM mUp = 1 | (static_cast<LPARAM>(mscan & 0xFF) << 16) | (1LL << 30) | (1LL << 31);
+        PostMessageW(g_gameHwnd, WM_KEYUP, static_cast<WPARAM>(*it), mUp);
+      }
+
       return json{{"ok", true}, {"vk", vk}}.dump();
     }
 
@@ -3817,6 +3971,88 @@ std::string HandleStudioCommandJson(const std::string& rawLine) {
   } catch (const std::exception& ex) {
     return json{{"ok", false}, {"error", ex.what()}}.dump();
   }
+}
+
+DWORD WINAPI StudioTcpThreadProc(LPVOID) {
+  WSADATA wsa{};
+  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+    LogLine("[StudioTCP] WSAStartup failed.");
+    return 0;
+  }
+
+  SOCKET listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (listenSock == INVALID_SOCKET) {
+    WSACleanup();
+    return 0;
+  }
+
+  BOOL reuse = TRUE;
+  setsockopt(listenSock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = htons(kPreferredStudioTcpPort);
+
+  if (bind(listenSock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
+    addr.sin_port = 0;  // Ephemeral port fallback
+    if (bind(listenSock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
+      closesocket(listenSock);
+      WSACleanup();
+      return 0;
+    }
+  }
+
+  sockaddr_in boundAddr{};
+  int boundLen = sizeof(boundAddr);
+  if (getsockname(listenSock, reinterpret_cast<sockaddr*>(&boundAddr), &boundLen) == 0) {
+    g_studioTcpPort.store(ntohs(boundAddr.sin_port));
+  }
+
+  if (listen(listenSock, 8) == SOCKET_ERROR) {
+    closesocket(listenSock);
+    g_studioTcpPort.store(0);
+    WSACleanup();
+    return 0;
+  }
+
+  g_tcpListenSock = listenSock;
+  LogLine("[StudioTCP] Listening on 127.0.0.1:" + std::to_string(g_studioTcpPort.load()));
+  WriteTelemetry();
+
+  while (!g_shuttingDown.load()) {
+    SOCKET clientSock = accept(listenSock, nullptr, nullptr);
+    if (clientSock == INVALID_SOCKET) {
+      if (g_shuttingDown.load()) break;
+      Sleep(50);
+      continue;
+    }
+
+    DWORD timeoutMs = 20000;
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+    setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+
+    std::string reqBuf;
+    char tmp[4096];
+    int n = 0;
+    while ((n = recv(clientSock, tmp, sizeof(tmp), 0)) > 0) {
+      reqBuf.append(tmp, static_cast<size_t>(n));
+      if (reqBuf.find('\n') != std::string::npos || reqBuf.size() > 64 * 1024) break;
+    }
+
+    if (!reqBuf.empty()) {
+      std::string respStr = HandleStudioCommandJson(reqBuf, true) + "\n";
+      send(clientSock, respStr.data(), static_cast<int>(respStr.size()), 0);
+    }
+    closesocket(clientSock);
+  }
+
+  if (g_tcpListenSock != INVALID_SOCKET) {
+    closesocket(g_tcpListenSock);
+    g_tcpListenSock = INVALID_SOCKET;
+  }
+  WSACleanup();
+  return 0;
 }
 
 HANDLE CreateStudioPipeInstance(SECURITY_ATTRIBUTES* saPtr) {
@@ -3853,6 +4089,9 @@ DWORD WINAPI PipeClientThreadProc(LPVOID param) {
 }
 
 DWORD WINAPI RuntimeWorkerThreadProc(LPVOID) {
+  g_studioAuthToken = GenerateSessionAuthToken();
+  g_tcpThread = CreateThread(nullptr, 0, StudioTcpThreadProc, nullptr, 0, nullptr);
+
   g_appDataRuntimeDir = ResolveAppDataRuntimeDir();
   if (!g_appDataRuntimeDir.empty()) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -4051,8 +4290,11 @@ void InitializeRuntime(HMODULE hSelf) {
       }
       if (patternCfg.contains("modStagingDir") && patternCfg["modStagingDir"].is_string()) {
         std::string customDir = patternCfg["modStagingDir"].get<std::string>();
-        if (!customDir.empty()) {
-          g_modStagingDir = fs::path(Utf8ToWide(customDir));
+        if (!customDir.empty() && customDir[0] != '/') {
+          fs::path candidate(Utf8ToWide(customDir));
+          if (fs::exists(candidate, ec)) {
+            g_modStagingDir = candidate;
+          }
         }
       }
     } catch (const std::exception& ex) {
@@ -4093,21 +4335,21 @@ void InitializeRuntime(HMODULE hSelf) {
         }
       } else if (action == "ret_true") {
         void* orig = nullptr;
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_AlwaysTrue, &orig) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), reinterpret_cast<void*>(&Detour_AlwaysTrue), &orig) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           if (id == "fpak_sig") g_fpakPatched = true;
           if (id == "iostore_sig") g_iostorePatched = true;
           g_matchedTargets.push_back(id);
         }
       } else if (action == "hook_mount") {
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), reinterpret_cast<void*>(&Detour_FPakMount), reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           g_mountHooked = true;
           g_mountFuncStart = targetAddr;
           g_matchedTargets.push_back(id);
         }
       } else if (action == "hook_unmount") {
-        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), &Detour_FPakUnmountRaw, reinterpret_cast<void**>(&g_origUnmountRaw)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(targetAddr), reinterpret_cast<void*>(&Detour_FPakUnmountRaw), reinterpret_cast<void**>(&g_origUnmountRaw)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(targetAddr)) == MH_OK) {
           g_unmountHooked = true;
           g_matchedTargets.push_back(id);
@@ -4116,7 +4358,7 @@ void InitializeRuntime(HMODULE hSelf) {
     }
   }
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
   if (enableHeuristics) {
     if (!g_fpakPatched) {
       uintptr_t hit = ScanModulesSections(textSecs, kBuiltinFpakPattern);
@@ -4148,7 +4390,7 @@ void InitializeRuntime(HMODULE hSelf) {
           std::ostringstream mlog;
           mlog << "[XREF] Hooked FPakPlatformFile::Mount at RVA +0x" << std::hex << (bounds.start - baseAddr);
           LogLine(mlog.str());
-          if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakMount, reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
+          if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), reinterpret_cast<void*>(&Detour_FPakMount), reinterpret_cast<void**>(&g_origMount)) == MH_OK &&
               MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
             g_mountHooked = true;
             g_mountFuncStart = bounds.start;
@@ -4164,7 +4406,7 @@ void InitializeRuntime(HMODULE hSelf) {
       for (uintptr_t xr : unmountXrefs) {
         auto bounds = LookupFunctionBounds(xr, baseAddr, imageSize);
         if (bounds.start == 0 || bounds.start == g_mountFuncStart) continue;
-        if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), &Detour_FPakUnmountDelegate, reinterpret_cast<void**>(&g_origUnmountDelegate)) == MH_OK &&
+        if (MH_CreateHook(reinterpret_cast<void*>(bounds.start), reinterpret_cast<void*>(&Detour_FPakUnmountDelegate), reinterpret_cast<void**>(&g_origUnmountDelegate)) == MH_OK &&
             MH_EnableHook(reinterpret_cast<void*>(bounds.start)) == MH_OK) {
           std::ostringstream ulog;
           ulog << "[XREF] Hooked FPakPlatformFile::HandleUnmountPakDelegate at RVA +0x" << std::hex << (bounds.start - baseAddr);
@@ -4196,6 +4438,14 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
     g_shuttingDown.store(true);
     // When lpReserved != nullptr, the process is terminating; avoid unsafe teardown races
     if (lpReserved == nullptr) {
+      if (g_tcpListenSock != INVALID_SOCKET) {
+        closesocket(g_tcpListenSock);
+        g_tcpListenSock = INVALID_SOCKET;
+      }
+      if (g_tcpThread) {
+        CloseHandle(g_tcpThread);
+        g_tcpThread = nullptr;
+      }
       if (g_workerThread) {
         CloseHandle(g_workerThread);
         g_workerThread = nullptr;

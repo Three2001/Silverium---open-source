@@ -11,6 +11,7 @@ import {
   getRuntimeVaultDir,
   writeFileWithElevation,
 } from './storage';
+import { inferWinePrefixFromPath, IS_LINUX, linuxToWinePath } from './linuxSupport';
 
 export const SILVERIUM_PATTERNS_FILENAME = 'SilveriumPatterns.json';
 export const SILVERIUM_TELEMETRY_FILENAME = 'SilveriumRuntime.json';
@@ -60,9 +61,24 @@ export function getEffectiveRuntimePatterns(cfg: SilveriumConfig): RuntimePatter
 
 export async function syncPatternsToDisk(cfg: SilveriumConfig): Promise<void> {
   const patterns = getEffectiveRuntimePatterns(cfg);
+  let modStagingDir = cfg.ue5PakModsPath || '';
+  if (IS_LINUX && modStagingDir) {
+    const defaultInWin64 = cfg.win64PluginsPath
+      ? path.resolve(path.join(cfg.win64PluginsPath, 'SilveriumMods'))
+      : '';
+    if (defaultInWin64 && path.resolve(modStagingDir) === defaultInWin64) {
+      modStagingDir = '';
+    } else {
+      const prefix =
+        cfg.linuxRunner?.winePrefix ||
+        inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+        inferWinePrefixFromPath(modStagingDir);
+      modStagingDir = linuxToWinePath(modStagingDir, prefix);
+    }
+  }
   const payload = {
     ...patterns,
-    modStagingDir: cfg.ue5PakModsPath || '',
+    modStagingDir,
   };
 
   const vaultDir = getRuntimeVaultDir();

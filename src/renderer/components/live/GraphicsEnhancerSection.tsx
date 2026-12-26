@@ -205,6 +205,11 @@ const UPSCALER_I18N: Record<
       badge: '권장',
       desc: '그래픽카드에 가장 적합하고 선명한 업스케일러를 자동으로 선택합니다.',
     },
+    ru: {
+      title: 'Автовыбор',
+      badge: 'Рекомендуется',
+      desc: 'Автоматически подбирает самый чёткий апскейлер для вашей видеокарты.',
+    },
   },
   dlss: {
     en: {
@@ -226,6 +231,11 @@ const UPSCALER_I18N: Record<
       title: 'NVIDIA DLSS & 뉴럴',
       badge: 'RTX / DLSS 5 지원',
       desc: 'RTX 하드웨어 DLSS, DLAA 및 최신 드라이버 뉴럴 렌더링을 직접 연결합니다.',
+    },
+    ru: {
+      title: 'NVIDIA DLSS и Neural',
+      badge: 'RTX / DLSS 5 Ready',
+      desc: 'Аппаратный проброс RTX DLSS, DLAA и нейросетевого сглаживания драйвера.',
     },
   },
   fsr31: {
@@ -249,6 +259,11 @@ const UPSCALER_I18N: Record<
       badge: '고프레임',
       desc: 'AMD, NVIDIA 및 UMPC 전반에서 높은 프레임과 선명도를 제공합니다.',
     },
+    ru: {
+      title: 'AMD FSR 4.1 / 3.1',
+      badge: 'Высокий FPS',
+      desc: 'Чёткий темпоральный апскейлинг для AMD, NVIDIA GTX/RTX и портативных ПК.',
+    },
   },
   xess: {
     en: {
@@ -270,6 +285,11 @@ const UPSCALER_I18N: Record<
       title: 'Intel XeSS 3.0',
       badge: '고품질 AA',
       desc: '모든 최신 그래픽카드에서 계단 현상과 식생 흐림을 깔끔하게 억제합니다.',
+    },
+    ru: {
+      title: 'Intel XeSS 3.0',
+      badge: 'Чистое сглаживание',
+      desc: 'Убирает мерцание краёв и мыло на растительности на любой современной видеокарте.',
     },
   },
 };

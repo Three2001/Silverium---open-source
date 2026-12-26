@@ -32,7 +32,7 @@ function getFormatPill(format: ModItem['format']) {
     case 'xxmi':
       return { label: 'XXMI', tone: 'text-[#f3d999] border-[#D4AF6A]/35' };
     case 'win64-asi':
-      return { label: 'PLUGIN', tone: 'text-[#fda4af] border-[#E26D6D]/35' };
+      return { label: 'ASI/DLL', tone: 'text-[#fda4af] border-[#E26D6D]/35' };
     default:
       return { label: 'MOD', tone: 'text-[#ECEFF6] border-[rgba(215,224,242,0.18)]' };
   }

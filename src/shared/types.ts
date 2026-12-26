@@ -1,10 +1,42 @@
 export type NavTab = 'library' | 'discover' | 'live' | 'settings';
 
-export type AppLanguage = 'en' | 'zh' | 'ja' | 'ko';
+export type AppLanguage = 'en' | 'zh' | 'ja' | 'ko' | 'ru';
 
 export type ModdingMode = 'safe' | 'hybrid' | 'xxmi-only';
 
-export type LaunchTarget = 'auto' | 'launcher' | 'xxmi' | 'client';
+export type LaunchTarget = 'auto' | 'launcher' | 'epic' | 'xxmi' | 'client';
+
+export type LinuxRunnerType =
+  | 'auto'
+  | 'steam'
+  | 'lutris'
+  | 'heroic'
+  | 'bottles'
+  | 'umu'
+  | 'wine'
+  | 'custom';
+
+export interface LinuxRunnerConfig {
+  runnerType: LinuxRunnerType;
+  winePrefix?: string;
+  protonOrWineBinary?: string;
+  steamAppId?: string;
+  lutrisSlug?: string;
+  bottlesName?: string;
+  customLaunchCommand?: string;
+  extraEnv?: string;
+}
+
+export interface LinuxDetectedRunner {
+  id: string;
+  type: Exclude<LinuxRunnerType, 'auto' | 'custom'>;
+  label: string;
+  binaryPath?: string;
+  prefixPath?: string;
+  steamAppId?: string;
+  lutrisSlug?: string;
+  bottlesName?: string;
+}
 
 export type ModFormat = 'xxmi' | 'ue5-pak' | 'win64-asi' | 'unknown';
 
@@ -84,6 +116,8 @@ export interface ModItem {
   shaderHashes: string[];
   iniKeybinds: ModIniKeybind[];
   pakToggles?: ModToggleAction[];
+  asiVariants?: string[];
+  selectedAsiVariant?: string;
   hasBackup: boolean;
   backupDate?: string;
   installedAt: string;
@@ -137,6 +171,8 @@ export interface RuntimeTelemetryReport {
   blockedUnmounts: number;
   matchedTargets: string[];
   unmatchedTargets: string[];
+  studioTcpPort?: number;
+  studioAuthToken?: string;
 }
 
 export type OptiScalerChannel = 'nightly' | 'stable';
@@ -222,6 +258,8 @@ export interface SilveriumConfig {
   pakDeployFolder?: '~mods' | 'SilveriumMods';
   runtimePatterns?: RuntimePatternConfig;
   graphics?: GraphicsEnhancerConfig;
+  linuxRunner?: LinuxRunnerConfig;
+  epicAppName?: string;
 }
 
 export type PakLoaderDiagnosticCode =
@@ -280,6 +318,10 @@ export interface GameLiveStatus {
   rpcError?: string;
   moddingMode?: ModdingMode;
   pakLoader?: PakLoaderStatus;
+  platform?: string;
+  epicDetected?: boolean;
+  epicAppName?: string;
+  detectedRunners?: LinuxDetectedRunner[];
 }
 
 export interface GbCategory {
@@ -566,6 +608,7 @@ export interface SilveriumAPI {
         | 'characterId'
         | 'category'
         | 'pakToggles'
+        | 'selectedAsiVariant'
       >
     >
   ): Promise<LibrarySnapshot>;

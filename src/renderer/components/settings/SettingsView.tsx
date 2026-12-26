@@ -3,6 +3,8 @@ import {
   CheckCircle2,
   Cloud,
   Compass,
+  Copy,
+  Cpu,
   ExternalLink,
   Eye,
   EyeOff,
@@ -24,7 +26,14 @@ import {
   Terminal,
   Wand2,
 } from 'lucide-react';
-import type { LaunchTarget, ModdingMode, SilveriumConfig } from '../../../shared/types';
+import type {
+  LaunchTarget,
+  LinuxDetectedRunner,
+  LinuxRunnerConfig,
+  LinuxRunnerType,
+  ModdingMode,
+  SilveriumConfig,
+} from '../../../shared/types';
 import { SILVERIUM_BRANDING } from '../../../shared/branding';
 import { useApp } from '../../state/AppContext';
 
@@ -130,6 +139,12 @@ const LAUNCH_TARGET_OPTIONS: Array<{
     subtitle: 'Opens or restores SilverPalaceLauncherGlobal\\Launcher.exe for authenticated login.',
   },
   {
+    id: 'epic',
+    title: 'Epic Games Store',
+    subtitle:
+      'Launches Silver Palace through Epic Games Launcher (Windows) or Heroic Games Launcher (Linux) with Pak Loader armed.',
+  },
+  {
     id: 'xxmi',
     title: 'XXMI Launcher',
     subtitle: 'Launches XXMI Launcher.exe (--nogui --xxmi SPMI) for 3DMigoto shader & model mods.',
@@ -141,6 +156,21 @@ const LAUNCH_TARGET_OPTIONS: Array<{
       'Runs SilverPalaceClient.exe directly — closes immediately unless passed a live session token.',
     badge: 'Token Required',
   },
+];
+
+const LINUX_RUNNER_OPTIONS: Array<{
+  id: LinuxRunnerType;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'auto', label: 'Auto (Recommended)', hint: 'Picks Proton / UMU / Bottles / Lutris / Wine automatically' },
+  { id: 'steam', label: 'Steam / Proton', hint: 'Runs via Proton binary or Steam AppID' },
+  { id: 'umu', label: 'UMU Launcher', hint: 'Runs via umu-run with Proton' },
+  { id: 'lutris', label: 'Lutris', hint: 'Runs via Lutris slug or Lutris Wine prefix' },
+  { id: 'heroic', label: 'Heroic', hint: 'Runs inside Heroic prefix with Proton / Wine' },
+  { id: 'bottles', label: 'Bottles', hint: 'Runs via bottles-cli (native or Flatpak)' },
+  { id: 'wine', label: 'System Wine', hint: 'Runs directly via wine / wine64' },
+  { id: 'custom', label: 'Custom Command', hint: 'Use a custom shell command with {exe} {args}' },
 ];
 
 export function SettingsView() {
@@ -172,6 +202,9 @@ export function SettingsView() {
   const [launchArgsDraft, setLaunchArgsDraft] = useState('');
   const [overlayHotkeyDraft, setOverlayHotkeyDraft] = useState('+');
   const [discordIdDraft, setDiscordIdDraft] = useState('');
+  const [linuxRunnerDraft, setLinuxRunnerDraft] = useState<LinuxRunnerConfig>({
+    runnerType: 'auto',
+  });
   const [detecting, setDetecting] = useState(false);
   const [locatingRoot, setLocatingRoot] = useState(false);
   const [savingPaths, setSavingPaths] = useState(false);
@@ -195,6 +228,16 @@ export function SettingsView() {
     setLaunchArgsDraft(cfg.customLaunchArgs || '');
     setOverlayHotkeyDraft(cfg.overlayHotkey || '+');
     setDiscordIdDraft(cfg.discordClientId || '');
+    setLinuxRunnerDraft({
+      runnerType: cfg.linuxRunner?.runnerType || 'auto',
+      winePrefix: cfg.linuxRunner?.winePrefix || '',
+      protonOrWineBinary: cfg.linuxRunner?.protonOrWineBinary || '',
+      steamAppId: cfg.linuxRunner?.steamAppId || '',
+      lutrisSlug: cfg.linuxRunner?.lutrisSlug || '',
+      bottlesName: cfg.linuxRunner?.bottlesName || '',
+      customLaunchCommand: cfg.linuxRunner?.customLaunchCommand || '',
+      extraEnv: cfg.linuxRunner?.extraEnv || '',
+    });
   };
 
   useEffect(() => {
@@ -304,9 +347,53 @@ export function SettingsView() {
     try {
       await window.silverium.openPath(targetPath);
     } catch {
-      notify('Could not open path in Windows Explorer.', 'error');
+      notify(
+        isLinux ? 'Could not open path in file manager.' : 'Could not open path in Windows Explorer.',
+        'error'
+      );
     }
   };
+
+  const handleSaveLinuxRunner = async (override?: LinuxRunnerConfig) => {
+    const next = override || linuxRunnerDraft;
+    setLinuxRunnerDraft(next);
+    await updateConfig({ linuxRunner: next });
+    notify('Saved Linux Wine/Proton runner configuration.', 'success');
+  };
+
+  const handleApplyDetectedRunner = async (runner: LinuxDetectedRunner) => {
+    const next: LinuxRunnerConfig = {
+      ...linuxRunnerDraft,
+      runnerType: runner.type,
+      ...(runner.binaryPath && runner.binaryPath !== 'flatpak'
+        ? { protonOrWineBinary: runner.binaryPath }
+        : {}),
+      ...(runner.prefixPath ? { winePrefix: runner.prefixPath } : {}),
+      ...(runner.lutrisSlug ? { lutrisSlug: runner.lutrisSlug } : {}),
+      ...(runner.bottlesName ? { bottlesName: runner.bottlesName } : {}),
+      ...(runner.steamAppId ? { steamAppId: runner.steamAppId } : {}),
+    };
+    await handleSaveLinuxRunner(next);
+  };
+
+  const handleBrowseLinuxPrefix = async () => {
+    const selected = await window.silverium.selectFolder('Select Wine / Proton Prefix (contains drive_c)');
+    if (!selected) return;
+    const next = { ...linuxRunnerDraft, winePrefix: selected };
+    await handleSaveLinuxRunner(next);
+  };
+
+  const handleBrowseLinuxBinary = async () => {
+    const selected = await window.silverium.selectExecutable(
+      'Select Proton, Wine, or umu-run Binary',
+      linuxRunnerDraft.protonOrWineBinary
+    );
+    if (!selected) return;
+    const next = { ...linuxRunnerDraft, protonOrWineBinary: selected };
+    await handleSaveLinuxRunner(next);
+  };
+
+  const isLinux = gameStatus.platform === 'linux';
 
   const onSyncCloudClick = async () => {
     setSyncingCloud(true);
@@ -416,7 +503,9 @@ export function SettingsView() {
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-[#8f9bbd]">
-                Tip: Installed on D:\ or E:\? Click{' '}
+                {isLinux
+                  ? 'Tip: Game inside a Wine/Proton prefix or ~/Games? Click '
+                  : 'Tip: Installed on D:\\ or E:\\? Click '}
                 <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
               </span>
               <button
@@ -492,7 +581,7 @@ export function SettingsView() {
                       <button
                         type="button"
                         onClick={() => handleOpenFolder(value)}
-                        title="Open in Windows Explorer"
+                        title={isLinux ? 'Open in File Manager' : 'Open in Windows Explorer'}
                         className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#8f9bbd] hover:text-[#dfe6f6] transition-colors"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
@@ -603,6 +692,8 @@ export function SettingsView() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {LAUNCH_TARGET_OPTIONS.map((opt) => {
               const active = preferredLaunchTarget === opt.id;
+              const badge =
+                opt.id === 'epic' && gameStatus.epicDetected ? 'Epic Detected' : opt.badge;
               return (
                 <button
                   key={opt.id}
@@ -616,9 +707,9 @@ export function SettingsView() {
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-[#dfe6f6]">{opt.title}</span>
-                    {opt.badge && (
+                    {badge && (
                       <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2 py-0.5 text-[10px] font-medium text-[#e5c17b]">
-                        {opt.badge}
+                        {badge}
                       </span>
                     )}
                   </div>
@@ -654,6 +745,234 @@ export function SettingsView() {
             />
           </div>
         </section>
+
+        {/* Section 2B (Linux): Wine / Proton Runner Integration */}
+        {isLinux && (
+          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#e5c17b]/25 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Cpu className="h-4 w-4 text-[#e5c17b]" />
+                <div>
+                  <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
+                    Linux Wine &amp; Proton Runner
+                  </h2>
+                  <p className="text-[11px] text-[#8f9bbd]">
+                    Silverium automatically injects{' '}
+                    <code className="font-mono text-[#e5c17b]">WINEDLLOVERRIDES=&quot;winmm=n,b&quot;</code>{' '}
+                    when launching via Proton, Wine, UMU, or Custom runners in Modded mode.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleSaveLinuxRunner()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-3.5 py-1.5 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 transition-colors"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save Runner
+              </button>
+            </div>
+
+            {gameStatus.detectedRunners && gameStatus.detectedRunners.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[#8f9bbd]">
+                  Detected on this machine (click to apply):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {gameStatus.detectedRunners.map((runner) => (
+                    <button
+                      key={runner.id}
+                      type="button"
+                      onClick={() => void handleApplyDetectedRunner(runner)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/15 bg-[#090b14]/80 px-2.5 py-1 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/55 hover:text-[#e5c17b] transition-colors"
+                    >
+                      <Sparkles className="h-3 w-3 text-[#e5c17b]" />
+                      <span>{runner.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {LINUX_RUNNER_OPTIONS.map((opt) => {
+                const active = (linuxRunnerDraft.runnerType || 'auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.hint}
+                    onClick={() =>
+                      setLinuxRunnerDraft((prev) => ({ ...prev, runnerType: opt.id }))
+                    }
+                    className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                      active
+                        ? 'bg-[#e5c17b]/14 border-[#e5c17b]/55 text-[#f3d999]'
+                        : 'bg-[#090b14]/70 border-[#dfe6f6]/10 text-[#9BA3B5] hover:border-[#dfe6f6]/25 hover:text-[#dfe6f6]'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{opt.label}</div>
+                    <div className="mt-0.5 line-clamp-1 text-[10px] opacity-75">{opt.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#dfe6f6]">WINEPREFIX</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowseLinuxPrefix()}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-1 text-[10px] text-[#dfe6f6] hover:border-[#e5c17b]/45"
+                  >
+                    <FolderSearch className="h-3 w-3" />
+                    Browse
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={linuxRunnerDraft.winePrefix || ''}
+                  onChange={(e) =>
+                    setLinuxRunnerDraft((prev) => ({ ...prev, winePrefix: e.target.value }))
+                  }
+                  placeholder="Auto-inferred from game folder (e.g. ~/.local/share/Steam/.../pfx)"
+                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#dfe6f6]">
+                    Proton / Wine / umu-run Binary
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowseLinuxBinary()}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-1 text-[10px] text-[#dfe6f6] hover:border-[#e5c17b]/45"
+                  >
+                    <FileCode2 className="h-3 w-3 text-[#e5c17b]" />
+                    Browse
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={linuxRunnerDraft.protonOrWineBinary || ''}
+                  onChange={(e) =>
+                    setLinuxRunnerDraft((prev) => ({ ...prev, protonOrWineBinary: e.target.value }))
+                  }
+                  placeholder="Optional override (auto-detects GE-Proton / Proton / wine)"
+                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                />
+              </div>
+
+              {linuxRunnerDraft.runnerType === 'steam' && (
+                <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#dfe6f6]">
+                    Steam AppID (Optional, leave blank to launch Proton directly)
+                  </span>
+                  <input
+                    type="text"
+                    value={linuxRunnerDraft.steamAppId || ''}
+                    onChange={(e) =>
+                      setLinuxRunnerDraft((prev) => ({ ...prev, steamAppId: e.target.value }))
+                    }
+                    placeholder="e.g. non-Steam shortcut AppID"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {linuxRunnerDraft.runnerType === 'lutris' && (
+                <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#dfe6f6]">Lutris Game Slug</span>
+                  <input
+                    type="text"
+                    value={linuxRunnerDraft.lutrisSlug || ''}
+                    onChange={(e) =>
+                      setLinuxRunnerDraft((prev) => ({ ...prev, lutrisSlug: e.target.value }))
+                    }
+                    placeholder="e.g. silver-palace"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {linuxRunnerDraft.runnerType === 'bottles' && (
+                <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#dfe6f6]">Bottle Name</span>
+                  <input
+                    type="text"
+                    value={linuxRunnerDraft.bottlesName || ''}
+                    onChange={(e) =>
+                      setLinuxRunnerDraft((prev) => ({ ...prev, bottlesName: e.target.value }))
+                    }
+                    placeholder="e.g. SilverPalace"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {linuxRunnerDraft.runnerType === 'custom' && (
+                <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5 md:col-span-2">
+                  <span className="text-xs font-semibold text-[#dfe6f6]">
+                    Custom Launch Command (supports {'{exe}'} and {'{args}'})
+                  </span>
+                  <input
+                    type="text"
+                    value={linuxRunnerDraft.customLaunchCommand || ''}
+                    onChange={(e) =>
+                      setLinuxRunnerDraft((prev) => ({
+                        ...prev,
+                        customLaunchCommand: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. gamemoderun umu-run {exe} {args}"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5 md:col-span-2">
+                <span className="text-xs font-semibold text-[#dfe6f6]">
+                  Extra Environment Variables (Optional, KEY=VALUE)
+                </span>
+                <input
+                  type="text"
+                  value={linuxRunnerDraft.extraEnv || ''}
+                  onChange={(e) =>
+                    setLinuxRunnerDraft((prev) => ({ ...prev, extraEnv: e.target.value }))
+                  }
+                  placeholder="e.g. PROTON_ENABLE_WAYLAND=1 MANGOHUD=1"
+                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5c17b]/25 bg-[#e5c17b]/[0.07] px-3.5 py-2.5 text-xs">
+              <div className="text-[#dfe6f6]">
+                <span className="font-semibold text-[#e5c17b]">Launching directly from Steam UI?</span>{' '}
+                Paste into Steam Launch Options:{' '}
+                <code className="rounded bg-[#090b14] px-1.5 py-0.5 font-mono text-[11px] text-[#f3d999]">
+                  WINEDLLOVERRIDES=&quot;winmm=n,b&quot; %command%
+                </code>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText('WINEDLLOVERRIDES="winmm=n,b" %command%');
+                  notify('Copied Steam Launch Options to clipboard.', 'success');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#e5c17b]/35 px-2.5 py-1 text-[11px] font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15"
+              >
+                <Copy className="h-3 w-3" />
+                Copy
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Section 3: In-Game Overlay HUD & Discord Rich Presence */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -858,15 +1177,16 @@ export function SettingsView() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[#dfe6f6]">
-                    Windows Directory Junctions
+                    {isLinux ? 'Directory Symlinks (Zero-Copy)' : 'Windows Directory Junctions'}
                   </span>
                   <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                     Recommended • 0 Disk Duplication
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-[#8f9bbd]">
-                  Instant, non-destructive NTFS directory junctions without requiring Administrator
-                  elevation. Keeps your game folder spotless.
+                  {isLinux
+                    ? 'Instant, non-destructive directory symlinks followed seamlessly by Wine/Proton. Keeps your game folder spotless.'
+                    : 'Instant, non-destructive NTFS directory junctions without requiring Administrator elevation. Keeps your game folder spotless.'}
                 </p>
               </button>
 

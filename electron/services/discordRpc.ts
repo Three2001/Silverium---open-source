@@ -1,8 +1,11 @@
+import * as fs from 'node:fs';
 import * as net from 'node:net';
+import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import type { SilveriumConfig } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { loadConfig } from './storage';
+import { IS_WINDOWS } from './linuxSupport';
 
 export interface RpcActivityState {
   activeModCount: number;
@@ -60,7 +63,50 @@ function destroySocket(): void {
   setConnected(false);
 }
 
-function tryConnectPipe(index = 0): void {
+function getDiscordIpcCandidates(): string[] {
+  if (IS_WINDOWS) {
+    return Array.from({ length: 10 }, (_, i) => `\\\\.\\pipe\\discord-ipc-${i}`);
+  }
+
+  const bases = Array.from(
+    new Set(
+      [
+        process.env.XDG_RUNTIME_DIR,
+        process.env.TMPDIR,
+        process.env.TMP,
+        process.env.TEMP,
+        '/tmp',
+      ].filter((p): p is string => Boolean(p))
+    )
+  );
+
+  const subdirs = [
+    '',
+    'app/com.discordapp.Discord',
+    'app/dev.vencord.Vesktop',
+    'snap.discord',
+  ];
+
+  const existing: string[] = [];
+  for (const base of bases) {
+    for (const sub of subdirs) {
+      const dir = sub ? path.join(base, sub) : base;
+      for (let i = 0; i < 10; i++) {
+        const sockPath = path.join(dir, `discord-ipc-${i}`);
+        try {
+          if (fs.existsSync(sockPath)) {
+            existing.push(sockPath);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  return existing;
+}
+
+function tryConnectPipe(index = 0, candidates?: string[]): void {
   const cfg = loadConfig();
   if (cfg.discordRpcEnabled === false) {
     connecting = false;
@@ -77,22 +123,25 @@ function tryConnectPipe(index = 0): void {
     return;
   }
 
-  if (index > 9) {
+  const list = candidates ?? getDiscordIpcCandidates();
+  if (index >= list.length) {
     connecting = false;
     if (!lastRpcError) {
-      lastRpcError = 'Discord Desktop IPC pipe not found (open Discord Desktop app).';
+      lastRpcError = IS_WINDOWS
+        ? 'Discord Desktop IPC pipe not found (open Discord Desktop app).'
+        : 'Discord Desktop IPC socket not found (open Discord / Vesktop).';
     }
     setConnected(false);
     return;
   }
 
-  const pipePath = `\\\\.\\pipe\\discord-ipc-${index}`;
+  const pipePath = list[index];
   const client = net.createConnection(pipePath);
 
   const onError = () => {
     client.removeAllListeners();
     client.destroy();
-    tryConnectPipe(index + 1);
+    tryConnectPipe(index + 1, list);
   };
 
   client.once('error', onError);

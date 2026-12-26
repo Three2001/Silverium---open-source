@@ -6,6 +6,17 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { LaunchTarget, ModItem, ModPreset, SilveriumConfig } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
+import {
+  discoverWindowsEpicSilverPalace,
+  expandEpicCandidateGameRoots,
+} from './epicSupport';
+import {
+  discoverLinuxSilverPalacePaths,
+  inferWinePrefixFromPath,
+  IS_LINUX,
+  IS_WINDOWS,
+  whichSync,
+} from './linuxSupport';
 
 const execFileAsync = promisify(execFile);
 
@@ -37,6 +48,10 @@ export function getSilveriumRoot(): string {
   try {
     return path.join(app.getPath('appData'), 'Silverium');
   } catch {
+    if (!IS_WINDOWS) {
+      const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+      return path.join(xdgConfig, 'Silverium');
+    }
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
     return path.join(appData, 'Silverium');
   }
@@ -100,7 +115,12 @@ export function atomicWriteJsonSync(filePath: string, data: unknown): void {
 
 export function toMediaUrl(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/');
-  return `silverium-media://local/${encodeURI(normalized)}`;
+  const trimmed = normalized.startsWith('/') ? normalized.slice(1) : normalized;
+  const encoded = trimmed
+    .split('/')
+    .map((seg, idx) => (idx === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+    .join('/');
+  return `silverium-media://local/${encoded}`;
 }
 
 export function fromMediaUrl(mediaUrl: string): string | null {
@@ -110,6 +130,8 @@ export function fromMediaUrl(mediaUrl: string): string | null {
     let raw = decodeURIComponent(parsed.pathname);
     if (/^\/[A-Za-z]:\//.test(raw)) {
       raw = raw.slice(1);
+    } else if (!raw.startsWith('/')) {
+      raw = `/${raw}`;
     }
     return path.normalize(raw);
   } catch {
@@ -118,6 +140,9 @@ export function fromMediaUrl(mediaUrl: string): string | null {
 }
 
 export function getBundled7zPath(launcherPathHint?: string): string | null {
+  if (!IS_WINDOWS) {
+    return whichSync('7z') || whichSync('7za');
+  }
   const directCandidates: string[] = [
     path.join(DEFAULT_LAUNCHER_ROOT, '1.2.8.2345', '7z.exe'),
     'C:\\Program Files\\7-Zip\\7z.exe',
@@ -171,7 +196,12 @@ export function getBundled7zPath(launcherPathHint?: string): string | null {
 
 function findLauncherExeInRoot(launcherRoot: string): string | null {
   if (!launcherRoot || !fs.existsSync(launcherRoot)) return null;
-  const directExeNames = ['Launcher.exe', 'SilverPalaceLauncher.exe', 'SilverPalaceLauncherGlobal.exe'];
+  const directExeNames = [
+    'Launcher.exe',
+    'SilverPalaceLauncher.exe',
+    'SilverPalaceLauncherGlobal.exe',
+    'SilverPalaceLauncherEpic.exe',
+  ];
   for (const name of directExeNames) {
     const p = path.join(launcherRoot, name);
     if (fs.existsSync(p)) return p;
@@ -354,6 +384,7 @@ export function discoverBoundSilverPalaceGameRoots(launcherCandidates: string[] 
   for (const base of [appData, localAppData]) {
     if (!base) continue;
     push(parseBindingGameRoot(path.join(base, 'SilverPalaceLauncherGlobal', 'game_install_binding.conf.dat')));
+    push(parseBindingGameRoot(path.join(base, 'SilverPalaceLauncherEpic', 'game_install_binding.conf.dat')));
   }
 
   const launcherDirs = new Set<string>();
@@ -367,7 +398,11 @@ export function discoverBoundSilverPalaceGameRoots(launcherCandidates: string[] 
           : resolved;
       launcherDirs.add(dir);
       const parent = path.dirname(dir);
-      if (parent && parent !== dir && /silverpalacelauncherglobal/i.test(path.basename(parent))) {
+      if (
+        parent &&
+        parent !== dir &&
+        /silverpalacelauncher(global|epic)/i.test(path.basename(parent))
+      ) {
         launcherDirs.add(parent);
       }
     } catch {
@@ -405,8 +440,9 @@ function deriveSiblingGamePaths(
   const rootsToProbe = new Set<string>();
   let cursor = startDir;
   for (let i = 0; i < 6; i++) {
-    rootsToProbe.add(cursor);
-    rootsToProbe.add(path.join(cursor, 'Silver Palace'));
+    for (const candidate of expandEpicCandidateGameRoots(cursor)) {
+      rootsToProbe.add(candidate);
+    }
     const parent = path.dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
@@ -484,40 +520,81 @@ export function detectSilverPalacePaths(
   existing?: Partial<SilveriumConfig>
 ): SilveriumConfig {
   const root = getSilveriumRoot();
-  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  const localAppData =
-    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-
-  const drives = getExistingWindowsDrives();
   const gameBases: string[] = [];
   const launcherRoots: string[] = [];
+  let linuxDetectedPrefix: string | undefined;
+  let extraXxmiLaunchers: string[] = [];
+  let extraXxmiMods: string[] = [];
+  let extraUe5Configs: string[] = [];
+  let detectedEpicAppName: string | undefined = existing?.epicAppName;
 
-  for (const d of drives) {
-    launcherRoots.push(
-      path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal'),
-      path.join(d, 'Program Files (x86)', 'SilverPalaceLauncherGlobal'),
-      path.join(d, 'Program', 'SilverPalaceLauncherGlobal'),
-      path.join(d, 'Programs', 'SilverPalaceLauncherGlobal'),
-      path.join(d, 'SilverPalaceLauncherGlobal'),
-      path.join(d, 'Games', 'SilverPalaceLauncherGlobal'),
-      path.join(d, 'Game', 'SilverPalaceLauncherGlobal')
-    );
-    gameBases.push(
-      path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
-      path.join(d, 'Program', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
-      path.join(d, 'Programs', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
-      path.join(d, 'Program Files', 'Epic Games', 'SilverPalace'),
-      path.join(d, 'Program Files', 'Epic Games', 'Silver Palace'),
-      path.join(d, 'SilverPalaceLauncherGlobal', 'Silver Palace'),
-      path.join(d, 'Silver Palace'),
-      path.join(d, 'SilverPalace'),
-      path.join(d, 'Games', 'Silver Palace'),
-      path.join(d, 'Games', 'SilverPalace'),
-      path.join(d, 'Games', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
-      path.join(d, 'Game', 'Silver Palace'),
-      path.join(d, 'Game', 'SilverPalaceLauncherGlobal', 'Silver Palace')
-    );
+  if (IS_LINUX) {
+    const linuxDiscovered = discoverLinuxSilverPalacePaths(existing?.linuxRunner?.winePrefix);
+    launcherRoots.push(...linuxDiscovered.launcherRoots);
+    gameBases.push(...linuxDiscovered.gameBases);
+    extraXxmiLaunchers = linuxDiscovered.xxmiLauncherCandidates;
+    extraXxmiMods = linuxDiscovered.xxmiModsCandidates;
+    extraUe5Configs = linuxDiscovered.ue5ConfigCandidates;
+    linuxDetectedPrefix = linuxDiscovered.detectedPrefix;
+  } else {
+    const epicWindows = discoverWindowsEpicSilverPalace();
+    if (epicWindows) {
+      detectedEpicAppName = epicWindows.appName;
+      for (const loc of epicWindows.installLocations) {
+        launcherRoots.push(
+          loc,
+          path.join(loc, 'epic'),
+          path.join(loc, 'SilverPalaceLauncherEpic'),
+          path.join(loc, 'SilverPalaceLauncherEpic', 'epic')
+        );
+        gameBases.push(...expandEpicCandidateGameRoots(loc));
+      }
+    }
+
+    const drives = getExistingWindowsDrives();
+    for (const d of drives) {
+      launcherRoots.push(
+        path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'Program Files (x86)', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'Program Files', 'SilverPalaceLauncherEpic'),
+        path.join(d, 'Program Files', 'SilverPalaceLauncherEpic', 'epic'),
+        path.join(d, 'Program', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'Programs', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'SilverPalaceLauncherEpic'),
+        path.join(d, 'Games', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'Games', 'SilverPalaceLauncherEpic'),
+        path.join(d, 'Game', 'SilverPalaceLauncherGlobal')
+      );
+      gameBases.push(
+        path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+        path.join(d, 'Program', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+        path.join(d, 'Programs', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+        path.join(d, 'Program Files', 'Epic Games', 'SilverPalace'),
+        path.join(d, 'Program Files', 'Epic Games', 'Silver Palace'),
+        path.join(d, 'Program Files', 'Epic Games', 'SilverPalace', 'Game', 'Silver Palace Epic'),
+        path.join(d, 'Program Files', 'Epic Games', 'Silver Palace', 'Game', 'Silver Palace Epic'),
+        path.join(d, 'Epic Games', 'SilverPalace'),
+        path.join(d, 'Epic Games', 'Silver Palace'),
+        path.join(d, 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+        path.join(d, 'SilverPalaceLauncherEpic', 'epic', 'Game', 'Silver Palace Epic'),
+        path.join(d, 'Silver Palace'),
+        path.join(d, 'SilverPalace'),
+        path.join(d, 'Games', 'Silver Palace'),
+        path.join(d, 'Games', 'SilverPalace'),
+        path.join(d, 'Games', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+        path.join(d, 'Game', 'Silver Palace'),
+        path.join(d, 'Game', 'SilverPalaceLauncherGlobal', 'Silver Palace')
+      );
+    }
   }
+
+  const appData = IS_WINDOWS
+    ? process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+    : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const localAppData = IS_WINDOWS
+    ? process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+    : process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
 
   const launcherCandidates: string[] = [];
   for (const lRoot of launcherRoots) {
@@ -526,13 +603,22 @@ export function detectSilverPalacePaths(
     launcherCandidates.push(path.join(lRoot, 'Launcher.exe'));
   }
 
-  const boundLauncherInputs = [
-    ...(existing?.launcherPath ? [existing.launcherPath] : []),
-    ...launcherCandidates,
-  ];
-  const boundGameRoots = discoverBoundSilverPalaceGameRoots(boundLauncherInputs);
-  if (boundGameRoots.length > 0) {
-    gameBases.unshift(...boundGameRoots);
+  if (IS_WINDOWS) {
+    const boundLauncherInputs = [
+      ...(existing?.launcherPath ? [existing.launcherPath] : []),
+      ...launcherCandidates,
+    ];
+    const boundGameRoots = discoverBoundSilverPalaceGameRoots(boundLauncherInputs);
+    if (boundGameRoots.length > 0) {
+      gameBases.unshift(...boundGameRoots);
+    }
+  }
+
+  const defaultGameBase = IS_LINUX
+    ? path.join(os.homedir(), 'Games', 'Silver Palace')
+    : path.join(DEFAULT_LAUNCHER_ROOT, 'Silver Palace');
+  if (gameBases.length === 0) {
+    gameBases.push(defaultGameBase);
   }
 
   const clientCandidates = gameBases.map((b) => path.join(b, 'SilverPalaceClient.exe'));
@@ -546,17 +632,24 @@ export function detectSilverPalacePaths(
     ...gameBases.map((b) =>
       path.join(b, 'SilverPalace', 'Saved', 'Config', 'WindowsClient')
     ),
-    path.join(localAppData, 'SilverPalace', 'Saved', 'Config', 'WindowsClient'),
+    ...extraUe5Configs,
+    ...(IS_WINDOWS ? [path.join(localAppData, 'SilverPalace', 'Saved', 'Config', 'WindowsClient')] : []),
   ];
   const xxmiLauncherCandidates = [
+    ...extraXxmiLaunchers,
     path.join(appData, 'XXMI Launcher', 'Resources', 'Bin', 'XXMI Launcher.exe'),
     path.join(localAppData, 'XXMI Launcher', 'Resources', 'Bin', 'XXMI Launcher.exe'),
     path.join(appData, 'XXMI Launcher', 'XXMI Launcher.exe'),
     path.join(os.homedir(), 'XXMI Launcher', 'Resources', 'Bin', 'XXMI Launcher.exe'),
   ];
-  const xxmiRootExists = fs.existsSync(path.join(appData, 'XXMI Launcher'));
-  const preferredXxmiMods = path.join(appData, 'XXMI Launcher', 'SPMI', 'Mods');
+  const xxmiRootExists = IS_LINUX
+    ? extraXxmiMods.length > 0
+    : fs.existsSync(path.join(appData, 'XXMI Launcher'));
+  const preferredXxmiMods = IS_LINUX
+    ? extraXxmiMods[0] || path.join(root, 'XXMI-Mods')
+    : path.join(appData, 'XXMI Launcher', 'SPMI', 'Mods');
   const xxmiCandidates = [
+    ...extraXxmiMods,
     preferredXxmiMods,
     path.join(localAppData, 'XXMI Launcher', 'SPMI', 'Mods'),
     path.join(os.homedir(), 'XXMI Launcher', 'SPMI', 'Mods'),
@@ -650,15 +743,26 @@ export function detectSilverPalacePaths(
 
   const rawTarget = existing?.preferredLaunchTarget as string | undefined;
   const normalizedTarget: LaunchTarget =
-    rawTarget === 'launcher' || rawTarget === 'xxmi' || rawTarget === 'client'
+    rawTarget === 'launcher' ||
+    rawTarget === 'epic' ||
+    rawTarget === 'xxmi' ||
+    rawTarget === 'client'
       ? rawTarget
       : 'auto';
+
+  const inferredLinuxPrefix = IS_LINUX
+    ? existing?.linuxRunner?.winePrefix ||
+      inferWinePrefixFromPath(resolvedWin64) ||
+      inferWinePrefixFromPath(existing?.launcherPath) ||
+      linuxDetectedPrefix
+    : undefined;
 
   const detected: SilveriumConfig = {
     ...(existing?.language ? { language: existing.language } : {}),
     launcherPath: findFirstExisting(
       existing?.launcherPath ? [existing.launcherPath, ...launcherCandidates] : launcherCandidates,
-      launcherCandidates[0] || path.join(DEFAULT_LAUNCHER_ROOT, 'Launcher.exe')
+      launcherCandidates[0] ||
+        (IS_LINUX ? '' : path.join(DEFAULT_LAUNCHER_ROOT, 'Launcher.exe'))
     ),
     gameClientExePath: findFirstExisting(
       [
@@ -720,6 +824,18 @@ export function detectSilverPalacePaths(
     ...(existing?.overlayBounds ? { overlayBounds: existing.overlayBounds } : {}),
     moddingMode: existing?.moddingMode || 'hybrid',
     pakDeployFolder: 'SilveriumMods',
+    ...(detectedEpicAppName ? { epicAppName: detectedEpicAppName } : {}),
+    ...(IS_LINUX
+      ? {
+          linuxRunner: {
+            runnerType: existing?.linuxRunner?.runnerType || 'auto',
+            ...(existing?.linuxRunner || {}),
+            ...(inferredLinuxPrefix ? { winePrefix: inferredLinuxPrefix } : {}),
+          },
+        }
+      : existing?.linuxRunner
+        ? { linuxRunner: existing.linuxRunner }
+        : {}),
   };
 
   return detected;
@@ -864,6 +980,19 @@ export function saveConfig(partial: Partial<SilveriumConfig>): SilveriumConfig {
     if (shouldCascade(next.launcherPath, derived.launcherPath, changedLauncher)) {
       next.launcherPath = derived.launcherPath!;
     }
+    if (IS_LINUX) {
+      const inferred =
+        inferWinePrefixFromPath(next.win64PluginsPath) ||
+        inferWinePrefixFromPath(next.launcherPath) ||
+        inferWinePrefixFromPath(triggerPath);
+      if (inferred && !next.linuxRunner?.winePrefix) {
+        next.linuxRunner = {
+          runnerType: next.linuxRunner?.runnerType || 'auto',
+          ...(next.linuxRunner || {}),
+          winePrefix: inferred,
+        };
+      }
+    }
   }
 
   atomicWriteJsonSync(getConfigPath(), next);
@@ -965,6 +1094,12 @@ export function isPermissionError(err: unknown): boolean {
 export async function runElevatedPowerShell(
   psScriptBody: string
 ): Promise<{ ok: boolean; error?: string }> {
+  if (!IS_WINDOWS) {
+    return {
+      ok: false,
+      error: 'Elevated PowerShell is Windows-only. Ensure your user has write permission to the target folder.',
+    };
+  }
   const tempDir = getTempDir();
   ensureDirSync(tempDir);
   const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1021,7 +1156,7 @@ export async function writeFileWithElevation(
     fs.writeFileSync(targetPath, content, 'utf-8');
     return { ok: true, elevated: false };
   } catch (err) {
-    if (!isPermissionError(err)) {
+    if (!IS_WINDOWS || !isPermissionError(err)) {
       return {
         ok: false,
         elevated: false,
@@ -1057,7 +1192,7 @@ export async function copyFileWithElevation(
     fs.copyFileSync(srcPath, destPath);
     return { ok: true, elevated: false };
   } catch (err) {
-    if (!isPermissionError(err)) {
+    if (!IS_WINDOWS || !isPermissionError(err)) {
       return {
         ok: false,
         elevated: false,
@@ -1083,7 +1218,7 @@ export async function removePathWithElevation(
     fs.rmSync(targetPath, { recursive: true, force: true });
     return { ok: true, elevated: false };
   } catch (err) {
-    if (!isPermissionError(err)) {
+    if (!IS_WINDOWS || !isPermissionError(err)) {
       return {
         ok: false,
         elevated: false,

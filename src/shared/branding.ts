@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.1.0',
+  version: '2.2.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.2.0',
+    date: '2026-12-25',
+    title: 'Linux & Proton Support, Epic Games Store Support, Russian Language & UE4SS / ASI Upgrades',
+    highlights: [
+      'Linux Support (AppImage, Wine, Proton, Heroic, Lutris, Bottles & UMU): Auto-detects Linux runners and Wine prefixes, persists WINEDLLOVERRIDES="winmm=n,b", monitors game processes via /proc, supports AppImage and POSIX self-updates, and bridges native Linux Silverium to Wine via an authenticated 127.0.0.1 loopback TCP socket for live .pak outfit swapping.',
+      'Epic Games Store Support (Windows & Linux): Auto-detects Epic manifests, LauncherInstalled.dat, .egstore roots, and nested SilverPalaceLauncherEpic folders. Launches via Epic Games Launcher or Heroic Games Launcher with Pak Loader armed. Upgrades SilveriumRuntime.asi (v2.1.0-studio) with .pdata constellation matching so Epic builds get full live in-place .pak swapping.',
+      'Full Russian (RU / Русский) Localization: Added a fifth language across the switcher, UI strings, Graphics Studio upscaler labels, and all playable character, NPC, weapon, and system entries.',
+      'UE4SS Lua & Win64 Plugin Upgrades: Detects Scripts/main.lua mods with non-destructive mods.txt journaling while preserving pre-installed UE4SS.dll. Adds multi-variant .asi/.dll switching, bundled proxy DLL conflict protection, and OptiScaler/ReShade .ini persist-back when toggling Vanilla mode.',
+    ],
+  },
   {
     version: '2.1.0',
     date: '2026-12-23',
@@ -200,34 +211,35 @@ export const CODE_TRANSPARENCY_SECTIONS: CodeTransparencySection[] = [
   },
   {
     id: 'open-source-runtime',
-    title: '2. Open-Source Pak Runtime & Live Hot-Mount Pipe (native/SilveriumRuntime)',
+    title: '2. Open-Source Pak Runtime & Live Hot-Mount Bridge (native/SilveriumRuntime)',
     summary:
-      'SilveriumRuntime.asi mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, and accepts local Game-Thread hot-mount commands so players can switch .pak skins without restarting.',
+      'SilveriumRuntime.asi (v2.1.0-studio) mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, supports Global and Epic Games Store builds via .pdata constellation matching, and accepts local Game-Thread hot-mount commands for live .pak swapping.',
     fileRef: 'native/SilveriumRuntime/SilveriumRuntime.cpp & studioPipe.ts',
-    code: `// Game-thread hot-mount with incrementing priority (20000+) via \\\\.\\pipe\\silverium-studio
+    code: `// Game-thread hot-mount via \\\\.\\pipe\\silverium-studio (Windows)
+// or token-authenticated 127.0.0.1 loopback TCP (Linux Wine/Proton bridge)
 bool ok = g_origMount(pakPlatform, normalized.c_str(), req->priority, nullptr, true, nullptr);`,
   },
   {
     id: 'junction-backup',
-    title: '3. Zero-Copy Junctions & .silverium.bak Config Backups',
+    title: '3. Zero-Copy Junctions / Symlinks & .silverium.bak Config Backups',
     summary:
-      'Mods and graphics binaries stay safely inside %APPDATA%\\Silverium. Switching to Vanilla Mode removes all staged mods, OptiScaler, and ReShade files from the game folder in one click while keeping your presets saved.',
+      'Mods and graphics binaries stay safely in Silverium app storage. Switching to Vanilla Mode removes staged mods, OptiScaler, and ReShade files from the game folder in one click while keeping your presets and live .ini edits saved.',
     fileRef: 'electron/services/modManager.ts & graphicsEnhancer.ts',
-    code: `// Zero-copy Windows directory junction
-fs.symlinkSync(mod.sourcePath, targetPath, 'junction');
+    code: `// Zero-copy NTFS directory junction (Windows) or POSIX directory symlink (Linux)
+fs.symlinkSync(mod.sourcePath, targetPath, process.platform === 'win32' ? 'junction' : 'dir');
 
 // Automatic Engine.ini backup before applying graphics tweaks
 const backupPath = path.join(configDir, 'Engine.ini.silverium.bak');`,
   },
   {
     id: 'network-boundary',
-    title: '4. Strict 3-Domain Network Boundary & Local Named Pipes',
+    title: '4. Strict 3-Domain Network Boundary & Local-Only IPC',
     summary:
       'Silverium makes HTTPS requests ONLY to gamebanana.com (Silver Palace mods), github.com / raw.githubusercontent.com (Cloud DB, OptiScaler & shaders), and reshade.me (official signed ReShade on user install). Zero analytics or telemetry.',
     fileRef: 'electron/services/gamebanana.ts, graphicsEnhancer.ts & studioPipe.ts',
     code: `// 1. https://gamebanana.com/apiv11/Game/24145/...
 // 2. https://github.com (Cloud DB, OptiScaler & ReShade .fx packs)
 // 3. https://reshade.me (Official Signed ReShade download)
-// Local-only pipes: \\\\.\\pipe\\silverium-studio & \\\\.\\pipe\\discord-ipc-0`,
+// Local-only IPC: \\\\.\\pipe\\silverium-studio, authenticated 127.0.0.1 TCP (Linux), discord-ipc-0`,
   },
 ];

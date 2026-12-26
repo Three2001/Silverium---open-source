@@ -2,6 +2,17 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.2.0 (2026-12-25)
+
+### Highlights
+
+- **Linux support (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam, AppImage).** Silverium now ships Linux AppImage and `tar.gz` builds, auto-discovers Wine/Proton prefixes and runners, persists `WINEDLLOVERRIDES="winmm=n,b"` in the prefix registry, detects game processes through `/proc`, supports Unix Discord RPC sockets (Discord, Flatpak, Vesktop, Snap), handles Wayland overlay quirks, extracts archives with `7z`/`unrar`/`unar`/`unzip`/`tar`, and self-updates AppImage and POSIX bundles.
+- **Authenticated loopback TCP live-swap bridge (`SilveriumRuntime.asi` `v2.1.0-studio`).** Adds a `127.0.0.1` loopback TCP server secured with a 128-bit `BCryptGenRandom` session token alongside the Windows Named Pipe so native Linux Electron can hot-swap `.pak` outfits inside Wine/Proton using `pakRelPath`.
+- **Epic Games Store support (Windows and Linux).** Auto-detects Windows Epic manifests (`*.item`), `LauncherInstalled.dat`, `.egstore` markers, `EOSSDK-Win64-Shipping.dll`, and nested `SilverPalaceLauncherEpic` folders. Adds an **Epic Games Store** launch target (`com.epicgames.launcher://apps/...` on Windows and `heroic://launch` on Linux). Updates `SilveriumRuntime.asi` `.pdata` resolution to match the 4-function UE 5.4.1 constellation across Global (`delta=0`), Epic (`delta=-0x1A0`), and shifted builds, falling back to dynamic `GUObjectArray` discovery and `ProcessEvent` (`setAndVerifyMesh`) for live swaps.
+- **Russian (`RU` / `Русский`) localization.** Added full Russian UI strings, Graphics Studio upscaler descriptions, language detection, and localized names and titles for every playable character, NPC, weapon, and system category.
+- **UE4SS Lua and Win64 plugin upgrades.** Detects `Scripts/main.lua` UE4SS mods, manages `ue4ss/Mods/mods.txt` non-destructively via a row journal, preserves pre-installed `UE4SS.dll`, and saves edited mod `.ini` files on disable. Adds multi-variant `.asi`/`.dll` selection in the Mod Inspector, skips conflicting bundled proxy DLLs when `.asi` plugins are present, routes `.asi` plugins into `Binaries/Win64/plugins/`, and persists live `OptiScaler.ini`, `fakenvapi.ini`, and ReShade preset edits back to the vault before Vanilla cleanup.
+- **Cross-platform tooling and tests.** Added `scripts/dev.mjs`, `scripts/build-runtime-linux.mjs`, `.github/workflows/release-linux.yml`, and automated `node:test` suites covering 5-language i18n parity, Epic manifest discovery, Linux path/override helpers, media URL round-trips, UE4SS deployment, `.asi` multi-variant detection, and security invariants.
+
 ## v2.1.0 (2026-12-23)
 
 ### Highlights

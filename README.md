@@ -1,16 +1,24 @@
-# Silverium (v2.1.0)
+# Silverium (v2.2.0)
 
 Created and maintained by 3.
 
-Silverium is a free, open-source Windows mod manager and graphics hub for Silver Palace. Install character outfits, swap `.pak` skins live in-game without restarting, manage hotkeys through the `+` overlay, and configure OptiScaler or ReShade presets.
+Silverium is a free, open-source Windows and Linux mod manager and graphics hub for Silver Palace, supporting both the Official Global Launcher and Epic Games Store installs. Install character outfits, swap `.pak` skins live in-game without restarting, manage hotkeys through the `+` overlay, and configure OptiScaler or ReShade presets.
 
 ## Quick start for players
 
 ### 1. First-time install
 
-1. Download **`Silverium.Setup.2.1.0.exe`** or **`Silverium-Portable-2.1.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+**Windows**
+
+1. Download **`Silverium.Setup.2.2.0.exe`** or **`Silverium-Portable-2.2.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
-3. Open **Silverium**. It detects your Silver Palace installation automatically. If it asks for a folder, open **Settings** and select your game directory.
+3. Open **Silverium**. It detects Official Global Launcher and Epic Games Store installations automatically. If it asks for a folder, open **Settings** and select your game directory.
+
+**Linux (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam)**
+
+1. Download **`Silverium-2.2.0-x64.AppImage`** (or `Silverium-2.2.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Make it executable with `chmod +x Silverium-2.2.0-x64.AppImage` and launch it.
+3. Open **Settings -> Linux Wine & Proton Runner** to confirm your detected runner and `WINEPREFIX`. Silverium persists `WINEDLLOVERRIDES="winmm=n,b"` automatically when launching in Modded mode.
 
 ### 2. Update Silverium in one click
 
@@ -18,14 +26,14 @@ You do not need to download a new installer for future releases.
 
 1. Open **Silverium**.
 2. Click **Updates** in the left sidebar.
-3. Click **Update & Restart Now**. Silverium downloads the update, verifies its SHA-256 hash, replaces the app bundle, and restarts automatically.
+3. Click **Update & Restart Now**. Silverium downloads the update, verifies its SHA-256 hash or ELF integrity, replaces the app bundle or AppImage, and restarts automatically.
 
 ### 3. Install and enable mods
 
 1. Open **Discover** to browse and install Silver Palace mods from GameBanana, or drag any `.zip`, `.rar`, `.7z`, or `.pak` file onto **Mods**.
 2. Silverium extracts `.zip`, `.rar` (RAR4 and RAR5), and `.7z` archives automatically without WinRAR or 7-Zip.
 3. Confirm the mode switcher at the top is set to **Modded**.
-4. Flip the toggle switch on any mod you want to enable and click **Play**.
+4. Flip the toggle switch on any mod you want to enable and click **Play** (or pick **Epic Games Store** from the dropdown).
 
 ### 4. Swap outfits live in-game
 
@@ -37,41 +45,44 @@ You do not need to download a new installer for future releases.
 ### 5. Switch to Vanilla anytime
 
 1. Click **Vanilla** in the top bar, bottom bar, or `+` in-game overlay.
-2. Silverium pauses all active mods and unmounts `.pak` files in one pass while keeping your active loadout saved.
+2. Silverium pauses all active mods, persists live OptiScaler/ReShade `.ini` edits, and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.1.0
+## What is new in v2.2.0
 
-- **Discovery-style pages for installed mods.** Open full descriptions, author notes, screenshot carousels, and offline `README` fallbacks for any installed mod from **Mods** cards, the **Mod Inspector** drawer, or **Discover -> Installed**.
-- **Mod update detection and one-click replacement.** Silverium detects newer GameBanana releases automatically, marks outdated cards with **Update Available**, and replaces old files in one click while keeping your enabled state, character assignment, favorites, notes, custom cover art, and hotkeys.
-- **Linked GameBanana character categories.** **Discover** character filters now query GameBanana `Mods -> Skins -> <Character>` subcategories directly with live item counts, fuzzy search suggestions, and category-guided character auto-assignment on install.
+- **Linux support.** Full AppImage and `tar.gz` builds, Wine/Proton/GE-Proton/Heroic/Lutris/Bottles/UMU/Steam runner discovery, automatic `WINEDLLOVERRIDES="winmm=n,b"`, `/proc` game monitoring, Unix Discord RPC sockets, Wayland overlay fallback, and an authenticated `127.0.0.1` loopback TCP live-swap bridge.
+- **Epic Games Store support (Windows and Linux).** Detects Epic manifests, `LauncherInstalled.dat`, `.egstore` markers, `EOSSDK-Win64-Shipping.dll`, and Heroic installs. Adds an **Epic Games Store** launch target and upgrades `SilveriumRuntime.asi` (`v2.1.0-studio`) with `.pdata` constellation matching so Epic builds support live in-place `.pak` swapping.
+- **Russian (`RU` / `Русский`) localization.** Added full Russian translations for the interface, Graphics Studio presets, and every roster and category entry.
+- **UE4SS Lua and Win64 plugin upgrades.** Automatic `Scripts/main.lua` deployment with non-destructive `mods.txt` journaling, multi-variant `.asi`/`.dll` switching with bundled proxy DLL conflict protection, and OptiScaler/ReShade `.ini` persist-back before Vanilla cleanup.
 
-See [CHANGELOG.md](CHANGELOG.md) for v2.0.0 live `.pak` outfit swapping details and the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.1.0, v2.0.0, and the complete version history.
 
 ## Core features
 
-- **Out-of-`Paks` UE5 `.pak` and IoStore loader.** Stages mods inside `Binaries\Win64\SilveriumMods` via `winmm.dll` and `SilveriumRuntime.asi` (`v2.0.0-studio`) so launcher sweeps do not delete your outfits.
-- **Live game bridge.** Communicates over the local named pipe `\\.\pipe\silverium-studio` for instant mount, unmount, and batched live refresh.
-- **XXMI support.** Manages 3DMigoto mods using zero-copy NTFS directory junctions.
-- **Discover browser.** Search, filter, preview, and install Silver Palace mods directly from GameBanana inside **Discover**.
+- **Out-of-`Paks` UE5 `.pak` and IoStore loader.** Stages mods inside `Binaries\Win64\SilveriumMods` via `winmm.dll` and `SilveriumRuntime.asi` (`v2.1.0-studio`) for both Global and Epic builds so launcher sweeps do not delete your outfits.
+- **Live game bridge.** Uses the local named pipe `\\.\pipe\silverium-studio` on Windows and a token-authenticated `127.0.0.1` loopback TCP socket on Linux Wine/Proton for instant mount, unmount, and batched live refresh.
+- **XXMI, UE4SS Lua, and `.asi`/`.dll` support.** Manages 3DMigoto mods using zero-copy junctions/symlinks, UE4SS Lua scripts with non-destructive `mods.txt` journaling, and multi-variant `.asi` plugins routed cleanly into `Binaries/Win64/plugins/`.
+- **Discover browser.** Search, filter, preview, install, and update Silver Palace mods directly from GameBanana inside **Discover**.
 - **3D outfit viewer.** Inspect `.glb` and `.obj` meshes and toggle pieces inside the mod inspector drawer.
 - **Filters & FPS hub.** Install and configure OptiScaler (DLSS, FSR, XeSS) and official ReShade presets with 80+ `.fx` shaders.
-- **Four languages.** Switch between English, Simplified Chinese, Japanese, and Korean in the top bar.
+- **Five languages.** Switch between English, Simplified Chinese, Japanese, Korean, and Russian in the top bar.
 
 ## Safety and transparency
 
 - **Protected binary whitelist.** Official Silver Palace executables and DLLs are blocked from being overwritten or deleted.
-- **Clean staging.** Mods and graphics binaries stay in `%APPDATA%\Silverium` and deploy into `Binaries\Win64\SilveriumMods`. Switching to **Vanilla** removes staged mod and graphics files from the game folder.
+- **Clean staging.** Mods and graphics binaries stay in `%APPDATA%\Silverium` (or `$XDG_CONFIG_HOME/Silverium` on Linux) and deploy into `Binaries/Win64/SilveriumMods`. Switching to **Vanilla** removes staged mod and graphics files from the game folder.
 - **Open-source runtime.** The C++20 runtime lives in `native/SilveriumRuntime` and compiles via GitHub Actions.
 - **Strict network boundary.** Silverium only connects to `gamebanana.com`, `github.com` / `raw.githubusercontent.com`, and `reshade.me` when you choose to install ReShade. It collects zero analytics or telemetry.
 
 ## Build from source
 
-```powershell
+```bash
 npm install
 npm run typecheck
+npm test
 npm run build
-npm run dist:win
+npm run dist:win     # Windows installer, portable exe, and hot-update bundle
+npm run dist:linux   # Linux AppImage
 ```
 
 ## Community and support
