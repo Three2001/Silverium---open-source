@@ -7,7 +7,7 @@ const srcDir = join(rootDir, 'native', 'SilveriumRuntime');
 const buildDir = join(srcDir, 'build-mingw');
 const outAsi = join(rootDir, 'resources', 'runtime', 'SilveriumRuntime.asi');
 
-const llvmBin = '/opt/llvm-mingw/bin';
+const llvmBin = process.env.LLVM_MINGW_BIN || '/opt/llvm-mingw/bin';
 const useLlvm = existsSync(join(llvmBin, 'x86_64-w64-mingw32-clang++'));
 
 const cc = useLlvm ? join(llvmBin, 'x86_64-w64-mingw32-clang') : 'x86_64-w64-mingw32-gcc';

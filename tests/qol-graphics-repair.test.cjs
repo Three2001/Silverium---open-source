@@ -161,6 +161,12 @@ test('buildOptiScalerIni writes DlssNr Pre-SR keys for quality, performance, and
   }
 });
 
+test('buildReshadeIni isolates ADDON AddonPath to reshade-shaders\\Addons', () => {
+  const ini = gfx.buildReshadeIni(gfx.DEFAULT_GRAPHICS_CONFIG);
+  assert.ok(ini.includes('[ADDON]'));
+  assert.ok(ini.includes('AddonPath=.\\reshade-shaders\\Addons'));
+});
+
 test('patchWineUserRegFileSync writes winmm=native,builtin idempotently', () => {
   withTmp((tmp) => {
     assert.equal(linux.patchWineUserRegFileSync(tmp, ['winmm']), true);

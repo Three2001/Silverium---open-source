@@ -1685,7 +1685,8 @@ export async function fullRepairSilverium(cfgInput?: SilveriumConfig): Promise<F
     steps.push('Switched active mode to Modded (Hybrid).');
   }
 
-  // 4) Remove conflicting third-party proxy DLLs that collide with winmm.dll.
+  // 4) Remove conflicting third-party proxy DLLs that collide with winmm.dll,
+  // isolate stray ReShade .addon/.addon64 files, and clear leftover manual ReShade proxies.
   if (cfg.win64PluginsPath && fs.existsSync(cfg.win64PluginsPath)) {
     const extraConflicts = ['dinput8.dll', 'dwmapi.dll', 'dsound.dll'];
     for (const conflict of extraConflicts) {
@@ -1697,6 +1698,57 @@ export async function fullRepairSilverium(cfgInput?: SilveriumConfig): Promise<F
         } catch {
           warnings.push(`Could not remove "${conflict}" from Binaries\\Win64.`);
         }
+      }
+    }
+
+    let movedAddons = 0;
+    const disabledAddonsDir = path.join(cfg.win64PluginsPath, 'DisabledAddons');
+    let rootEntries: string[] = [];
+    try {
+      rootEntries = fs.readdirSync(cfg.win64PluginsPath);
+    } catch {
+      rootEntries = [];
+    }
+    for (const entry of rootEntries) {
+      if (!/\.(addon|addon64)$/i.test(entry)) continue;
+      const srcAddon = path.join(cfg.win64PluginsPath, entry);
+      const dstAddon = path.join(disabledAddonsDir, entry);
+      try {
+        if (!fs.existsSync(disabledAddonsDir)) {
+          fs.mkdirSync(disabledAddonsDir, { recursive: true });
+        }
+        if (fs.existsSync(dstAddon)) {
+          fs.unlinkSync(dstAddon);
+        }
+        fs.renameSync(srcAddon, dstAddon);
+        movedAddons += 1;
+      } catch {
+        warnings.push(`Could not move incompatible ReShade add-on "${entry}" to DisabledAddons.`);
+      }
+    }
+    if (movedAddons > 0) {
+      steps.push(
+        `Moved ${movedAddons} incompatible ReShade .addon file(s) to Binaries\\Win64\\DisabledAddons.`
+      );
+    }
+
+    const legacyReshadeProxies = ['d3d9.dll', 'd3d10.dll', 'd3d11.dll', 'd3d12.dll', 'opengl32.dll'];
+    for (const proxyName of legacyReshadeProxies) {
+      const target = path.join(cfg.win64PluginsPath, proxyName);
+      if (!fs.existsSync(target)) continue;
+      let isReshadeProxy = false;
+      try {
+        const buf = fs.readFileSync(target);
+        isReshadeProxy = buf.toString('latin1').toLowerCase().includes('reshade');
+      } catch {
+        isReshadeProxy = false;
+      }
+      if (!isReshadeProxy) continue;
+      try {
+        await removePathWithElevation(target);
+        steps.push(`Removed leftover manual ReShade proxy "${proxyName}".`);
+      } catch {
+        warnings.push(`Could not remove leftover manual ReShade proxy "${proxyName}".`);
       }
     }
   }

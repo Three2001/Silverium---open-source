@@ -96,10 +96,10 @@ export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
     date: '2026-12-25',
     title: 'Linux & Proton Support, Epic Games Store Support, Russian Language & UE4SS / ASI Upgrades',
     highlights: [
-      'Linux Support (AppImage, Wine, Proton, Heroic, Lutris, Bottles & UMU): Auto-detects Linux runners and Wine prefixes, persists WINEDLLOVERRIDES="winmm=n,b", monitors game processes via /proc, supports AppImage and POSIX self-updates, and bridges native Linux Silverium to Wine via an authenticated 127.0.0.1 loopback TCP socket for live .pak outfit swapping.',
+      'Linux Support (AppImage, Wine, Proton, Heroic, Lutris, Bottles & UMU): Auto-detects Linux runners and Wine prefixes, persists WINEDLLOVERRIDES="winmm=n,b", monitors game processes via /proc, supports AppImage and POSIX self-updates, and bridges native Linux Silverium to Wine via an authenticated 127.0.0.1 loopback TCP socket for live .pak outfit swapping. (Linux Wine and Proton runner port contributed by @Wolfkid200444 in #6)',
       'Epic Games Store Support (Windows & Linux): Auto-detects Epic manifests, LauncherInstalled.dat, .egstore roots, and nested SilverPalaceLauncherEpic folders. Launches via Epic Games Launcher or Heroic Games Launcher with Pak Loader armed. Upgrades SilveriumRuntime.asi (v2.1.0-studio) with .pdata constellation matching so Epic builds get full live in-place .pak swapping.',
       'Full Russian (RU / Русский) Localization: Added a fifth language across the switcher, UI strings, Graphics Studio upscaler labels, and all playable character, NPC, weapon, and system entries.',
-      'UE4SS Lua & Win64 Plugin Upgrades: Detects Scripts/main.lua mods with non-destructive mods.txt journaling while preserving pre-installed UE4SS.dll. Adds multi-variant .asi/.dll switching, bundled proxy DLL conflict protection, and OptiScaler/ReShade .ini persist-back when toggling Vanilla mode.',
+      'UE4SS Lua & Win64 Plugin Upgrades: Detects Scripts/main.lua mods with non-destructive mods.txt journaling while preserving pre-installed UE4SS.dll. Adds multi-variant .asi/.dll switching, bundled proxy DLL conflict protection, and OptiScaler/ReShade .ini persist-back when toggling Vanilla mode. (UE4SS Lua mod deployment contributed by @kaze-as in #7)',
     ],
   },
   {

@@ -1020,7 +1020,7 @@ export function buildOptiScalerIni(
   return setIniKeyValues(templateIni, patches);
 }
 
-function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
+export function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
   const toggleVk =
     settings.effectToggleKey === 'ScrollLock'
       ? '145'
@@ -1029,6 +1029,9 @@ function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
         : '117';
 
   return [
+    '[ADDON]',
+    'AddonPath=.\\reshade-shaders\\Addons',
+    '',
     '[GENERAL]',
     'EffectSearchPaths=.\\reshade-shaders\\Shaders\\**',
     'TextureSearchPaths=.\\reshade-shaders\\Textures\\**',
@@ -1428,6 +1431,7 @@ async function downloadReshadeToVault(
       fs.rmSync(shadersDest, { recursive: true, force: true });
     }
     ensureDirSync(shadersDest);
+    ensureDirSync(path.join(shadersDest, 'Addons'));
 
     const fxCount = await downloadShaderPacksIntoVault(shadersDest, tmpDir, onProgress);
 
@@ -1782,6 +1786,7 @@ export async function syncGraphicsStackForMode(
           force: true,
         });
       }
+      ensureDirSync(path.join(stageDir, 'reshade-shaders', 'Addons'));
       ensureBuiltInPresets();
       fs.cpSync(getPresetsVaultDir(), path.join(stageDir, 'SilveriumPresets'), {
         recursive: true,

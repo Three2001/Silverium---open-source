@@ -1654,7 +1654,7 @@ export async function launchGameOnLinux(params: {
       userExtraEnv.WINEDLLOVERRIDES || process.env.WINEDLLOVERRIDES,
       requiredDllStems.map((d) => `${d}=n,b`)
     );
-    // Also persist DllOverrides into the Wine prefix registry (like Aurora) so Heroic/Steam/Epic URI launches load proxy DLLs too
+    // Persist DllOverrides into the Wine prefix registry so Heroic/Steam/Epic URI launches load proxy DLLs too.
     await applyWinePrefixDllOverrides(
       winePrefix,
       requiredDllStems,
