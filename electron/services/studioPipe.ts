@@ -179,6 +179,7 @@ async function sendStudioPipeCommand<T>(
     if (namedPipeRes) return namedPipeRes;
   }
 
+  // Cross-Wine / Linux loopback TCP bridge (also works as fallback on Windows)
   const tcp = resolveStudioTcpEndpoint();
   if (!tcp) return null;
 
@@ -193,6 +194,7 @@ function buildPakPathFields(
   pakPath: string,
   win64Dir?: string
 ): { pakPath?: string; pakRelPath?: string } {
+  // Already a Wine/Windows or UE-relative path (e.g. returned by list_mounted)
   if (
     /^[a-zA-Z]:[\\/]/.test(pakPath) ||
     pakPath.startsWith('\\\\') ||

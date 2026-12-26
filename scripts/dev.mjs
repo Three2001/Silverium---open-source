@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'vite';
 
 async function run() {
+  // Build Electron main & preload first
   await new Promise((resolve, reject) => {
     const buildProc = spawn(process.execPath, ['scripts/build-electron.mjs'], {
       stdio: 'inherit',

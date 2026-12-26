@@ -67,6 +67,7 @@ export async function syncPatternsToDisk(cfg: SilveriumConfig): Promise<void> {
       ? path.resolve(path.join(cfg.win64PluginsPath, 'SilveriumMods'))
       : '';
     if (defaultInWin64 && path.resolve(modStagingDir) === defaultInWin64) {
+      // Let SilveriumRuntime.asi resolve g_win64Dir / L"SilveriumMods" natively inside Wine
       modStagingDir = '';
     } else {
       const prefix =

@@ -68,6 +68,12 @@ async function downloadAndExtractZip(url, destDir) {
     execFileSync('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
       windowsHide: true,
     });
+  } else {
+    try {
+      execFileSync('unzip', ['-o', '-q', zipPath, '-d', destDir]);
+    } catch {
+      execFileSync('7z', ['x', zipPath, `-o${destDir}`, '-y']);
+    }
   }
 }
 
