@@ -34,7 +34,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.0.0-studio";
+constexpr const char* kRuntimeVersion = "2.0.0-studio.2";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
@@ -2298,23 +2298,33 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   int32_t numElements = 0;
 
 #ifdef _M_X64
-  auto bFlush = LookupFunctionBounds(baseAddr + 0x01507CE0, baseAddr, imageSize);
-  auto bRename = LookupFunctionBounds(baseAddr + 0x015E4910, baseAddr, imageSize);
-  auto bLoad = LookupFunctionBounds(baseAddr + 0x0167F8E0, baseAddr, imageSize);
-  auto bFind = LookupFunctionBounds(baseAddr + 0x0168BBD0, baseAddr, imageSize);
-  bool profileBoundsMatch =
-      bFlush.start == baseAddr + 0x01507CE0 && bFlush.end == baseAddr + 0x01507D30 &&
-      bRename.start == baseAddr + 0x015E4910 && bRename.end == baseAddr + 0x015E4D9F &&
-      bLoad.start == baseAddr + 0x0167F8E0 && bLoad.end == baseAddr + 0x0167FC1C &&
-      bFind.start == baseAddr + 0x0168BBD0 && bFind.end == baseAddr + 0x0168BD6B &&
-      IsRangeReadable(bFlush.start, 16, &cache) &&
-      IsRangeReadable(bRename.start, 16, &cache) &&
-      IsRangeReadable(bLoad.start, 16, &cache) &&
-      IsRangeReadable(bFind.start, 16, &cache);
-  if (profileBoundsMatch &&
-      ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache)) {
-    g_liveEngine.verifiedSp54Profile = true;
-    objObjectsAddr = baseAddr + 0x0C60B460;
+  // Epic's build shifts all four function ranges together. Its data layout
+  // is separate, so retain dynamic object/field discovery on that build.
+  bool epicBuild = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    epicBuild = g_exeSha256 == "95eae3002b9ae64c818ae766eb83b4e925a0bfa8c461d5631ce04a75b1d14c4c";
+  }
+  const uintptr_t codeBase = baseAddr - (epicBuild ? 0x1A0 : 0);
+  auto checkedRange = [&](uintptr_t begin, uintptr_t end) -> FuncBounds {
+    auto bounds = LookupFunctionBounds(codeBase + begin, baseAddr, imageSize);
+    if (bounds.start != codeBase + begin || bounds.end != codeBase + end ||
+        !IsAddrInExecSections(bounds.start, textSecs) ||
+        !IsRangeReadable(bounds.start, 16, &cache)) return {};
+    return bounds;
+  };
+  auto bFlush = checkedRange(0x01507CE0, 0x01507D30);
+  auto bRename = checkedRange(0x015E4910, 0x015E4D9F);
+  auto bLoad = checkedRange(0x0167F8E0, 0x0167FC1C);
+  auto bFind = checkedRange(0x0168BBD0, 0x0168BD6B);
+  if (bFlush.start && bRename.start && bLoad.start && bFind.start &&
+      (epicBuild || ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache))) {
+    if (epicBuild) {
+      LogLine("[LiveRefresh] Matched Epic UE 5.4 function ranges");
+    } else {
+      g_liveEngine.verifiedSp54Profile = true;
+      objObjectsAddr = baseAddr + 0x0C60B460;
+    }
     g_liveEngine.fnFlushAsync = reinterpret_cast<FnFlushAsyncLoading>(bFlush.start);
     g_liveEngine.fnRename = reinterpret_cast<FnUObjectRename>(bRename.start);
     g_liveEngine.fnLoadPackage = reinterpret_cast<FnLoadPackage>(bLoad.start);
@@ -2656,7 +2666,8 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
     return false;
   }
 
-  // 6. Direct vtable slot for SetSkinnedAssetAndUpdate (verified UE5.4 profile slot, else thunk-1)
+  // Only use a direct setter for the verified layout. A forwarding thunk
+  // alone cannot identify the setter. Other builds use the named UFunction.
   if (g_liveEngine.verifiedSp54Profile) {
     uintptr_t fnPtr = 0;
     if (SafeCopyBytes(&fnPtr, vtblCdo + kSp54SetSkinnedAssetVtblOffset, sizeof(fnPtr), &cache) &&
@@ -2664,33 +2675,6 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
       g_liveEngine.setSkinnedAssetVtblSlot = static_cast<int32_t>(kSp54SetSkinnedAssetVtblOffset / sizeof(uintptr_t));
     }
   }
-  if (g_liveEngine.setSkinnedAssetVtblSlot < 0) {
-    for (int32_t slot = 0x100; slot <= 0x200; ++slot) {
-      uintptr_t fnPtr = 0;
-      if (!SafeCopyBytes(&fnPtr, vtblCdo + static_cast<size_t>(slot) * sizeof(uintptr_t), sizeof(fnPtr), &cache)) {
-        break;
-      }
-      if (!IsAddrInExecSections(fnPtr, textSecs)) continue;
-      uint8_t stub[24]{};
-      if (!SafeCopyBytes(stub, fnPtr, sizeof(stub), &cache)) continue;
-      if (stub[0] == 0x48 && stub[1] == 0x8B && stub[2] == 0x01) {
-        uint32_t disp = 0;
-        bool isThunk = false;
-        if (stub[3] == 0x48 && stub[4] == 0x8B && stub[5] == 0x80) {
-          std::memcpy(&disp, stub + 6, 4);
-          isThunk = true;
-        } else if (stub[3] == 0x48 && stub[4] == 0xFF && stub[5] == 0xA0) {
-          std::memcpy(&disp, stub + 6, 4);
-          isThunk = true;
-        }
-        if (isThunk && disp == static_cast<uint32_t>((slot - 1) * 8)) {
-          g_liveEngine.setSkinnedAssetVtblSlot = slot - 1;
-          break;
-        }
-      }
-    }
-  }
-
   g_liveEngine.ready = true;
   std::ostringstream readyLog;
   readyLog << "[LiveRefresh] Engine ready (" << (g_liveEngine.verifiedSp54Profile ? "sp54-profile" : "dynamic")
@@ -3298,12 +3282,18 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   }
 
   std::map<std::wstring, uintptr_t> reloadedPkgByPath;
+  bool loggedLoadFailure = false;
   for (const auto& p : renamedList) {
     void* newPkg = nullptr;
     SafeCallLoadPackageSeh(g_liveEngine.fnLoadPackage, p.origPathWide.c_str(), &newPkg, &sehCode);
     if (sehCode == 0 && newPkg != nullptr) {
       reloadedPkgByPath[ToLowerWide(p.origPathWide)] = reinterpret_cast<uintptr_t>(newPkg);
       ++result.reloadedPackages;
+    } else if (!loggedLoadFailure) {
+      loggedLoadFailure = true;
+      std::ostringstream failure;
+      failure << "[LiveRefresh] LoadPackage failed for " << p.origPath << " SEH=0x" << std::hex << sehCode;
+      LogLine(failure.str());
     }
   }
   for (const auto& hPath : hiddenRestorePaths) {
@@ -3464,6 +3454,28 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     return false;
   };
 
+  int failedMeshUpdates = 0;
+  auto setAndVerifyMesh = [&](uintptr_t comp, FnProcessEvent pe, uintptr_t mesh) {
+    auto* component = reinterpret_cast<void*>(comp);
+    auto* target = reinterpret_cast<void*>(mesh);
+    uint32_t seh = 0;
+    if (auto direct = GetSetSkinnedAssetVtblFn(comp, &cache)) {
+      SafeCallSetSkinnedAssetVtblSeh(direct, component, target, false, &seh);
+    } else {
+      SetSkinnedAssetParms args{target, false, {}};
+      SafeCallProcessEventSeh(pe, component,
+          reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate), &args, &seh);
+    }
+    GetSkinnedAssetParms current{};
+    if (seh == 0) {
+      SafeCallProcessEventSeh(pe, component,
+          reinterpret_cast<void*>(g_liveEngine.ufnGetSkinnedAsset), &current, &seh);
+      if (seh == 0 && current.returnValue == target) return true;
+    }
+    ++failedMeshUpdates;
+    return false;
+  };
+
   // Rebind live components to newly loaded meshes & materials
   std::map<uintptr_t, uintptr_t> swappedCompToNewMesh;
   for (const auto& snap : compSnaps) {
@@ -3480,18 +3492,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       }
       if (newMesh != 0) {
         clearComponentOverrideMaterials(snap.comp, pe);
-        FnSetSkinnedAssetVtbl directFn = GetSetSkinnedAssetVtblFn(snap.comp, &cache);
-        uint32_t swapSeh = 0;
-        if (directFn) {
-          SafeCallSetSkinnedAssetVtblSeh(directFn, reinterpret_cast<void*>(snap.comp),
-                                         reinterpret_cast<void*>(newMesh), false, &swapSeh);
-        } else {
-          SetSkinnedAssetParms sp{reinterpret_cast<void*>(newMesh), false, {}};
-          SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(snap.comp),
-                                  reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate),
-                                  &sp, &swapSeh);
-        }
-        if (swapSeh == 0) {
+        if (setAndVerifyMesh(snap.comp, pe, newMesh)) {
           swappedMesh = newMesh;
           swappedCompToNewMesh[snap.comp] = newMesh;
           g_hiddenModOnlyComps.erase(snap.comp);
@@ -3499,18 +3500,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
         }
       } else if (!snap.isHiddenRestore && reloadedPkgByPath.count(snap.meshOrigPkgPathLower) == 0) {
         clearComponentOverrideMaterials(snap.comp, pe);
-        FnSetSkinnedAssetVtbl directFn = GetSetSkinnedAssetVtblFn(snap.comp, &cache);
-        uint32_t hideSeh = 0;
-        if (directFn) {
-          SafeCallSetSkinnedAssetVtblSeh(directFn, reinterpret_cast<void*>(snap.comp),
-                                         nullptr, false, &hideSeh);
-        } else {
-          SetSkinnedAssetParms sp{nullptr, false, {}};
-          SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(snap.comp),
-                                  reinterpret_cast<void*>(g_liveEngine.ufnSetSkinnedAssetAndUpdate),
-                                  &sp, &hideSeh);
-        }
-        if (hideSeh == 0) {
+        if (setAndVerifyMesh(snap.comp, pe, 0)) {
           g_hiddenModOnlyComps[snap.comp] = snap.meshOrigPkgPathLower;
           ++result.swappedComponents;
         }
@@ -3681,6 +3671,7 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   log << "[LiveRefresh] seedIds=" << targetPkgIds.size()
       << " renamed=" << result.renamedPackages
       << " reloaded=" << result.reloadedPackages
+      << " meshChecksFailed=" << failedMeshUpdates
       << " swappedComps=" << result.swappedComponents
       << " updatedMats=" << result.updatedMaterials
       << " clearedOverrides=" << clearedOverrides

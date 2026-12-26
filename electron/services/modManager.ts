@@ -1751,7 +1751,9 @@ async function deployModFiles(
       const byStem = new Map<string, string[]>();
       for (const file of pakFiles) {
         const ext = path.extname(file);
-        const stem = path.basename(file, ext);
+        // Archives extracted on Linux can contain literal Windows separators.
+        // Wine treats them as directories, so flatten both styles of path.
+        const stem = path.win32.basename(file, ext);
         const list = byStem.get(stem) || [];
         list.push(file);
         byStem.set(stem, list);
@@ -1795,11 +1797,11 @@ async function deployModFiles(
             modName: mod.name,
             enabled: true,
             paks: pakOnly,
-            ok: mountRes.mounted > 0,
+            ok: mountRes.mounted === pakOnly.length && !mountRes.error,
             refreshedInPlace: mountRes.refreshedInPlace,
             reloadedPackages: mountRes.reloadedPackages,
             swappedComponents: mountRes.swappedComponents,
-            error: mountRes.mounted > 0 ? undefined : mountRes.error || 'Live mount failed.',
+            error: mountRes.error,
           });
         }
       }
@@ -3716,7 +3718,9 @@ export async function ensureActiveModsStaged(cfgInput?: SilveriumConfig): Promis
       const expectedDir = path.join(cfg.ue5PakModsPath, mod.folderName);
       const hasPakOnDisk =
         fs.existsSync(expectedDir) &&
-        getAllFilesRecursive(expectedDir, 2).some((f) => f.toLowerCase().endsWith('.pak'));
+        getAllFilesRecursive(expectedDir, 2).some(
+          (f) => f.toLowerCase().endsWith('.pak') && !path.basename(f).includes('\\')
+        );
 
       if (!hasPakOnDisk) {
         mod.deployedPath = await deployModFiles(mod, true, cfg);
