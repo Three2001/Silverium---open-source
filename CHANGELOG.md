@@ -2,6 +2,27 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.3.0 (2026-12-26)
+
+### Highlights
+
+- **DLSS 5 Pre-SR Neural Rendering toggle and hover preview.** Added a switch between Standard OptiScaler and DLSS 5 Pre-SR Neural (`Skynizz/optiscaler-dlss5`) inside **Filters & FPS**. Includes `Quality (1x)`, `Performance (2x)`, and `Ultra FPS (x8)` Pre-SR cadences, `Natural`, `Default`, and `Cinematic` styles, `nvngx_dlssnr.dll` discovery and vault backup (so Vanilla mode never deletes it), rate-limit-proof GitHub release resolution, and an interactive hover/drag split comparison stage supporting pasted or dropped screenshots.
+- **ReShade shader repair, expanded `.fx` packs, and clean preset names.** Added the missing `CeeJayDK/SweetFX` repository plus `AstrayFX` and `OtisFX` alongside `qUINT`, `Legacy`, and `crosire/reshade-shaders` `slim` (applied last inside root `Shaders/` so ReShade 6.x headers are never overwritten). Fixed technique references to `ContrastAdaptiveSharpen@CAS.fx`, renamed built-in presets to simple single-word names (`Rose`, `Gold`, `Sunset`, `Crisp`, `Vivid`, `Noir`, `Soft`, `Cinema`, `HDR`, and `Dream`), and migrated old `.ini` filenames automatically.
+- **One-click Full Silverium Repair.** Added a **Full Silverium Repair** button in **Filters & FPS -> Pak Loader**, **Settings**, and the bottom status bar whenever Pak Loader is on standby. It closes stuck game and launcher processes, selects the real game folder when duplicate installs exist, removes conflicting proxy DLLs (`dinput8.dll`, `dwmapi.dll`, `dsound.dll`), refreshes `winmm.dll` and `SilveriumRuntime.asi` with SHA-256 verification, applies Windows Security exclusions and direct Linux Wine `user.reg` `DllOverrides`, checks VC++ Redistributable and Smart App Control, re-stages active mods, and displays a checklist report.
+- **Russian (`RU` / `Русский`) switcher fix.** Replaced hardcoded 4-language checks in `AppContext.tsx` with `isSupportedLanguage` derived from `LANGUAGE_OPTIONS`, so Russian persists properly across reloads. Added translations across all five languages for the renamed presets, DLSS 5 controls, and Full Repair actions.
+- **Automated test coverage.** Added `tests/qol-graphics-repair.test.cjs` covering language validation, preset migration, technique names, shader merge header protection, DLSS 5 `OptiScaler.ini` output, and idempotent Wine `user.reg` patching.
+
+## v2.2.0 (2026-12-25)
+
+### Highlights
+
+- **Linux support (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam, AppImage).** Silverium now ships Linux AppImage and `tar.gz` builds, auto-discovers Wine/Proton prefixes and runners, persists `WINEDLLOVERRIDES="winmm=n,b"` in the prefix registry, detects game processes through `/proc`, supports Unix Discord RPC sockets (Discord, Flatpak, Vesktop, Snap), handles Wayland overlay quirks, extracts archives with `7z`/`unrar`/`unar`/`unzip`/`tar`, and self-updates AppImage and POSIX bundles.
+- **Authenticated loopback TCP live-swap bridge (`SilveriumRuntime.asi` `v2.1.0-studio`).** Adds a `127.0.0.1` loopback TCP server secured with a 128-bit `BCryptGenRandom` session token alongside the Windows Named Pipe so native Linux Electron can hot-swap `.pak` outfits inside Wine/Proton using `pakRelPath`.
+- **Epic Games Store support (Windows and Linux).** Auto-detects Windows Epic manifests (`*.item`), `LauncherInstalled.dat`, `.egstore` markers, `EOSSDK-Win64-Shipping.dll`, and nested `SilverPalaceLauncherEpic` folders. Adds an **Epic Games Store** launch target (`com.epicgames.launcher://apps/...` on Windows and `heroic://launch` on Linux). Updates `SilveriumRuntime.asi` `.pdata` resolution to match the 4-function UE 5.4.1 constellation across Global (`delta=0`), Epic (`delta=-0x1A0`), and shifted builds, falling back to dynamic `GUObjectArray` discovery and `ProcessEvent` (`setAndVerifyMesh`) for live swaps.
+- **Russian (`RU` / `Русский`) localization.** Added full Russian UI strings, Graphics Studio upscaler descriptions, language detection, and localized names and titles for every playable character, NPC, weapon, and system category.
+- **UE4SS Lua and Win64 plugin upgrades.** Detects `Scripts/main.lua` UE4SS mods, manages `ue4ss/Mods/mods.txt` non-destructively via a row journal, preserves pre-installed `UE4SS.dll`, and saves edited mod `.ini` files on disable. Adds multi-variant `.asi`/`.dll` selection in the Mod Inspector, skips conflicting bundled proxy DLLs when `.asi` plugins are present, routes `.asi` plugins into `Binaries/Win64/plugins/`, and persists live `OptiScaler.ini`, `fakenvapi.ini`, and ReShade preset edits back to the vault before Vanilla cleanup.
+- **Cross-platform tooling and tests.** Added `scripts/dev.mjs`, `scripts/build-runtime-linux.mjs`, `.github/workflows/release-linux.yml`, and automated `node:test` suites covering 5-language i18n parity, Epic manifest discovery, Linux path/override helpers, media URL round-trips, UE4SS deployment, `.asi` multi-variant detection, and security invariants.
+
 ## v2.1.0 (2026-12-23)
 
 ### Highlights

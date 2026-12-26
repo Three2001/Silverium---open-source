@@ -11,6 +11,7 @@ import type {
   AppLanguage,
   CharacterDef,
   DownloadProgressEvent,
+  FullRepairReport,
   GameLiveStatus,
   GbModSummary,
   ModClash,
@@ -24,6 +25,7 @@ import { SILVERIUM_BRANDING } from '../../shared/branding';
 import { SILVER_PALACE_ROSTER } from '../../shared/roster';
 import {
   detectDefaultLanguage,
+  isSupportedLanguage,
   localizeCharacter,
   TRANSLATIONS,
   type TranslationKeys,
@@ -64,6 +66,7 @@ export interface AppContextValue {
   handleSetModdingMode: (mode: ModdingMode) => Promise<void>;
   handleToggleVanillaShield: () => Promise<void>;
   handleDeployPakRuntime: () => Promise<void>;
+  handleFullRepair: () => Promise<FullRepairReport | null>;
   handleTriggerReload: (mode?: 'postmessage' | 'sendinput') => Promise<void>;
   handleSmartReload: () => Promise<void>;
   handleSyncCloudDb: () => Promise<void>;
@@ -114,6 +117,7 @@ const CJK_FONT_FAMILIES: Record<AppLanguage, string> = {
   zh: "'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif",
   ja: "'Inter', 'Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif",
   ko: "'Inter', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif",
+  ru: "'Inter', 'Plus Jakarta Sans', 'Segoe UI', 'Noto Sans', system-ui, sans-serif",
 };
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -144,12 +148,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   modsRef.current = mods;
 
   const lang: AppLanguage = useMemo(() => {
-    if (config?.language && ['en', 'zh', 'ja', 'ko'].includes(config.language)) {
+    if (isSupportedLanguage(config?.language)) {
       return config.language;
     }
     try {
-      const cached = localStorage.getItem('silverium.lang') as AppLanguage | null;
-      if (cached && ['en', 'zh', 'ja', 'ko'].includes(cached)) return cached;
+      const cached = localStorage.getItem('silverium.lang');
+      if (isSupportedLanguage(cached)) return cached;
     } catch {
       // ignore
     }
@@ -360,6 +364,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
     }
   }, [notify]);
+
+  const handleFullRepair = useCallback(async (): Promise<FullRepairReport | null> => {
+    try {
+      if (!window.silverium?.fullRepairSilverium) return null;
+      notify(t('fullRepairRunning'), 'info');
+      const report = await window.silverium.fullRepairSilverium();
+      const updatedCfg = await window.silverium.getConfig().catch(() => null);
+      if (updatedCfg) setConfig(updatedCfg);
+      await refreshLibrary();
+      const freshStatus = await window.silverium.getGameStatus().catch(() => null);
+      if (freshStatus) setGameStatus(freshStatus);
+      if (report.ok) {
+        if (report.warnings.length > 0) {
+          notify(`${t('fullRepairSuccess')} (${report.warnings[0]})`, 'warning');
+        } else {
+          notify(t('fullRepairSuccess'), 'success');
+        }
+      } else {
+        notify(report.error || 'Full repair failed.', 'error');
+      }
+      return report;
+    } catch (err) {
+      notify(
+        `Full repair failed: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+      return null;
+    }
+  }, [notify, refreshLibrary, t]);
 
   const handleTriggerReload = useCallback(
     async (mode?: 'postmessage' | 'sendinput') => {
@@ -660,12 +693,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (evt.refreshedInPlace && (evt.reloadedPackages ?? 0) > 0) {
           const count = evt.swappedComponents ?? 0;
           if (count > 0) {
-            notify(`${evt.modName} ${stateText}. Updated ${count} mesh component${count === 1 ? '' : 's'}.`, 'success');
+            notify(
+              `${evt.modName} ${stateText}. Updated ${count} mesh component${count === 1 ? '' : 's'}.`,
+              'success'
+            );
           } else {
-            notify(`${evt.modName} ${stateText}. Packages reloaded, but no character mesh changed.`, 'warning');
+            notify(
+              `${evt.modName} ${stateText}. Packages reloaded, but no character mesh changed.`,
+              'warning'
+            );
           }
         } else {
-          notify(`${evt.modName} ${stateText}. No game packages reloaded. Restart the game if the change isn’t visible.`, 'warning');
+          notify(
+            `${evt.modName} ${stateText}. No game packages reloaded. Restart the game if the change is not visible.`,
+            'warning'
+          );
         }
       } else {
         notify(evt.error || `Live swap failed for ${evt.modName}.`, 'warning');
@@ -715,6 +757,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handleSetModdingMode,
       handleToggleVanillaShield,
       handleDeployPakRuntime,
+      handleFullRepair,
       handleTriggerReload,
       handleSmartReload,
       handleSyncCloudDb,
@@ -765,6 +808,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handleSetModdingMode,
       handleToggleVanillaShield,
       handleDeployPakRuntime,
+      handleFullRepair,
       handleTriggerReload,
       handleSmartReload,
       handleSyncCloudDb,

@@ -34,7 +34,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.0.0-studio.2";
+constexpr const char* kRuntimeVersion = "2.1.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
@@ -1019,7 +1019,7 @@ std::vector<uintptr_t> FindWideStringXrefs(
   return xrefs;
 }
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
 static uintptr_t FindDirectCallerBySize(
     const std::vector<SectionRange>& textSecs,
     uintptr_t targetFuncStart,
@@ -2297,33 +2297,110 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   uintptr_t chunksPtr = 0;
   int32_t numElements = 0;
 
-#ifdef _M_X64
-  // Epic's build shifts all four function ranges together. Its data layout
-  // is separate, so retain dynamic object/field discovery on that build.
+#if defined(_M_X64) || defined(__x86_64__)
+  // Match the 4-function UE 5.4.1 constellation via .pdata bounds.
+  // Check delta=0 (Global), delta=-0x1A0 (known Epic build), then scan .pdata
+  // for any shifted build matching the exact function sizes and relative offsets.
+  constexpr uintptr_t kFlushRva = 0x01507CE0;
+  constexpr uintptr_t kFlushEndRva = 0x01507D30;
+  constexpr uintptr_t kRenameRva = 0x015E4910;
+  constexpr uintptr_t kRenameEndRva = 0x015E4D9F;
+  constexpr uintptr_t kLoadRva = 0x0167F8E0;
+  constexpr uintptr_t kLoadEndRva = 0x0167FC1C;
+  constexpr uintptr_t kFindRva = 0x0168BBD0;
+  constexpr uintptr_t kFindEndRva = 0x0168BD6B;
+
+  constexpr uintptr_t kFlushSize = kFlushEndRva - kFlushRva;
+  constexpr uintptr_t kRenameDelta = kRenameRva - kFlushRva;
+  constexpr uintptr_t kRenameSize = kRenameEndRva - kRenameRva;
+  constexpr uintptr_t kLoadDelta = kLoadRva - kFlushRva;
+  constexpr uintptr_t kLoadSize = kLoadEndRva - kLoadRva;
+  constexpr uintptr_t kFindDelta = kFindRva - kFlushRva;
+  constexpr uintptr_t kFindSize = kFindEndRva - kFindRva;
+
+  auto checkConstellationAt = [&](uintptr_t flushAddr, FuncBounds& outFlush, FuncBounds& outRename,
+                                  FuncBounds& outLoad, FuncBounds& outFind) -> bool {
+    auto checked = [&](uintptr_t addr, uintptr_t expectedSize) -> FuncBounds {
+      auto bounds = LookupFunctionBounds(addr, baseAddr, imageSize);
+      if (bounds.start != addr || bounds.end != addr + expectedSize ||
+          !IsAddrInExecSections(bounds.start, textSecs) ||
+          !IsRangeReadable(bounds.start, 16, &cache)) {
+        return {};
+      }
+      return bounds;
+    };
+    outFlush = checked(flushAddr, kFlushSize);
+    if (!outFlush.start) return false;
+    outRename = checked(flushAddr + kRenameDelta, kRenameSize);
+    if (!outRename.start) return false;
+    outLoad = checked(flushAddr + kLoadDelta, kLoadSize);
+    if (!outLoad.start) return false;
+    outFind = checked(flushAddr + kFindDelta, kFindSize);
+    return outFind.start != 0;
+  };
+
   bool epicBuild = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     epicBuild = g_exeSha256 == "95eae3002b9ae64c818ae766eb83b4e925a0bfa8c461d5631ce04a75b1d14c4c";
   }
-  const uintptr_t codeBase = baseAddr - (epicBuild ? 0x1A0 : 0);
-  auto checkedRange = [&](uintptr_t begin, uintptr_t end) -> FuncBounds {
-    auto bounds = LookupFunctionBounds(codeBase + begin, baseAddr, imageSize);
-    if (bounds.start != codeBase + begin || bounds.end != codeBase + end ||
-        !IsAddrInExecSections(bounds.start, textSecs) ||
-        !IsRangeReadable(bounds.start, 16, &cache)) return {};
-    return bounds;
-  };
-  auto bFlush = checkedRange(0x01507CE0, 0x01507D30);
-  auto bRename = checkedRange(0x015E4910, 0x015E4D9F);
-  auto bLoad = checkedRange(0x0167F8E0, 0x0167FC1C);
-  auto bFind = checkedRange(0x0168BBD0, 0x0168BD6B);
-  if (bFlush.start && bRename.start && bLoad.start && bFind.start &&
-      (epicBuild || ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache))) {
-    if (epicBuild) {
-      LogLine("[LiveRefresh] Matched Epic UE 5.4 function ranges");
-    } else {
+
+  FuncBounds bFlush{}, bRename{}, bLoad{}, bFind{};
+  intptr_t matchedDelta = 0;
+  bool matchedConstellation = false;
+
+  const intptr_t fastDeltas[2] = {epicBuild ? -0x1A0 : 0, epicBuild ? 0 : -0x1A0};
+  for (intptr_t d : fastDeltas) {
+    if (d < 0 && static_cast<uintptr_t>(-d) >= kFlushRva) continue;
+    uintptr_t candidateFlush = static_cast<uintptr_t>(static_cast<intptr_t>(baseAddr + kFlushRva) + d);
+    if (checkConstellationAt(candidateFlush, bFlush, bRename, bLoad, bFind)) {
+      matchedDelta = d;
+      matchedConstellation = true;
+      break;
+    }
+  }
+
+  if (!matchedConstellation && imageSize > sizeof(IMAGE_DOS_HEADER) + sizeof(IMAGE_NT_HEADERS64)) {
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(baseAddr);
+    if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 &&
+        static_cast<size_t>(dos->e_lfanew) + sizeof(IMAGE_NT_HEADERS64) <= imageSize) {
+      const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(baseAddr + dos->e_lfanew);
+      if (nt->Signature == IMAGE_NT_SIGNATURE) {
+        const auto& excDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+        if (excDir.VirtualAddress > 0 && excDir.Size >= sizeof(RUNTIME_FUNCTION) &&
+            excDir.VirtualAddress + excDir.Size <= imageSize) {
+          const auto* table = reinterpret_cast<const RUNTIME_FUNCTION*>(baseAddr + excDir.VirtualAddress);
+          const size_t entryCount = excDir.Size / sizeof(RUNTIME_FUNCTION);
+          for (size_t i = 0; i < entryCount; ++i) {
+            const uint32_t begin = table[i].BeginAddress;
+            const uint32_t end = table[i].EndAddress;
+            if (end <= begin || (end - begin) != kFlushSize) continue;
+            uintptr_t candidateFlush = baseAddr + begin;
+            if (checkConstellationAt(candidateFlush, bFlush, bRename, bLoad, bFind)) {
+              matchedDelta = static_cast<intptr_t>(begin) - static_cast<intptr_t>(kFlushRva);
+              matchedConstellation = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (matchedConstellation) {
+    bool globalProfileOk =
+        matchedDelta == 0 &&
+        !epicBuild &&
+        ValidateChunkedObjectArray(baseAddr + 0x0C60B460, fnamePoolAddr, &stride, &chunksPtr, &numElements, &cache);
+    if (globalProfileOk) {
       g_liveEngine.verifiedSp54Profile = true;
       objObjectsAddr = baseAddr + 0x0C60B460;
+    } else {
+      std::ostringstream mlog;
+      mlog << "[LiveRefresh] Matched shifted/Epic UE 5.4 function ranges (delta="
+           << (matchedDelta >= 0 ? "+0x" : "-0x") << std::hex
+           << (matchedDelta >= 0 ? matchedDelta : -matchedDelta) << ")";
+      LogLine(mlog.str());
     }
     g_liveEngine.fnFlushAsync = reinterpret_cast<FnFlushAsyncLoading>(bFlush.start);
     g_liveEngine.fnRename = reinterpret_cast<FnUObjectRename>(bRename.start);
@@ -2389,7 +2466,7 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   g_liveEngine.objObjectsAddr = objObjectsAddr;
   g_liveEngine.itemStride = stride;
 
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
   auto resolveXrefFunc = [&](const wchar_t* needle) -> uintptr_t {
     auto xrefs = FindWideStringXrefs(rdataSecs, textSecs, needle, false, true, &dataSecs);
     for (uintptr_t xr : xrefs) {
@@ -2604,7 +2681,7 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
   }
 
   // 5. Resolve UObject::ProcessEvent vtable slot from CallFunctionByNameWithArguments
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
   uintptr_t vtblPkg = 0, vtblCdo = 0;
   SafeCopyBytes(&vtblPkg, g_liveEngine.clsPackage, sizeof(vtblPkg), &cache);
   SafeCopyBytes(&vtblCdo, g_liveEngine.cdoSkeletalMeshComponent, sizeof(vtblCdo), &cache);
@@ -2666,8 +2743,8 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
     return false;
   }
 
-  // Only use a direct setter for the verified layout. A forwarding thunk
-  // alone cannot identify the setter. Other builds use the named UFunction.
+  // Only use a direct setter for the verified layout. Other builds (including Epic)
+  // invoke the named UFunction via ProcessEvent instead of guessing a thunk slot.
   if (g_liveEngine.verifiedSp54Profile) {
     uintptr_t fnPtr = 0;
     if (SafeCopyBytes(&fnPtr, vtblCdo + kSp54SetSkinnedAssetVtblOffset, sizeof(fnPtr), &cache) &&
@@ -2675,6 +2752,7 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
       g_liveEngine.setSkinnedAssetVtblSlot = static_cast<int32_t>(kSp54SetSkinnedAssetVtblOffset / sizeof(uintptr_t));
     }
   }
+
   g_liveEngine.ready = true;
   std::ostringstream readyLog;
   readyLog << "[LiveRefresh] Engine ready (" << (g_liveEngine.verifiedSp54Profile ? "sp54-profile" : "dynamic")

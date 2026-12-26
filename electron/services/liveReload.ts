@@ -1,3 +1,4 @@
+import { shell } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
@@ -5,6 +6,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { path7za } from '7zip-bin';
 import type {
+  FullRepairReport,
   GameLiveStatus,
   LaunchTarget,
   PakLoaderDiagnosticCode,
@@ -14,6 +16,7 @@ import type {
 } from '../../src/shared/types';
 import {
   copyFileWithElevation,
+  detectSilverPalacePaths,
   discoverBoundSilverPalaceGameRoots,
   ensureDirSync,
   getBundled7zPath,
@@ -36,6 +39,13 @@ import {
 import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
+import {
+  buildEpicLaunchUri,
+  discoverWindowsEpicSilverPalace,
+  isEpicGameInstall,
+  isWindowsEpicLauncherInstalled,
+  SILVER_PALACE_EPIC_APP_ID,
+} from './epicSupport';
 import {
   applyWinePrefixDllOverrides,
   detectLinuxRunners,
@@ -127,11 +137,20 @@ function getCachedLinuxRunners(winePrefix?: string): LinuxDetectedRunner[] | und
   return list;
 }
 
+function getEpicStatusFields(cfg: SilveriumConfig): {
+  epicDetected: boolean;
+  epicAppName?: string;
+} {
+  const detected =
+    isEpicGameInstall(cfg) || (IS_WINDOWS && Boolean(discoverWindowsEpicSilverPalace()));
+  const appName = cfg.epicAppName || (detected ? SILVER_PALACE_EPIC_APP_ID : undefined);
+  return { epicDetected: detected, ...(appName ? { epicAppName: appName } : {}) };
+}
+
 function isTelemetryFreshForRunningProcess(telemetry: RuntimeTelemetryReport | null): boolean {
   if (!telemetry || !telemetry.timestamp) return false;
   const ts = Date.parse(telemetry.timestamp);
   if (!Number.isFinite(ts)) return false;
-  // On Linux, Wine PIDs differ from Linux kernel PIDs; match if telemetry was written during/near this session
   const maxAgeMs = Math.max(activeProcessAgeMs + 30_000, 120_000);
   return Date.now() - ts <= maxAgeMs;
 }
@@ -879,7 +898,7 @@ async function deployWin64FilesAndGrantAcl(
           error: `Could not deploy runtime files to "${win64Dir}": ${err instanceof Error ? err.message : String(err)}`,
         };
       }
-      // fall through to elevated deploy on Windows
+      // fall through to elevated deploy
     }
   }
 
@@ -1084,7 +1103,10 @@ export function getPakLoaderStatus(cfgInput?: SilveriumConfig): PakLoaderStatus 
   }
 
   const runningPid = cachedStatus?.running ? cachedStatus.pid : undefined;
-  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, IS_WINDOWS ? runningPid : undefined);
+  const telemetry = readLatestRuntimeTelemetry(
+    cfg.win64PluginsPath,
+    IS_WINDOWS ? runningPid : undefined
+  );
   const telemetryMatchesRunningPid = Boolean(
     runningPid &&
       telemetry &&
@@ -1517,6 +1539,263 @@ export async function deployBundledPakRuntime(
   };
 }
 
+function measureDirPakBytesSync(dirPath: string): number {
+  let total = 0;
+  try {
+    if (!fs.existsSync(dirPath)) return 0;
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const full = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        total += measureDirPakBytesSync(full);
+      } else if (entry.isFile() && /\.(pak|utoc|ucas)$/i.test(entry.name)) {
+        try {
+          total += fs.statSync(full).size;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return total;
+}
+
+function resolveBestActiveGameRootForRepair(cfg: SilveriumConfig): {
+  win64Path?: string;
+  switchedFrom?: string;
+} {
+  const candidates = new Map<string, number>();
+  const addWin64 = (win64Dir: string | null | undefined, bonus: number) => {
+    if (!win64Dir) return;
+    const resolved = path.resolve(win64Dir);
+    if (!fs.existsSync(path.join(resolved, `${SHIPPING_PROCESS_NAME}.exe`))) return;
+    const key = resolved.toLowerCase();
+    const gameRoot = path.resolve(resolved, '..', '..', '..');
+    const contentPakBytes = measureDirPakBytesSync(path.join(gameRoot, 'SilverPalace', 'Content', 'Paks'));
+    const persistentPakBytes = measureDirPakBytesSync(
+      path.join(gameRoot, 'SilverPalace', 'Saved', 'PersistentDownloadDir')
+    );
+    const sizeGbScore = Math.min(500, Math.round((contentPakBytes + persistentPakBytes) / (1024 * 1024 * 100)));
+    const prev = candidates.get(key) ?? -1;
+    const total = bonus + sizeGbScore;
+    if (total > prev) {
+      candidates.set(key, total);
+    }
+  };
+
+  addWin64(cfg.win64PluginsPath, 100);
+  if (runningProcessMismatchPath) addWin64(runningProcessMismatchPath, 2000);
+  if (lastObservedMismatchWin64) addWin64(lastObservedMismatchWin64, 1500);
+
+  if (IS_WINDOWS) {
+    for (const root of discoverBoundSilverPalaceGameRoots(cfg.launcherPath ? [cfg.launcherPath] : [])) {
+      addWin64(path.join(root, 'SilverPalace', 'Binaries', 'Win64'), 1000);
+    }
+    const detected = detectSilverPalacePaths(cfg);
+    addWin64(detected.win64PluginsPath, 250);
+  }
+
+  let bestKey: string | undefined;
+  let bestScore = -1;
+  for (const [k, score] of candidates.entries()) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestKey = k;
+    }
+  }
+  if (!bestKey) return { win64Path: cfg.win64PluginsPath };
+
+  const currentLower = cfg.win64PluginsPath ? path.resolve(cfg.win64PluginsPath).toLowerCase() : '';
+  if (bestKey !== currentLower) {
+    return { win64Path: bestKey, switchedFrom: cfg.win64PluginsPath };
+  }
+  return { win64Path: cfg.win64PluginsPath };
+}
+
+async function forceCloseLauncherAndGameProcesses(): Promise<number> {
+  const baseRes = await forceCloseSilverPalaceProcesses();
+  let closed = baseRes.closedCount || 0;
+
+  if (IS_WINDOWS) {
+    const script = `
+$count = 0
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+  ($_.Name -match '^(Launcher|hesdk_monitor)\\.exe$') -and ($_.ExecutablePath -match 'SilverPalaceLauncher')
+} | ForEach-Object {
+  try {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    $count++
+  } catch {}
+}
+Write-Output $count
+`;
+    try {
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(script)],
+        { windowsHide: true, timeout: 6000 }
+      );
+      closed += Number.parseInt(stdout.trim(), 10) || 0;
+    } catch {
+      // ignore non-fatal launcher close errors
+    }
+  }
+  return closed;
+}
+
+function checkVcRedistPresentSync(): boolean {
+  if (!IS_WINDOWS) return true;
+  const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+  return (
+    fs.existsSync(path.join(sys32, 'vcruntime140.dll')) &&
+    fs.existsSync(path.join(sys32, 'msvcp140.dll'))
+  );
+}
+
+export async function fullRepairSilverium(cfgInput?: SilveriumConfig): Promise<FullRepairReport> {
+  const steps: string[] = [];
+  const warnings: string[] = [];
+  let cfg = cfgInput || loadConfig();
+
+  // 1) Force close stuck game & Official Launcher tray sweepers.
+  const closedProcesses = await forceCloseLauncherAndGameProcesses();
+  steps.push(
+    closedProcesses > 0
+      ? `Closed ${closedProcesses} stuck game/launcher process(es).`
+      : 'Verified no stuck game or launcher processes are running.'
+  );
+
+  // 2) Disambiguate dual installs (empty stub vs real game directory).
+  const best = resolveBestActiveGameRootForRepair(cfg);
+  let switchedGamePath: string | undefined;
+  if (best.win64Path && best.switchedFrom !== undefined) {
+    cfg = locateGameRoot(best.win64Path);
+    switchedGamePath = cfg.win64PluginsPath;
+    runningProcessMismatchPath = null;
+    lastObservedMismatchWin64 = null;
+    steps.push(`Switched active game folder to "${cfg.win64PluginsPath}".`);
+  } else if (cfg.win64PluginsPath) {
+    steps.push(`Verified active game folder at "${cfg.win64PluginsPath}".`);
+  }
+
+  // 3) Ensure Modded (Hybrid) mode is enabled so pak loader runs.
+  if ((cfg.moddingMode || 'hybrid') !== 'hybrid') {
+    cfg = saveConfig({ moddingMode: 'hybrid', lastModdedMode: 'hybrid' });
+    steps.push('Switched active mode to Modded (Hybrid).');
+  }
+
+  // 4) Remove conflicting third-party proxy DLLs that collide with winmm.dll.
+  if (cfg.win64PluginsPath && fs.existsSync(cfg.win64PluginsPath)) {
+    const extraConflicts = ['dinput8.dll', 'dwmapi.dll', 'dsound.dll'];
+    for (const conflict of extraConflicts) {
+      const target = path.join(cfg.win64PluginsPath, conflict);
+      if (fs.existsSync(target)) {
+        try {
+          await removePathWithElevation(target);
+          steps.push(`Removed conflicting loader proxy "${conflict}".`);
+        } catch {
+          warnings.push(`Could not remove "${conflict}" from Binaries\\Win64.`);
+        }
+      }
+    }
+  }
+
+  // 5) Freshly re-sync Runtime Vault + redeploy winmm.dll & SilveriumRuntime.asi with hash check.
+  syncBundledRuntimeToVaultSync(true);
+  vaultAssetCache.clear();
+  const deployRes = await deployBundledPakRuntime(cfg, {
+    forceCloseGame: false,
+    fullRepair: true,
+  });
+
+  if (deployRes.ok) {
+    steps.push('Verified winmm.dll and SilveriumRuntime.asi SHA-256 hashes in Binaries\\Win64.');
+    steps.push('Rebuilt same-volume hardlink shield and refreshed Win64 permissions.');
+  } else {
+    warnings.push(deployRes.error || 'Runtime redeployment failed.');
+  }
+
+  // 6) Add Windows Defender exclusion for Runtime Vault as well.
+  let defenderExcluded = Boolean(deployRes.defenderExcluded);
+  if (IS_WINDOWS && deployRes.ok) {
+    const vaultDir = getRuntimeVaultDir();
+    try {
+      const esc = (p: string) => p.replace(/'/g, "''");
+      const cmd = `Add-MpPreference -ExclusionPath '${esc(vaultDir)}' -ErrorAction Stop`;
+      await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(cmd)],
+        { windowsHide: true, timeout: 4000 }
+      );
+      defenderExcluded = true;
+      steps.push('Verified Windows Security exclusions for Binaries\\Win64 and Runtime Vault.');
+    } catch {
+      if (defenderExcluded) {
+        steps.push('Added Windows Security exclusion for Binaries\\Win64.');
+      } else {
+        warnings.push(
+          'Could not add automatic Windows Security exclusion. Add Binaries\\Win64 manually if antivirus removes .asi files.'
+        );
+      }
+    }
+  }
+
+  // 7) Linux Wine/Proton direct user.reg DllOverrides repair.
+  let wineOverridesApplied: boolean | undefined;
+  if (IS_LINUX) {
+    const prefix =
+      cfg.linuxRunner?.winePrefix ||
+      inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+      inferWinePrefixFromPath(cfg.launcherPath);
+    if (prefix) {
+      const ov = await applyWinePrefixDllOverrides(
+        prefix,
+        ['winmm'],
+        cfg.linuxRunner?.protonOrWineBinary
+      );
+      wineOverridesApplied = ov.ok;
+      if (ov.ok) {
+        steps.push('Updated Wine/Proton user.reg DllOverrides for winmm=native,builtin.');
+      } else {
+        warnings.push(ov.error || 'Could not update Wine prefix DllOverrides.');
+      }
+    }
+  }
+
+  // 8) Environment health checks.
+  const vcRedistPresent = checkVcRedistPresentSync();
+  if (!vcRedistPresent) {
+    warnings.push(
+      'Microsoft Visual C++ 2015-2022 (x64) runtime was not found in System32. Install vc_redist.x64.exe if third-party .asi plugins fail to load.'
+    );
+  }
+  const smartAppControlBlocked = Boolean(deployRes.smartAppControlBlocked);
+  if (smartAppControlBlocked) {
+    warnings.push(
+      'Windows Smart App Control is enforced and blocks unsigned .dll/.asi loaders. Turn it off in Windows Security -> App & browser control.'
+    );
+  }
+
+  const finalStatus = getPakLoaderStatus(cfg);
+  return {
+    ok: deployRes.ok,
+    closedProcesses,
+    switchedGamePath,
+    activeWin64Path: cfg.win64PluginsPath,
+    runtimeVerified: deployRes.ok,
+    defenderExcluded,
+    wineOverridesApplied,
+    vcRedistPresent,
+    smartAppControlBlocked,
+    restagedModsCount: 0,
+    steps,
+    warnings,
+    status: finalStatus,
+    error: deployRes.error,
+  };
+}
+
 export async function withdrawBundledPakRuntime(cfgInput?: SilveriumConfig): Promise<void> {
   if (launchGuardianTimer) {
     clearInterval(launchGuardianTimer);
@@ -1770,43 +2049,35 @@ public static class SilveriumProcQuery {
 } elseif ($launcherActive) {
   Write-Output "0|false|||false|0|unknown|True"
 }`;
-      const { stdout } = await execFileAsync(
-        'powershell.exe',
-        ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psCmd)],
-        { windowsHide: true, timeout: 4500 }
-      );
-      const trimmed = stdout.trim();
-      if (trimmed) {
-        const [
-          pidPart,
-          asiPart,
-          zombiePart,
-          exePart,
-          hasWinPart,
-          ageMsPart,
-          winmmSrcPart,
-          launcherPart,
-        ] = trimmed.split('|');
-        if (zombiePart) {
-          for (const z of zombiePart.split(',')) {
-            const parsed = Number.parseInt(z.trim(), 10);
-            if (Number.isFinite(parsed) && parsed > 0) zombiePids.push(parsed);
-          }
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-EncodedCommand', encodePowerShellCommand(psCmd)],
+      { windowsHide: true, timeout: 4500 }
+    );
+    const trimmed = stdout.trim();
+    if (trimmed) {
+      const [pidPart, asiPart, zombiePart, exePart, hasWinPart, ageMsPart, winmmSrcPart, launcherPart] =
+        trimmed.split('|');
+      if (zombiePart) {
+        for (const z of zombiePart.split(',')) {
+          const parsed = Number.parseInt(z.trim(), 10);
+          if (Number.isFinite(parsed) && parsed > 0) zombiePids.push(parsed);
         }
-        const parsedPid = Number.parseInt(pidPart || '0', 10);
-        if (parsedPid > 0) {
-          running = true;
-          pid = parsedPid;
-          asiLoadedInProcess = asiPart?.trim().toLowerCase() === 'true';
-          detectedExePath = (exePart || '').trim();
-          processHasWindow = hasWinPart?.trim().toLowerCase() === 'true';
-          psAgeMs = Number.parseInt(ageMsPart || '0', 10) || 0;
-          const wLower = (winmmSrcPart || '').trim().toLowerCase();
-          winmmSource =
-            wLower === 'system32' || wLower === 'win64' || wLower === 'none' ? wLower : 'unknown';
-        }
-        launcherActive = launcherPart?.trim().toLowerCase() === 'true';
       }
+      const parsedPid = Number.parseInt(pidPart || '0', 10);
+      if (parsedPid > 0) {
+        running = true;
+        pid = parsedPid;
+        asiLoadedInProcess = asiPart?.trim().toLowerCase() === 'true';
+        detectedExePath = (exePart || '').trim();
+        processHasWindow = hasWinPart?.trim().toLowerCase() === 'true';
+        psAgeMs = Number.parseInt(ageMsPart || '0', 10) || 0;
+        const wLower = (winmmSrcPart || '').trim().toLowerCase();
+        winmmSource =
+          wLower === 'system32' || wLower === 'win64' || wLower === 'none' ? wLower : 'unknown';
+      }
+      launcherActive = launcherPart?.trim().toLowerCase() === 'true';
+    }
     } catch {
       // Process not running or PowerShell check timed out
     }
@@ -1855,7 +2126,10 @@ public static class SilveriumProcQuery {
     }
   }
 
-  const telemetry = readLatestRuntimeTelemetry(cfg.win64PluginsPath, IS_WINDOWS ? pid : undefined);
+  const telemetry = readLatestRuntimeTelemetry(
+    cfg.win64PluginsPath,
+    IS_WINDOWS ? pid : undefined
+  );
   const verifiedByTelemetry = Boolean(
     running &&
       pid &&
@@ -1894,6 +2168,7 @@ public static class SilveriumProcQuery {
     rpcError: readRpcErrorSafe(),
     moddingMode: cfg.moddingMode || 'hybrid',
     platform: process.platform,
+    ...getEpicStatusFields(cfg),
     detectedRunners: getCachedLinuxRunners(cfg.linuxRunner?.winePrefix),
   };
   cachedStatus.pakLoader = getPakLoaderStatus(cfg);
@@ -1955,6 +2230,7 @@ export function getCachedGameStatus(): GameLiveStatus {
     moddingMode: cfg.moddingMode || 'hybrid',
     pakLoader: getPakLoaderStatus(cfg),
     platform: process.platform,
+    ...getEpicStatusFields(cfg),
     detectedRunners: getCachedLinuxRunners(cfg.linuxRunner?.winePrefix),
   };
 }
@@ -2364,12 +2640,103 @@ export async function launchGame(target?: LaunchTarget): Promise<{
   let exePath = '';
   let args = customArgs;
   let note: string | undefined;
+  const epicInfo = IS_WINDOWS ? discoverWindowsEpicSilverPalace() : null;
+  const epicDetected = isEpicGameInstall(cfg) || Boolean(epicInfo);
+  const epicAppName = epicInfo?.appName || cfg.epicAppName || SILVER_PALACE_EPIC_APP_ID;
+  const epicLauncherReady = IS_WINDOWS && isWindowsEpicLauncherInstalled();
 
-  if (requested === 'auto') {
+  const tryLaunchWindowsEpic = async (): Promise<{
+    ok: boolean;
+    launchedExe?: string;
+    usedTarget?: LaunchTarget;
+    note?: string;
+    error?: string;
+  } | null> => {
+    if (!IS_WINDOWS || !epicLauncherReady) return null;
+    try {
+      const uri = buildEpicLaunchUri(epicAppName);
+      await shell.openExternal(uri);
+      return {
+        ok: true,
+        launchedExe: 'Epic Games Launcher',
+        usedTarget: 'epic',
+        note:
+          mode === 'safe'
+            ? 'Opened Silver Palace via Epic Games Launcher (Vanilla mode, 0 mod files on disk).'
+            : 'Pak Loader shielded & active! Launching Silver Palace via Epic Games Launcher.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Could not open Epic Games Launcher URI: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  };
+
+  if (requested === 'epic') {
+    if (IS_LINUX) {
+      usedTarget = 'epic';
+      const db = loadLibraryDb(cfg);
+      const activeAsiMods = db.mods.filter(
+        (m) => m.enabled && !m.suspendedByMode && m.format === 'win64-asi'
+      );
+      const extraDllOverrides: string[] = [];
+      for (const m of activeAsiMods) {
+        for (const f of m.deployedFiles || []) {
+          const base = path.basename(f).toLowerCase();
+          if (base.endsWith('.dll')) {
+            const stem = base.slice(0, -4);
+            if (WINE_OVERRIDABLE_PROXY_DLLS.has(stem)) {
+              extraDllOverrides.push(stem);
+            }
+          }
+        }
+      }
+      const needWinmmOverride =
+        mode === 'hybrid' ||
+        activeAsiMods.length > 0 ||
+        (mode === 'xxmi-only' &&
+          Boolean(cfg.graphics?.optiscalerEnabled || cfg.graphics?.reshadeEnabled));
+      return launchGameOnLinux({
+        exePath: clientExe || launcherExe || 'SilverPalaceClient.exe',
+        args: customArgs,
+        usedTarget: 'epic',
+        cfg: {
+          ...cfg,
+          epicAppName,
+          linuxRunner: {
+            ...(cfg.linuxRunner || {}),
+            runnerType:
+              cfg.linuxRunner?.runnerType && cfg.linuxRunner.runnerType !== 'auto'
+                ? cfg.linuxRunner.runnerType
+                : 'heroic',
+          },
+        },
+        needWinmmOverride,
+        extraDllOverrides,
+      });
+    }
+    const epicRes = await tryLaunchWindowsEpic();
+    if (epicRes) return epicRes;
+    if (launcherExe) {
+      usedTarget = 'launcher';
+      exePath = launcherExe;
+      args = customArgs || '--from-shortcut';
+      note = 'Epic Games Launcher not detected locally. Opened local Silver Palace launcher instead.';
+    } else {
+      return {
+        ok: false,
+        error: 'Epic Games Launcher was not found. Install Epic Games Launcher or browse to Launcher.exe in Settings.',
+      };
+    }
+  } else if (requested === 'auto') {
     if (mode !== 'safe' && spmiReady && xxmiExe) {
       usedTarget = 'xxmi';
       exePath = xxmiExe;
       args = customArgs || '--nogui --xxmi SPMI';
+    } else if (!launcherExe && epicDetected && IS_WINDOWS && epicLauncherReady) {
+      const epicRes = await tryLaunchWindowsEpic();
+      if (epicRes) return epicRes;
     } else if (launcherExe) {
       usedTarget = 'launcher';
       exePath = launcherExe;
@@ -2382,7 +2749,7 @@ export async function launchGame(target?: LaunchTarget): Promise<{
       return {
         ok: false,
         error:
-          'Official Launcher.exe was not found. Browse to Launcher.exe in Settings so Silver Palace launches with a valid login session token.',
+          'Official Launcher.exe was not found. Browse to Launcher.exe in Settings (or select Epic Games Store) so Silver Palace launches with a valid login session token.',
       };
     }
   } else if (requested === 'launcher') {

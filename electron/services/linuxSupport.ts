@@ -9,6 +9,9 @@ import type {
   LinuxRunnerConfig,
   SilveriumConfig,
 } from '../../src/shared/types';
+import { expandEpicCandidateGameRoots, SILVER_PALACE_EPIC_APP_ID } from './epicSupport';
+
+export { SILVER_PALACE_EPIC_APP_ID };
 
 const execFileAsync = promisify(execFile);
 
@@ -232,7 +235,10 @@ export function linuxToWinePath(linuxPath: string, winePrefix?: string | null): 
   if (/^[A-Za-z]:[\\/]/.test(linuxPath)) {
     return linuxPath.replace(/\//g, '\\');
   }
-  const resolved = path.resolve(linuxPath);
+  const resolved =
+    IS_WINDOWS && linuxPath.startsWith('/')
+      ? path.posix.normalize(linuxPath)
+      : path.resolve(linuxPath);
   if (winePrefix) {
     try {
       const driveC = fs.realpathSync(path.join(winePrefix, 'drive_c'));
@@ -705,14 +711,9 @@ export function discoverLinuxSilverPalacePaths(hintPrefix?: string): LinuxDiscov
         pushUnique(launcherRoots, path.join(game.installPath, 'SilverPalaceLauncherEpic'));
         pushUnique(launcherRoots, path.join(game.installPath, 'SilverPalaceLauncherEpic', 'epic'));
         pushUnique(launcherRoots, path.join(game.installPath, 'SilverPalaceLauncherGlobal'));
-        pushUnique(gameBases, game.installPath);
-        pushUnique(gameBases, path.join(game.installPath, 'Silver Palace'));
-        pushUnique(gameBases, path.join(game.installPath, 'Game', 'Silver Palace Epic'));
-        pushUnique(gameBases, path.join(game.installPath, 'epic', 'Game', 'Silver Palace Epic'));
-        pushUnique(
-          gameBases,
-          path.join(game.installPath, 'SilverPalaceLauncherEpic', 'epic', 'Game', 'Silver Palace Epic')
-        );
+        for (const candidate of expandEpicCandidateGameRoots(game.installPath)) {
+          pushUnique(gameBases, candidate);
+        }
       }
     }
   }
@@ -1325,6 +1326,31 @@ export async function extractArchiveLinux(
   }
 
   const lower = archivePath.toLowerCase();
+  if (lower.endsWith('.rar')) {
+    const unrarBin = whichSync('unrar');
+    if (unrarBin) {
+      try {
+        await execFileAsync(unrarBin, ['x', '-o+', '-y', archivePath, `${destDir}${path.sep}`], {
+          timeout: 120000,
+        });
+        return;
+      } catch (err) {
+        errors.push(`unrar: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    const unarBin = whichSync('unar');
+    if (unarBin) {
+      try {
+        await execFileAsync(unarBin, ['-f', '-o', destDir, archivePath], {
+          timeout: 120000,
+        });
+        return;
+      } catch (err) {
+        errors.push(`unar: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
   if (lower.endsWith('.zip')) {
     const unzipBin = whichSync('unzip');
     if (unzipBin) {
@@ -1355,8 +1381,6 @@ export async function extractArchiveLinux(
     `Failed to extract "${path.basename(archivePath)}" on Linux: ${errors.join(' | ') || 'No archive tool (7z/unzip/tar) found'}`
   );
 }
-
-export const SILVER_PALACE_EPIC_APP_ID = '2a4ea9858dfc4c838604d7539c0f468a';
 
 export const WINE_OVERRIDABLE_PROXY_DLLS = new Set([
   'winmm',
@@ -1422,6 +1446,70 @@ function resolveWineBinaryForPrefix(
   return null;
 }
 
+export function patchWineUserRegFileSync(winePrefix: string, dllNames: string[]): boolean {
+  if (!winePrefix || dllNames.length === 0) return false;
+  try {
+    let resolvedPrefix = path.resolve(winePrefix);
+    if (fs.existsSync(path.join(resolvedPrefix, 'pfx', 'user.reg'))) {
+      resolvedPrefix = path.join(resolvedPrefix, 'pfx');
+    }
+    const userRegPath = path.join(resolvedPrefix, 'user.reg');
+    const normalized = Array.from(
+      new Set(
+        dllNames
+          .map((d) => d.trim().toLowerCase().replace(/\.dll$/i, ''))
+          .filter((d) => Boolean(d) && /^[a-z0-9_.-]+$/.test(d))
+      )
+    );
+    if (normalized.length === 0) return false;
+
+    const sectionHeader = '[Software\\\\Wine\\\\DllOverrides]';
+    let content = fs.existsSync(userRegPath)
+      ? fs.readFileSync(userRegPath, 'utf-8')
+      : 'WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21\n\n';
+
+    const lines = content.split(/\r?\n/);
+    const secIdx = lines.findIndex(
+      (line) => line.trim().toLowerCase() === sectionHeader.toLowerCase()
+    );
+
+    if (secIdx === -1) {
+      while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+      lines.push('', sectionHeader);
+      for (const dll of normalized) {
+        lines.push(`"${dll}"="native,builtin"`);
+      }
+      lines.push('');
+    } else {
+      let endIdx = lines.length;
+      for (let i = secIdx + 1; i < lines.length; i++) {
+        if (lines[i].trim().startsWith('[')) {
+          endIdx = i;
+          break;
+        }
+      }
+      for (const dll of normalized) {
+        const keyLower = `"${dll}"=`;
+        const existingIdx = lines
+          .slice(secIdx + 1, endIdx)
+          .findIndex((line) => line.trim().toLowerCase().startsWith(keyLower));
+        if (existingIdx !== -1) {
+          lines[secIdx + 1 + existingIdx] = `"${dll}"="native,builtin"`;
+        } else {
+          lines.splice(endIdx, 0, `"${dll}"="native,builtin"`);
+          endIdx += 1;
+        }
+      }
+    }
+
+    fs.mkdirSync(resolvedPrefix, { recursive: true });
+    fs.writeFileSync(userRegPath, lines.join('\n'), 'utf-8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function applyWinePrefixDllOverrides(
   winePrefix: string | null | undefined,
   dllNames: string[],
@@ -1459,8 +1547,15 @@ export async function applyWinePrefixDllOverrides(
     return { ok: true, applied: [] };
   }
 
+  // Always patch user.reg directly first so Proton/GE-Proton prefixes work even if system wine mismatches.
+  const patchedFile = patchWineUserRegFileSync(resolvedPrefix, pending);
+
   const wineBin = resolveWineBinaryForPrefix(resolvedPrefix, preferredBinary);
   if (!wineBin) {
+    if (patchedFile) {
+      pending.forEach((dll) => appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`));
+      return { ok: true, applied: pending };
+    }
     return {
       ok: false,
       applied: [],
@@ -1495,6 +1590,11 @@ export async function applyWinePrefixDllOverrides(
       appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`);
       applied.push(dll);
     } catch (err) {
+      if (patchedFile) {
+        appliedRegistryOverrides.add(`${resolvedPrefix}::${dll}`);
+        applied.push(dll);
+        continue;
+      }
       return {
         ok: false,
         applied,

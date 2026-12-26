@@ -25,6 +25,7 @@ import {
   Sparkles,
   Terminal,
   Wand2,
+  Wrench,
 } from 'lucide-react';
 import type {
   LaunchTarget,
@@ -139,6 +140,12 @@ const LAUNCH_TARGET_OPTIONS: Array<{
     subtitle: 'Opens or restores SilverPalaceLauncherGlobal\\Launcher.exe for authenticated login.',
   },
   {
+    id: 'epic',
+    title: 'Epic Games Store',
+    subtitle:
+      'Launches Silver Palace through Epic Games Launcher (Windows) or Heroic Games Launcher (Linux) with Pak Loader armed.',
+  },
+  {
     id: 'xxmi',
     title: 'XXMI Launcher',
     subtitle: 'Launches XXMI Launcher.exe (--nogui --xxmi SPMI) for 3DMigoto shader & model mods.',
@@ -169,12 +176,14 @@ const LINUX_RUNNER_OPTIONS: Array<{
 
 export function SettingsView() {
   const {
+    t,
     config,
     updateConfig,
     gameStatus,
     refreshLibrary,
     handleSetModdingMode,
     handleDeployPakRuntime,
+    handleFullRepair,
     handleSyncCloudDb,
     openSupportModal,
     setTransparencyOpen,
@@ -204,6 +213,7 @@ export function SettingsView() {
   const [savingPaths, setSavingPaths] = useState(false);
   const [generatingFolders, setGeneratingFolders] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
+  const [runningRepair, setRunningRepair] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
 
   const applyConfigToDrafts = (cfg: SilveriumConfig) => {
@@ -458,6 +468,28 @@ export function SettingsView() {
 
             <button
               type="button"
+              disabled={runningRepair}
+              onClick={async () => {
+                setRunningRepair(true);
+                try {
+                  await handleFullRepair();
+                } finally {
+                  setRunningRepair(false);
+                }
+              }}
+              title={t('fullRepairDesc')}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#161820] border border-[#e5c17b]/45 px-3.5 py-2 text-xs font-semibold text-[#f3d999] hover:bg-[#e5c17b]/18 disabled:opacity-60 transition-colors"
+            >
+              {runningRepair ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Wrench className="h-3.5 w-3.5 text-[#e5c17b]" />
+              )}
+              {runningRepair ? t('fullRepairRunning') : t('fullRepairBtn')}
+            </button>
+
+            <button
+              type="button"
               disabled={detecting}
               onClick={handleDetectPaths}
               className="inline-flex items-center gap-2 rounded-xl bg-[#e5c17b]/15 border border-[#e5c17b]/40 px-3.5 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/25 disabled:opacity-60 transition-colors"
@@ -497,7 +529,9 @@ export function SettingsView() {
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-[#8f9bbd]">
-                {isLinux ? 'Tip: Game inside a Wine/Proton prefix or ~/Games? Click ' : 'Tip: Installed on D:\\ or E:\\? Click '}
+                {isLinux
+                  ? 'Tip: Game inside a Wine/Proton prefix or ~/Games? Click '
+                  : 'Tip: Installed on D:\\ or E:\\? Click '}
                 <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
               </span>
               <button
@@ -684,6 +718,8 @@ export function SettingsView() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {LAUNCH_TARGET_OPTIONS.map((opt) => {
               const active = preferredLaunchTarget === opt.id;
+              const badge =
+                opt.id === 'epic' && gameStatus.epicDetected ? 'Epic Detected' : opt.badge;
               return (
                 <button
                   key={opt.id}
@@ -697,9 +733,9 @@ export function SettingsView() {
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-[#dfe6f6]">{opt.title}</span>
-                    {opt.badge && (
+                    {badge && (
                       <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2 py-0.5 text-[10px] font-medium text-[#e5c17b]">
-                        {opt.badge}
+                        {badge}
                       </span>
                     )}
                   </div>
@@ -861,7 +897,7 @@ export function SettingsView() {
               {linuxRunnerDraft.runnerType === 'steam' && (
                 <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-3 space-y-1.5">
                   <span className="text-xs font-semibold text-[#dfe6f6]">
-                    Steam AppID (Optional — leave blank to launch Proton directly)
+                    Steam AppID (Optional, leave blank to launch Proton directly)
                   </span>
                   <input
                     type="text"

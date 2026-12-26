@@ -113,6 +113,7 @@ export function TitleBar() {
   const launchLabels: Record<LaunchTarget, string> = {
     auto: t('smartPlay'),
     launcher: t('officialLauncher'),
+    epic: t('epicLauncher'),
     xxmi: t('xxmiLoader'),
     client: t('directClient'),
   };
@@ -276,12 +277,12 @@ export function TitleBar() {
           <span className="hidden sm:inline">{t('notices')}</span>
         </button>
 
-        {/* Language Switcher Pill ([ EN / 中 / 日 / 한 ]) */}
+        {/* Language Switcher Pill ([ EN / 中 / 日 / 한 / RU ]) */}
         <div className="relative" ref={langRef}>
           <button
             type="button"
             onClick={() => setLangMenuOpen((v) => !v)}
-            title="Switch Language (English / 简体中文 / 日本語 / 한국어)"
+            title="Switch Language (English / 简体中文 / 日本語 / 한국어 / Русский)"
             className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2 py-1 text-[11px] font-semibold text-[#ECEFF6] transition hover:border-[#D4AF6A]/45 hover:text-[#f3d999]"
           >
             <Globe className="h-3 w-3 text-[#D4AF6A]" />
@@ -396,6 +397,30 @@ export function TitleBar() {
                   </div>
                 </div>
                 {preferredTarget === 'launcher' && (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLaunch('epic', true)}
+                className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left text-xs text-[#ECEFF6] transition hover:bg-white/[0.04]"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                  <div>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <span>{t('epicLauncher')}</span>
+                      {gameStatus.epicDetected && (
+                        <span className="rounded bg-[#D4AF6A]/18 px-1.5 py-0.5 text-[9px] font-semibold text-[#f3d999]">
+                          {t('ready')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[#9BA3B5]">{t('epicLauncherDesc')}</div>
+                  </div>
+                </div>
+                {preferredTarget === 'epic' && (
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
                 )}
               </button>

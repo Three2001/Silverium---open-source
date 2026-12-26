@@ -1,6 +1,6 @@
 {
   "name": "silverium",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Silverium: Silver Palace Mod Manager and Graphics Hub",
   "author": "3",
@@ -15,6 +15,7 @@
     "dev": "node scripts/dev.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.cjs",
     "build:runtime:linux": "node scripts/build-runtime-linux.mjs",
     "dist:win": "npm run typecheck && npm run build && electron-builder --win --x64 && node scripts/build-update-bundle.mjs",
     "dist:dir": "npm run typecheck && npm run build && electron-builder --win --dir",

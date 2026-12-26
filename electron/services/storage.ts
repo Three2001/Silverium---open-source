@@ -7,6 +7,10 @@ import { promisify } from 'node:util';
 import type { LaunchTarget, ModItem, ModPreset, SilveriumConfig } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import {
+  discoverWindowsEpicSilverPalace,
+  expandEpicCandidateGameRoots,
+} from './epicSupport';
+import {
   discoverLinuxSilverPalacePaths,
   inferWinePrefixFromPath,
   IS_LINUX,
@@ -126,6 +130,8 @@ export function fromMediaUrl(mediaUrl: string): string | null {
     let raw = decodeURIComponent(parsed.pathname);
     if (/^\/[A-Za-z]:\//.test(raw)) {
       raw = raw.slice(1);
+    } else if (!raw.startsWith('/')) {
+      raw = `/${raw}`;
     }
     return path.normalize(raw);
   } catch {
@@ -190,7 +196,12 @@ export function getBundled7zPath(launcherPathHint?: string): string | null {
 
 function findLauncherExeInRoot(launcherRoot: string): string | null {
   if (!launcherRoot || !fs.existsSync(launcherRoot)) return null;
-  const directExeNames = ['Launcher.exe', 'SilverPalaceLauncher.exe', 'SilverPalaceLauncherGlobal.exe'];
+  const directExeNames = [
+    'Launcher.exe',
+    'SilverPalaceLauncher.exe',
+    'SilverPalaceLauncherGlobal.exe',
+    'SilverPalaceLauncherEpic.exe',
+  ];
   for (const name of directExeNames) {
     const p = path.join(launcherRoot, name);
     if (fs.existsSync(p)) return p;
@@ -373,6 +384,7 @@ export function discoverBoundSilverPalaceGameRoots(launcherCandidates: string[] 
   for (const base of [appData, localAppData]) {
     if (!base) continue;
     push(parseBindingGameRoot(path.join(base, 'SilverPalaceLauncherGlobal', 'game_install_binding.conf.dat')));
+    push(parseBindingGameRoot(path.join(base, 'SilverPalaceLauncherEpic', 'game_install_binding.conf.dat')));
   }
 
   const launcherDirs = new Set<string>();
@@ -386,7 +398,11 @@ export function discoverBoundSilverPalaceGameRoots(launcherCandidates: string[] 
           : resolved;
       launcherDirs.add(dir);
       const parent = path.dirname(dir);
-      if (parent && parent !== dir && /silverpalacelauncherglobal/i.test(path.basename(parent))) {
+      if (
+        parent &&
+        parent !== dir &&
+        /silverpalacelauncher(global|epic)/i.test(path.basename(parent))
+      ) {
         launcherDirs.add(parent);
       }
     } catch {
@@ -424,8 +440,9 @@ function deriveSiblingGamePaths(
   const rootsToProbe = new Set<string>();
   let cursor = startDir;
   for (let i = 0; i < 6; i++) {
-    rootsToProbe.add(cursor);
-    rootsToProbe.add(path.join(cursor, 'Silver Palace'));
+    for (const candidate of expandEpicCandidateGameRoots(cursor)) {
+      rootsToProbe.add(candidate);
+    }
     const parent = path.dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
@@ -509,6 +526,7 @@ export function detectSilverPalacePaths(
   let extraXxmiLaunchers: string[] = [];
   let extraXxmiMods: string[] = [];
   let extraUe5Configs: string[] = [];
+  let detectedEpicAppName: string | undefined = existing?.epicAppName;
 
   if (IS_LINUX) {
     const linuxDiscovered = discoverLinuxSilverPalacePaths(existing?.linuxRunner?.winePrefix);
@@ -519,15 +537,33 @@ export function detectSilverPalacePaths(
     extraUe5Configs = linuxDiscovered.ue5ConfigCandidates;
     linuxDetectedPrefix = linuxDiscovered.detectedPrefix;
   } else {
+    const epicWindows = discoverWindowsEpicSilverPalace();
+    if (epicWindows) {
+      detectedEpicAppName = epicWindows.appName;
+      for (const loc of epicWindows.installLocations) {
+        launcherRoots.push(
+          loc,
+          path.join(loc, 'epic'),
+          path.join(loc, 'SilverPalaceLauncherEpic'),
+          path.join(loc, 'SilverPalaceLauncherEpic', 'epic')
+        );
+        gameBases.push(...expandEpicCandidateGameRoots(loc));
+      }
+    }
+
     const drives = getExistingWindowsDrives();
     for (const d of drives) {
       launcherRoots.push(
         path.join(d, 'Program Files', 'SilverPalaceLauncherGlobal'),
         path.join(d, 'Program Files (x86)', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'Program Files', 'SilverPalaceLauncherEpic'),
+        path.join(d, 'Program Files', 'SilverPalaceLauncherEpic', 'epic'),
         path.join(d, 'Program', 'SilverPalaceLauncherGlobal'),
         path.join(d, 'Programs', 'SilverPalaceLauncherGlobal'),
         path.join(d, 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'SilverPalaceLauncherEpic'),
         path.join(d, 'Games', 'SilverPalaceLauncherGlobal'),
+        path.join(d, 'Games', 'SilverPalaceLauncherEpic'),
         path.join(d, 'Game', 'SilverPalaceLauncherGlobal')
       );
       gameBases.push(
@@ -536,7 +572,12 @@ export function detectSilverPalacePaths(
         path.join(d, 'Programs', 'SilverPalaceLauncherGlobal', 'Silver Palace'),
         path.join(d, 'Program Files', 'Epic Games', 'SilverPalace'),
         path.join(d, 'Program Files', 'Epic Games', 'Silver Palace'),
+        path.join(d, 'Program Files', 'Epic Games', 'SilverPalace', 'Game', 'Silver Palace Epic'),
+        path.join(d, 'Program Files', 'Epic Games', 'Silver Palace', 'Game', 'Silver Palace Epic'),
+        path.join(d, 'Epic Games', 'SilverPalace'),
+        path.join(d, 'Epic Games', 'Silver Palace'),
         path.join(d, 'SilverPalaceLauncherGlobal', 'Silver Palace'),
+        path.join(d, 'SilverPalaceLauncherEpic', 'epic', 'Game', 'Silver Palace Epic'),
         path.join(d, 'Silver Palace'),
         path.join(d, 'SilverPalace'),
         path.join(d, 'Games', 'Silver Palace'),
@@ -702,7 +743,10 @@ export function detectSilverPalacePaths(
 
   const rawTarget = existing?.preferredLaunchTarget as string | undefined;
   const normalizedTarget: LaunchTarget =
-    rawTarget === 'launcher' || rawTarget === 'xxmi' || rawTarget === 'client'
+    rawTarget === 'launcher' ||
+    rawTarget === 'epic' ||
+    rawTarget === 'xxmi' ||
+    rawTarget === 'client'
       ? rawTarget
       : 'auto';
 
@@ -780,6 +824,7 @@ export function detectSilverPalacePaths(
     ...(existing?.overlayBounds ? { overlayBounds: existing.overlayBounds } : {}),
     moddingMode: existing?.moddingMode || 'hybrid',
     pakDeployFolder: 'SilveriumMods',
+    ...(detectedEpicAppName ? { epicAppName: detectedEpicAppName } : {}),
     ...(IS_LINUX
       ? {
           linuxRunner: {

@@ -28,6 +28,7 @@ import type {
 } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { getFullRoster } from '../../src/shared/roster';
+import { deployLuaMod, hasLuaMod, keepLuaFolder, luaLayout } from './ue4ss';
 import {
   copyFileWithElevation,
   ensureDirSync,
@@ -358,7 +359,7 @@ function detectModFormat(dirPath: string): ModFormat {
   if (exts.has('.pak') || exts.has('.utoc') || exts.has('.ucas')) {
     return 'ue5-pak';
   }
-  if (exts.has('.asi') || exts.has('.dll')) {
+  if (exts.has('.asi') || exts.has('.dll') || hasLuaMod(files)) {
     return 'win64-asi';
   }
   if (
@@ -1527,6 +1528,15 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
       }
     }
 
+    if (!IS_WINDOWS) {
+      await extractArchiveLinux(
+        archivePath,
+        destDir,
+        [resolvedPath7za, path7za, bundled7z].filter((p): p is string => Boolean(p))
+      );
+      return;
+    }
+
     throw new Error(
       `Failed to extract RAR archive "${path.basename(archivePath)}": ${errors.join(' | ')}`
     );
@@ -1595,7 +1605,8 @@ async function extractArchive(archivePath: string, destDir: string): Promise<voi
 function unwrapSingleNestedFolder(dirPath: string): string {
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
   if (entries.length === 1 && entries[0].isDirectory()) {
-    return path.join(dirPath, entries[0].name);
+    const folder = path.join(dirPath, entries[0].name);
+    return keepLuaFolder(folder) ? dirPath : folder;
   }
   return dirPath;
 }
@@ -1861,6 +1872,39 @@ async function deployModFiles(
 
   if (mod.format === 'win64-asi') {
     const win64OrigBackupRoot = path.join(getBackupsDir(), 'win64-orig', mod.id);
+    const nestedWin64 = path.join(mod.sourcePath, 'Binaries', 'Win64');
+    const luaBaseRoot = fs.existsSync(nestedWin64) ? nestedWin64 : mod.sourcePath;
+    const luaCandidates = getAllFilesRecursive(luaBaseRoot, 6);
+    const lua = luaLayout(luaCandidates);
+    if (lua) {
+      mod.deployedFiles = await deployLuaMod(lua, enabled, {
+        win64: cfg.win64PluginsPath,
+        backup: win64OrigBackupRoot,
+        previous: mod.deployedFiles ?? [],
+        protectedFile: isProtectedWin64File,
+        copy: copyFileWithElevation,
+        remove: removePathWithElevation,
+      });
+      if (enabled && IS_LINUX && fs.existsSync(path.join(cfg.win64PluginsPath, 'dwmapi.dll'))) {
+        const prefix =
+          cfg.linuxRunner?.winePrefix ||
+          inferWinePrefixFromPath(cfg.win64PluginsPath) ||
+          inferWinePrefixFromPath(cfg.launcherPath);
+        await applyWinePrefixDllOverrides(prefix, ['dwmapi'], cfg.linuxRunner?.protonOrWineBinary);
+      }
+      // Remove only a legacy XXMI junction that still points at this exact mod.
+      const old = mod.deployedPath;
+      if (
+        old &&
+        isPathInsideDir(old, cfg.xxmiModsPath) &&
+        fs.lstatSync(old, { throwIfNoEntry: false })?.isSymbolicLink() &&
+        fs.realpathSync(old) === fs.realpathSync(mod.sourcePath)
+      ) {
+        fs.unlinkSync(old);
+      }
+      return enabled ? cfg.win64PluginsPath : undefined;
+    }
+
     const layout = inspectWin64AsiLayout(mod.sourcePath, mod.selectedAsiVariant);
     if (layout.variants.length > 1) {
       mod.asiVariants = layout.variants;
@@ -1892,18 +1936,12 @@ async function deployModFiles(
       const base = path.basename(normalizedRel);
       const ext = path.extname(base).toLowerCase();
 
-      // Respect explicit Win64 subdirs if archive already specifies them
       if (/^(plugins|scripts|mods|ue4ss)\//i.test(normalizedRel)) {
         return path.join(cfg.win64PluginsPath, relPath);
       }
-
-      // Route .asi plugins (and their companion config/sideload files) into Binaries/Win64/plugins/
-      // so ThirteenAG's winmm.dll loads them cleanly without cluttering Win64 root
       if (layout.hasAsi && ext !== '.dll') {
         return path.join(pluginsDir, relPath);
       }
-
-      // Companion non-proxy .dll dependencies and standalone .dll mods deploy into Binaries/Win64/
       return path.join(cfg.win64PluginsPath, relPath);
     };
 
@@ -1933,12 +1971,10 @@ async function deployModFiles(
         return undefined;
       }
 
-      // Withdraw any previously deployed files (e.g., when switching variants)
       if (mod.deployedFiles && mod.deployedFiles.length > 0) {
         await withdrawExistingFiles();
       }
 
-      // Ensure Silverium's verified Ultimate ASI Loader (winmm.dll) is staged for .asi plugins
       if (layout.hasAsi) {
         await ensureUalLoaderDeployed(cfg);
       }
@@ -1976,7 +2012,6 @@ async function deployModFiles(
         }
       }
 
-      // Preserve expected empty companion dirs like sideload/ next to deployed .asi plugins
       if (layout.hasAsi && fs.existsSync(path.join(deployRoot, 'sideload'))) {
         try {
           ensureDirSync(path.join(pluginsDir, 'sideload'));
