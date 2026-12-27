@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.3.0',
+  version: '2.3.1',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.1',
+    date: '2026-12-26',
+    title: '1-Click ReShade Repair, Double-ReShade Prevention & Ghost ReShade Cleanup',
+    highlights: [
+      '1-Click Fix ReShade Button & Full Repair Integration: Added a Fix ReShade button inside Filters & FPS -> Visual Filters and wired the same repair engine into Full Silverium Repair. Works whether ReShade is turned ON or OFF in Silverium.',
+      'ReShade Add-On Error Fix: Isolates [ADDON] AddonPath=.\\reshade-shaders\\Addons in ReShade.ini and quarantines stray *.addon, *.addon64, *.addon32, and external ReShade-addon .asi plugins into Binaries\\Win64\\DisabledAddons.',
+      'Double-ReShade & Leftover Proxy Protection: Hardens elevated batch removal with -ErrorAction Stop so locked ReShade64.asi and ReShade64.dll files cannot coexist, removes duplicate or manual ReShade hooks (dxgi.dll, d3d12-ReShade64.dll, ReShade32.*, plugins/ReShade*.asi), and clears leftover ReShade configs when ReShade is off.',
+      'ReShade.log Diagnostics & Binary Verification: Parses ReShade.log error lines before clearing and fingerprints ReShade binaries cleanly without touching unrelated DXVK or game DLLs.',
+    ],
+  },
   {
     version: '2.3.0',
     date: '2026-12-26',

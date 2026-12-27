@@ -1,4 +1,4 @@
-# Silverium (v2.3.0)
+# Silverium (v2.3.1)
 
 Created and maintained by 3.
 
@@ -10,14 +10,14 @@ Silverium is a free, open-source Windows and Linux mod manager and graphics hub 
 
 **Windows**
 
-1. Download **`Silverium.Setup.2.3.0.exe`** or **`Silverium-Portable-2.3.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium.Setup.2.3.1.exe`** or **`Silverium-Portable-2.3.1.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects Official Global Launcher and Epic Games Store installations automatically. If it asks for a folder, open **Settings** and select your game directory.
 
 **Linux (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam)**
 
-1. Download **`Silverium-2.3.0-x64.AppImage`** (or `Silverium-2.3.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
-2. Make it executable with `chmod +x Silverium-2.3.0-x64.AppImage` and launch it.
+1. Download **`Silverium-2.3.1-x64.AppImage`** (or `Silverium-2.3.1-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Make it executable with `chmod +x Silverium-2.3.1-x64.AppImage` and launch it.
 3. Open **Settings -> Linux Wine & Proton Runner** to confirm your detected runner and `WINEPREFIX`. Silverium persists `WINEDLLOVERRIDES="winmm=n,b"` automatically when launching in Modded mode.
 
 ### 2. Update Silverium in one click
@@ -48,14 +48,13 @@ You do not need to download a new installer for future releases.
 2. Silverium pauses all active mods, persists live OptiScaler/ReShade `.ini` edits, and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.3.0
+## What is new in v2.3.1
 
-- **DLSS 5 Pre-SR Neural Rendering toggle and hover preview.** Switch between Standard OptiScaler and DLSS 5 Pre-SR Neural (`Skynizz/optiscaler-dlss5`) with `Quality (1x)`, `Performance (2x)`, and `Ultra FPS (x8)` presets, `Natural`, `Default`, and `Cinematic` styles, safe `nvngx_dlssnr.dll` vault backup, and an interactive hover/drag split comparison preview.
-- **Expanded ReShade shaders and simple preset names.** Added `CeeJayDK/SweetFX`, `AstrayFX`, and `OtisFX` alongside `qUINT`, `Legacy`, and core `slim` headers applied last. Fixed `CAS.fx` technique identifiers and renamed presets to `Rose`, `Gold`, `Sunset`, `Crisp`, `Vivid`, `Noir`, `Soft`, `Cinema`, `HDR`, and `Dream` with automatic migration.
-- **One-click Full Silverium Repair.** Available in Pak Loader, Settings, and the bottom status bar on standby. Closes stuck game and launcher processes, picks the real install folder across dual installs, refreshes `winmm.dll` and `SilveriumRuntime.asi` with SHA-256 checks, updates Windows Security exclusions and Linux Wine `user.reg` overrides, checks VC++ runtime and Smart App Control, and re-stages active mods.
-- **Russian language switcher fix.** Fixed `RU` / `Русский` persistence across reloads and completed 5-language coverage for all new presets, DLSS 5 controls, and repair labels.
+- **One-click Fix ReShade button.** Available in **Filters & FPS -> Visual Filters** and integrated into **Full Silverium Repair**. Fixes stray `.addon`/`.addon64` errors, removes duplicate or leftover ReShade hooks (`dxgi.dll`, `d3d12-ReShade64.dll`, `ReShade64.asi` + `ReShade64.dll`), and cleans ghost ReShade configs even if ReShade is turned off.
+- **Isolated `AddonPath` and locked-file protection.** Writes `[ADDON] AddonPath=.\reshade-shaders\Addons` in `ReShade.ini`, stops elevated sync scripts on locked files with `-ErrorAction Stop`, and verifies only the expected single ReShade hook remains on disk.
+- **Safe binary fingerprinting.** Identifies ReShade and external ReShade-addon `.asi` plugins accurately while leaving non-ReShade DLLs (such as DXVK `d3d11.dll`) untouched.
 
-See [CHANGELOG.md](CHANGELOG.md) for v2.2.0, v2.1.0, v2.0.0, and the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
 
 ## Core features
 

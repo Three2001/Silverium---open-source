@@ -13,6 +13,7 @@ import type {
   GraphicsPresetItem,
   ModdingMode,
   OptiScalerVariant,
+  ReshadeRepairReport,
   SilveriumConfig,
 } from '../../src/shared/types';
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
@@ -23,10 +24,16 @@ import {
   getTempDir,
   isPermissionError,
   loadConfig,
+  locateGameRoot,
+  removePathWithElevation,
   runElevatedPowerShell,
   saveConfig,
 } from './storage';
-import { ensureUalLoaderDeployed } from './liveReload';
+import {
+  ensureUalLoaderDeployed,
+  forceCloseLauncherAndGameProcesses,
+  resolveBestActiveGameRootForRepair,
+} from './liveReload';
 import { ensureExecutableBit, extractArchiveLinux, IS_WINDOWS } from './linuxSupport';
 
 const execFileAsync = promisify(execFile);
@@ -1490,7 +1497,15 @@ async function syncDirectoryBatchToWin64(
     }
     return { ok: true };
   } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code || '';
     if (!IS_WINDOWS || !isPermissionError(err)) {
+      if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') {
+        return {
+          ok: false,
+          error:
+            'A graphics file is locked by Silver Palace. Close the game or click Fix ReShade to clean and re-apply safely.',
+        };
+      }
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
 
@@ -1498,21 +1513,436 @@ async function syncDirectoryBatchToWin64(
     const rmLines = removePaths
       .map((rel) => {
         const target = esc(path.join(win64Dir, rel));
-        return `if (Test-Path -LiteralPath '${target}') { Remove-Item -LiteralPath '${target}' -Recurse -Force }`;
+        return `if (Test-Path -LiteralPath '${target}') { Remove-Item -LiteralPath '${target}' -Recurse -Force -ErrorAction Stop }`;
       })
       .join('\n');
 
     const copyLine =
       fs.existsSync(stagingDir) && fs.readdirSync(stagingDir).length > 0
-        ? `Copy-Item -Path '${esc(stagingDir)}\\*' -Destination '${esc(win64Dir)}' -Recurse -Force`
+        ? `Copy-Item -Path '${esc(stagingDir)}\\*' -Destination '${esc(win64Dir)}' -Recurse -Force -ErrorAction Stop`
         : '';
 
-    return runElevatedPowerShell(`
-      New-Item -ItemType Directory -Path '${esc(win64Dir)}' -Force | Out-Null
+    const psRes = await runElevatedPowerShell(`
+      $ErrorActionPreference = 'Stop'
+      New-Item -ItemType Directory -Path '${esc(win64Dir)}' -Force -ErrorAction Stop | Out-Null
       ${rmLines}
       ${copyLine}
     `);
+    if (
+      !psRes.ok &&
+      /being used by another process|access.*denied|EBUSY|EPERM/i.test(psRes.error || '')
+    ) {
+      return {
+        ok: false,
+        error:
+          'A graphics file is locked by Silver Palace. Close the game or click Fix ReShade to clean and re-apply safely.',
+      };
+    }
+    return psRes;
   }
+}
+
+export function isReshadeBinarySync(filePath: string): boolean {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 32 * 1024 || stat.size > 45 * 1024 * 1024) {
+      return false;
+    }
+    const buf = fs.readFileSync(filePath);
+    return (
+      buf.includes(Buffer.from('reshade.me')) ||
+      (buf.includes(Buffer.from('ReShadeRegisterAddon')) && buf.includes(Buffer.from('crosire')))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isExternalReshadeAddonAsiSync(filePath: string): boolean {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 4 * 1024 || stat.size > 45 * 1024 * 1024) {
+      return false;
+    }
+    if (isReshadeBinarySync(filePath)) return false;
+    const buf = fs.readFileSync(filePath);
+    return buf.includes(Buffer.from('ReShadeRegisterAddon'));
+  } catch {
+    return false;
+  }
+}
+
+export async function cleanAndQuarantineReshadeArtifacts(win64Dir: string): Promise<{
+  quarantinedAddons: string[];
+  removedDuplicates: string[];
+  detectedLogErrors: string[];
+  steps: string[];
+  warnings: string[];
+}> {
+  const quarantinedAddons: string[] = [];
+  const removedDuplicates: string[] = [];
+  const detectedLogErrors: string[] = [];
+  const steps: string[] = [];
+  const warnings: string[] = [];
+
+  if (!win64Dir || !fs.existsSync(win64Dir)) {
+    return { quarantinedAddons, removedDuplicates, detectedLogErrors, steps, warnings };
+  }
+
+  // 1) Parse ReShade.log before clearing it so users see the exact trigger.
+  const logPath = path.join(win64Dir, 'ReShade.log');
+  if (fs.existsSync(logPath)) {
+    try {
+      const fd = fs.openSync(logPath, 'r');
+      const maxRead = 256 * 1024;
+      const stat = fs.fstatSync(fd);
+      const readLen = Math.min(stat.size, maxRead);
+      const buf = Buffer.alloc(readLen);
+      fs.readSync(fd, buf, 0, readLen, 0);
+      fs.closeSync(fd);
+      const lines = buf.toString('utf-8').split(/\r?\n/);
+      const seen = new Set<string>();
+      for (const line of lines) {
+        if (
+          /Skipped loading add-on|Failed to load add-on|Failed to register add-on|Failed to compile/i.test(
+            line
+          )
+        ) {
+          const trimmed = line.trim().slice(0, 240);
+          if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            detectedLogErrors.push(trimmed);
+            if (detectedLogErrors.length >= 5) break;
+          }
+        }
+      }
+    } catch {
+      // non-fatal log read failure
+    }
+  }
+
+  const disabledAddonsDir = path.join(win64Dir, 'DisabledAddons');
+  const quarantineFile = async (srcPath: string, label: string): Promise<boolean> => {
+    const fileName = path.basename(srcPath);
+    const dstPath = path.join(disabledAddonsDir, fileName);
+    try {
+      ensureDirSync(disabledAddonsDir);
+      if (fs.existsSync(dstPath)) {
+        fs.unlinkSync(dstPath);
+      }
+      fs.renameSync(srcPath, dstPath);
+      quarantinedAddons.push(label);
+      return true;
+    } catch {
+      try {
+        ensureDirSync(disabledAddonsDir);
+        fs.copyFileSync(srcPath, dstPath);
+        await removePathWithElevation(srcPath);
+        quarantinedAddons.push(label);
+        return true;
+      } catch {
+        warnings.push(`Could not move incompatible add-on "${label}" to DisabledAddons.`);
+        return false;
+      }
+    }
+  };
+
+  // Deduplicate scanned directories case-insensitively on Windows.
+  const scanDirs: Array<{ dir: string; prefix: string; scanAddonsOnly?: boolean }> = [];
+  const seenDirs = new Set<string>();
+  const addScanDir = (rel: string, prefix: string, scanAddonsOnly = false) => {
+    const full = rel ? path.join(win64Dir, rel) : win64Dir;
+    if (!fs.existsSync(full)) return;
+    const key = path.resolve(full).toLowerCase();
+    if (seenDirs.has(key)) return;
+    seenDirs.add(key);
+    scanDirs.push({ dir: full, prefix, scanAddonsOnly });
+  };
+
+  addScanDir('', '');
+  addScanDir('plugins', 'plugins/');
+  addScanDir('Plugins', 'Plugins/');
+  addScanDir('scripts', 'scripts/');
+  addScanDir(path.join('reshade-shaders', 'Addons'), 'reshade-shaders/Addons/', true);
+
+  // 2) Quarantine stray *.addon, *.addon64, *.addon32 files.
+  for (const { dir, prefix } of scanDirs) {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (!/\.(addon|addon64|addon32)$/i.test(entry.name)) continue;
+      await quarantineFile(path.join(dir, entry.name), `${prefix}${entry.name}`);
+    }
+  }
+
+  // 3) Remove stray/manual/duplicate ReShade binaries in Binaries\Win64 root.
+  const rootCandidateNames = [
+    'dxgi.dll',
+    'd3d9.dll',
+    'd3d10.dll',
+    'd3d11.dll',
+    'd3d12.dll',
+    'd3d12-ReShade64.dll',
+    'opengl32.dll',
+    'dinput8.dll',
+    'ReShade.dll',
+    'ReShade.asi',
+    'ReShade32.dll',
+    'ReShade32.asi',
+  ];
+  for (const candidate of rootCandidateNames) {
+    const fullPath = path.join(win64Dir, candidate);
+    if (!fs.existsSync(fullPath)) continue;
+    const lower = candidate.toLowerCase();
+    const shouldRemove =
+      lower === 'dxgi.dll' ||
+      lower === 'd3d12-reshade64.dll' ||
+      lower.startsWith('reshade') ||
+      isReshadeBinarySync(fullPath);
+    if (!shouldRemove) continue;
+    try {
+      await removePathWithElevation(fullPath);
+      removedDuplicates.push(candidate);
+    } catch {
+      warnings.push(`Could not remove conflicting ReShade proxy "${candidate}".`);
+    }
+  }
+
+  // 4) Scan other root *.asi files (skipping managed SilveriumRuntime, OptiScaler, ReShade64).
+  const skipRootAsi = new Set(['silveriumruntime.asi', 'optiscaler.asi', 'reshade64.asi']);
+  try {
+    for (const entry of fs.readdirSync(win64Dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !/\.asi$/i.test(entry.name)) continue;
+      const lower = entry.name.toLowerCase();
+      if (skipRootAsi.has(lower)) continue;
+      const fullPath = path.join(win64Dir, entry.name);
+      if (isReshadeBinarySync(fullPath)) {
+        try {
+          await removePathWithElevation(fullPath);
+          removedDuplicates.push(entry.name);
+        } catch {
+          warnings.push(`Could not remove duplicate ReShade plugin "${entry.name}".`);
+        }
+      } else if (isExternalReshadeAddonAsiSync(fullPath)) {
+        await quarantineFile(fullPath, entry.name);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // 5) Scan plugins / Plugins / scripts subdirectories for duplicate ReShade or addon ASIs/DLLs.
+  for (const { dir, prefix, scanAddonsOnly } of scanDirs) {
+    if (!prefix || scanAddonsOnly) continue;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.(asi|dll)$/i.test(entry.name)) continue;
+      const fullPath = path.join(dir, entry.name);
+      const label = `${prefix}${entry.name}`;
+      if (isReshadeBinarySync(fullPath)) {
+        try {
+          await removePathWithElevation(fullPath);
+          removedDuplicates.push(label);
+        } catch {
+          warnings.push(`Could not remove duplicate ReShade binary "${label}".`);
+        }
+      } else if (isExternalReshadeAddonAsiSync(fullPath)) {
+        await quarantineFile(fullPath, label);
+      }
+    }
+  }
+
+  if (quarantinedAddons.length > 0) {
+    steps.push(
+      `Moved ${quarantinedAddons.length} incompatible ReShade add-on(s) to Binaries\\Win64\\DisabledAddons.`
+    );
+  }
+  if (removedDuplicates.length > 0) {
+    steps.push(
+      `Removed ${removedDuplicates.length} duplicate or leftover ReShade file(s): ${removedDuplicates.join(', ')}.`
+    );
+  }
+  if (detectedLogErrors.length > 0) {
+    steps.push(`Captured ${detectedLogErrors.length} diagnostic line(s) from ReShade.log.`);
+  }
+
+  return { quarantinedAddons, removedDuplicates, detectedLogErrors, steps, warnings };
+}
+
+export async function repairReshadeInstallation(options?: {
+  cfg?: SilveriumConfig;
+  skipProcessClose?: boolean;
+  onProgress?: (event: GraphicsInstallProgress) => void;
+}): Promise<ReshadeRepairReport> {
+  const steps: string[] = [];
+  const warnings: string[] = [];
+  let cfg = options?.cfg || loadConfig();
+  let closedProcesses = 0;
+  let switchedGamePath: string | undefined;
+
+  if (!options?.skipProcessClose) {
+    closedProcesses = await forceCloseLauncherAndGameProcesses();
+    if (closedProcesses > 0) {
+      steps.push(`Closed ${closedProcesses} running game/launcher process(es).`);
+    }
+    const best = resolveBestActiveGameRootForRepair(cfg);
+    if (best.win64Path && best.switchedFrom !== undefined) {
+      cfg = locateGameRoot(best.win64Path);
+      switchedGamePath = cfg.win64PluginsPath;
+      steps.push(`Switched active game folder to "${cfg.win64PluginsPath}".`);
+    }
+  }
+
+  const mode = cfg.moddingMode || 'hybrid';
+  const reshadeWanted = mode !== 'safe' && Boolean(cfg.graphics?.reshadeEnabled);
+
+  if (!cfg.win64PluginsPath || !fs.existsSync(cfg.win64PluginsPath)) {
+    return {
+      ok: false,
+      reshadeEnabled: reshadeWanted,
+      closedProcesses,
+      switchedGamePath,
+      quarantinedAddons: [],
+      removedDuplicates: [],
+      detectedLogErrors: [],
+      steps,
+      warnings,
+      status: getGraphicsStatus(cfg),
+      error: 'Game Binaries\\Win64 folder is not configured.',
+    };
+  }
+
+  options?.onProgress?.({
+    component: 'reshade',
+    stage: 'Scanning for duplicate ReShade hooks and stray add-ons...',
+    percent: 20,
+  });
+
+  const cleanRes = await cleanAndQuarantineReshadeArtifacts(cfg.win64PluginsPath);
+  steps.push(...cleanRes.steps);
+  warnings.push(...cleanRes.warnings);
+
+  // Always clear both ReShade hook filenames and log so dual-loading is impossible.
+  for (const name of ['ReShade64.asi', 'ReShade64.dll', 'ReShade.log']) {
+    const target = path.join(cfg.win64PluginsPath, name);
+    if (!fs.existsSync(target)) continue;
+    try {
+      await removePathWithElevation(target);
+    } catch {
+      warnings.push(`Could not remove "${name}" from Binaries\\Win64.`);
+    }
+  }
+
+  if (!reshadeWanted) {
+    for (const leftover of ['ReShade.ini', 'reshade-shaders', 'SilveriumPresets']) {
+      const target = path.join(cfg.win64PluginsPath, leftover);
+      if (!fs.existsSync(target)) continue;
+      try {
+        await removePathWithElevation(target);
+      } catch {
+        warnings.push(`Could not remove leftover "${leftover}" from Binaries\\Win64.`);
+      }
+    }
+
+    const syncRes = await syncGraphicsStackForMode(mode, cfg, options?.onProgress);
+    if (!syncRes.ok) {
+      return {
+        ok: false,
+        reshadeEnabled: false,
+        closedProcesses,
+        switchedGamePath,
+        quarantinedAddons: cleanRes.quarantinedAddons,
+        removedDuplicates: cleanRes.removedDuplicates,
+        detectedLogErrors: cleanRes.detectedLogErrors,
+        steps,
+        warnings,
+        status: getGraphicsStatus(cfg),
+        error: syncRes.error,
+      };
+    }
+
+    steps.push('Cleared all leftover ReShade hooks and configs from Binaries\\Win64 (ReShade is off).');
+    return {
+      ok: true,
+      reshadeEnabled: false,
+      closedProcesses,
+      switchedGamePath,
+      quarantinedAddons: cleanRes.quarantinedAddons,
+      removedDuplicates: cleanRes.removedDuplicates,
+      detectedLogErrors: cleanRes.detectedLogErrors,
+      steps,
+      warnings,
+      status: getGraphicsStatus(cfg),
+    };
+  }
+
+  const reshadeVault = getReshadeVaultDir();
+  const vaultDll = path.join(reshadeVault, 'ReShade64.dll');
+  if (!isReshadeBinarySync(vaultDll) || !hasRequiredCoreShaders(reshadeVault)) {
+    await downloadReshadeToVault(options?.onProgress);
+  }
+
+  const syncRes = await syncGraphicsStackForMode(mode, cfg, options?.onProgress);
+  if (!syncRes.ok) {
+    return {
+      ok: false,
+      reshadeEnabled: true,
+      closedProcesses,
+      switchedGamePath,
+      quarantinedAddons: cleanRes.quarantinedAddons,
+      removedDuplicates: cleanRes.removedDuplicates,
+      detectedLogErrors: cleanRes.detectedLogErrors,
+      steps,
+      warnings,
+      status: getGraphicsStatus(cfg),
+      error: syncRes.error,
+    };
+  }
+
+  const wantDll = Boolean(cfg.graphics?.optiscalerEnabled);
+  const expectName = wantDll ? 'ReShade64.dll' : 'ReShade64.asi';
+  const forbidName = wantDll ? 'ReShade64.asi' : 'ReShade64.dll';
+  const expectExists = fs.existsSync(path.join(cfg.win64PluginsPath, expectName));
+  const forbidExists = fs.existsSync(path.join(cfg.win64PluginsPath, forbidName));
+  if (!expectExists || forbidExists) {
+    return {
+      ok: false,
+      reshadeEnabled: true,
+      closedProcesses,
+      switchedGamePath,
+      quarantinedAddons: cleanRes.quarantinedAddons,
+      removedDuplicates: cleanRes.removedDuplicates,
+      detectedLogErrors: cleanRes.detectedLogErrors,
+      steps,
+      warnings,
+      status: getGraphicsStatus(cfg),
+      error: `Expected only ${expectName} in Binaries\\Win64 after repair, but state was unexpected (${expectName}=${expectExists}, ${forbidName}=${forbidExists}).`,
+    };
+  }
+
+  steps.push('Staged clean single ReShade hook and isolated AddonPath to reshade-shaders\\Addons.');
+  return {
+    ok: true,
+    reshadeEnabled: true,
+    closedProcesses,
+    switchedGamePath,
+    quarantinedAddons: cleanRes.quarantinedAddons,
+    removedDuplicates: cleanRes.removedDuplicates,
+    detectedLogErrors: cleanRes.detectedLogErrors,
+    steps,
+    warnings,
+    status: getGraphicsStatus(cfg),
+  };
 }
 
 const MANAGED_WIN64_GRAPHICS_PATHS = [

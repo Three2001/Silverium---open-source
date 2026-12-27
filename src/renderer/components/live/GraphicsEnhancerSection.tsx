@@ -11,6 +11,7 @@ import {
   Sliders,
   Sparkles,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -755,6 +756,37 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
     }
   };
 
+  const handleRepairReshade = async () => {
+    setBusy(true);
+    notify(t('fixReshadeRunning'), 'info');
+    try {
+      const res = await window.silverium.repairReshade();
+      setStatus(res.status);
+      if (res.ok) {
+        const parts: string[] = [];
+        if (res.quarantinedAddons.length > 0) {
+          parts.push(`${res.quarantinedAddons.length} add-on(s) moved`);
+        }
+        if (res.removedDuplicates.length > 0) {
+          parts.push(`${res.removedDuplicates.length} duplicate(s) removed`);
+        }
+        const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+        const baseMsg = res.reshadeEnabled ? t('fixReshadeSuccess') : t('fixReshadeCleanedOff');
+        notify(
+          `${baseMsg}${suffix}`,
+          res.warnings.length > 0 ? 'warning' : 'success'
+        );
+      } else {
+        notify(res.error || 'ReShade repair failed.', 'error');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'ReShade repair failed.', 'error');
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
   const handleApplyInspectedPreset = async () => {
     await updateSetting(
       {
@@ -1371,6 +1403,20 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               <PerfBars cost={3} /> H
             </span>
           </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleRepairReshade}
+            className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium"
+          >
+            {busy ? (
+              <Loader2 className="h-3 w-3 animate-spin text-[#D4AF6A]" />
+            ) : (
+              <Wrench className="h-3 w-3 text-[#D4AF6A]" />
+            )}
+            <span>{t('fixReshadeBtn')}</span>
+          </button>
 
           <button
             type="button"

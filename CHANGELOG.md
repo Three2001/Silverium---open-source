@@ -2,6 +2,15 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.3.1 (2026-12-26)
+
+### Highlights
+
+- **1-click Fix ReShade button and Full Silverium Repair integration.** Added a **Fix ReShade** button in **Filters & FPS -> Visual Filters** and ran the same repair engine inside **Full Silverium Repair**. Works whether ReShade is enabled or turned off in Silverium.
+- **ReShade 6.9.1 add-on banner fix.** Sets `[ADDON] AddonPath=.\reshade-shaders\Addons` in `ReShade.ini`, creates the empty `Addons` subfolder during install and staging, and quarantines stray `*.addon`, `*.addon64`, `*.addon32`, and external ReShade-addon `.asi` plugins into `Binaries\Win64\DisabledAddons`.
+- **Double-ReShade and ghost ReShade cleanup.** Hardened the elevated PowerShell sync with `-ErrorAction Stop` so locked `ReShade64.asi` files never stay beside `ReShade64.dll`. Removes leftover or duplicate ReShade binaries (`dxgi.dll`, `d3d12-ReShade64.dll`, `ReShade32.*`, and duplicate `plugins/ReShade*.asi`), preserves unrelated wrappers such as DXVK `d3d11.dll`, and wipes leftover `ReShade.ini`, `reshade-shaders`, and `SilveriumPresets` when ReShade is off.
+- **Binary checks, `ReShade.log` parsing, and tests.** Reads diagnostic add-on/compile error lines from `ReShade.log` before clearing it and adds unit tests in `tests/qol-graphics-repair.test.cjs`.
+
 ## v2.3.0 (2026-12-26)
 
 ### Highlights

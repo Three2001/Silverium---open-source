@@ -92,6 +92,7 @@ import {
   importDlss5ModelFile,
   importReshadePresetFile,
   installOrUpdateGraphics,
+  repairReshadeInstallation,
   syncGraphicsStackForMode,
 } from './services/graphicsEnhancer';
 import { autoFixMod } from './services/modFixer';
@@ -479,8 +480,20 @@ function registerIpcHandlers(): void {
     const report = await fullRepairSilverium();
     await ensureActiveModsStaged();
     const cfgAfter = loadConfig();
-    if (cfgAfter.moddingMode !== 'safe') {
-      await syncGraphicsStackForMode(cfgAfter.moddingMode || 'hybrid', cfgAfter).catch(() => {});
+    const rsReport = await repairReshadeInstallation({
+      cfg: cfgAfter,
+      skipProcessClose: true,
+    }).catch(() => null);
+    if (rsReport) {
+      for (const s of rsReport.steps) {
+        if (!report.steps.includes(s)) report.steps.push(s);
+      }
+      for (const w of rsReport.warnings) {
+        if (!report.warnings.includes(w)) report.warnings.push(w);
+      }
+      if (!rsReport.ok && rsReport.error && !report.warnings.includes(rsReport.error)) {
+        report.warnings.push(rsReport.error);
+      }
     }
     const lib = getLibrary();
     report.restagedModsCount = lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length;
@@ -579,9 +592,7 @@ function registerIpcHandlers(): void {
 
   // Client-Side Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + Official Signed ReShade)
   ipcMain.handle('graphics:getStatus', () => getGraphicsStatus());
-  ipcMain.handle(
-    'graphics:install',
-    async (_e, target: 'optiscaler' | 'dlss5' | 'reshade' | 'both') => {
+  ipcMain.handle('graphics:install', async (_e, target: 'optiscaler' | 'dlss5' | 'reshade' | 'both') => {
       const res = await installOrUpdateGraphics(target, (evt: GraphicsInstallProgress) => {
         sendToRenderer('graphics:progress', evt);
       });
@@ -589,6 +600,15 @@ function registerIpcHandlers(): void {
       return res;
     }
   );
+  ipcMain.handle('graphics:repairReshade', async () => {
+    const res = await repairReshadeInstallation({
+      onProgress: (evt: GraphicsInstallProgress) => {
+        sendToRenderer('graphics:progress', evt);
+      },
+    });
+    sendToRenderer('game:status', getCachedGameStatus());
+    return res;
+  });
   ipcMain.handle(
     'graphics:apply',
     async (_e, patch: Partial<GraphicsEnhancerConfig>) => {

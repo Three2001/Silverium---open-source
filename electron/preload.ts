@@ -99,6 +99,7 @@ const api: SilveriumAPI = {
   applyGraphicsSettings: (patch) => ipcRenderer.invoke('graphics:apply', patch),
   importReshadePreset: () => ipcRenderer.invoke('graphics:importPreset'),
   importDlss5Model: () => ipcRenderer.invoke('graphics:importDlss5Model'),
+  repairReshade: () => ipcRenderer.invoke('graphics:repairReshade'),
 
   // Main -> Renderer push events
   onModsUpdated: (cb) => {

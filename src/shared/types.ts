@@ -596,6 +596,20 @@ export interface LiveSwapProbeResult {
   error?: string;
 }
 
+export interface ReshadeRepairReport {
+  ok: boolean;
+  reshadeEnabled: boolean;
+  closedProcesses: number;
+  switchedGamePath?: string;
+  quarantinedAddons: string[];
+  removedDuplicates: string[];
+  detectedLogErrors: string[];
+  steps: string[];
+  warnings: string[];
+  status: GraphicsEnhancerStatus;
+  error?: string;
+}
+
 export interface SilveriumAPI {
   // Window chrome controls
   minimizeWindow(): Promise<void>;
@@ -796,6 +810,7 @@ export interface SilveriumAPI {
     modelVariant?: string;
     error?: string;
   }>;
+  repairReshade(): Promise<ReshadeRepairReport>;
 
   // Main -> Renderer push events
   onModsUpdated(cb: (snapshot: LibrarySnapshot) => void): () => void;

@@ -1561,7 +1561,7 @@ function measureDirPakBytesSync(dirPath: string): number {
   return total;
 }
 
-function resolveBestActiveGameRootForRepair(cfg: SilveriumConfig): {
+export function resolveBestActiveGameRootForRepair(cfg: SilveriumConfig): {
   win64Path?: string;
   switchedFrom?: string;
 } {
@@ -1613,7 +1613,7 @@ function resolveBestActiveGameRootForRepair(cfg: SilveriumConfig): {
   return { win64Path: cfg.win64PluginsPath };
 }
 
-async function forceCloseLauncherAndGameProcesses(): Promise<number> {
+export async function forceCloseLauncherAndGameProcesses(): Promise<number> {
   const baseRes = await forceCloseSilverPalaceProcesses();
   let closed = baseRes.closedCount || 0;
 
@@ -1732,7 +1732,15 @@ export async function fullRepairSilverium(cfgInput?: SilveriumConfig): Promise<F
       );
     }
 
-    const legacyReshadeProxies = ['d3d9.dll', 'd3d10.dll', 'd3d11.dll', 'd3d12.dll', 'opengl32.dll'];
+    const legacyReshadeProxies = [
+      'dxgi.dll',
+      'd3d9.dll',
+      'd3d10.dll',
+      'd3d11.dll',
+      'd3d12.dll',
+      'd3d12-ReShade64.dll',
+      'opengl32.dll',
+    ];
     for (const proxyName of legacyReshadeProxies) {
       const target = path.join(cfg.win64PluginsPath, proxyName);
       if (!fs.existsSync(target)) continue;

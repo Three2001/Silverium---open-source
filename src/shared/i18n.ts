@@ -292,6 +292,10 @@ const EN_STRINGS = {
   dlss5ModelHint:
     'Select your NVIDIA nvngx_dlssnr.dll once to activate in-game DLSS 5 Neural Rendering (Insert menu / F6 compare).',
   hoverOrDragToCompare: 'Hover or drag across the preview to compare',
+  fixReshadeBtn: 'Fix ReShade',
+  fixReshadeRunning: 'Repairing ReShade...',
+  fixReshadeSuccess: 'ReShade repaired. Stray add-ons and duplicate hooks cleared.',
+  fixReshadeCleanedOff: 'Cleared leftover ReShade files from game folder.',
 };
 
 export type TranslationKeys = keyof typeof EN_STRINGS;
@@ -550,6 +554,10 @@ const ZH_STRINGS: TranslationDict = {
   dlss5ModelHint:
     '选择一次 NVIDIA nvngx_dlssnr.dll 即可启用局内 DLSS 5 神经渲染（Insert 菜单 / F6 对比）。',
   hoverOrDragToCompare: '悬停或拖动预览图进行对比',
+  fixReshadeBtn: '修复 ReShade',
+  fixReshadeRunning: '正在修复 ReShade...',
+  fixReshadeSuccess: 'ReShade 修复完成，已清理冲突插件与重复钩子。',
+  fixReshadeCleanedOff: '已清理游戏目录中残留的 ReShade 文件。',
 };
 
 const JA_STRINGS: TranslationDict = {
@@ -805,6 +813,10 @@ const JA_STRINGS: TranslationDict = {
   dlss5ModelHint:
     'NVIDIA nvngx_dlssnr.dll を一度選択するとゲーム内DLSS 5ニューラルレンダリングが有効になります（Insert / F6比較）。',
   hoverOrDragToCompare: 'プレビュー上をホバーまたはドラッグして比較',
+  fixReshadeBtn: 'ReShade を修復',
+  fixReshadeRunning: 'ReShade を修復中...',
+  fixReshadeSuccess: 'ReShade を修復しました。競合アドオンと重複フックを整理しました。',
+  fixReshadeCleanedOff: 'ゲームフォルダ内の残存 ReShade ファイルを削除しました。',
 };
 
 const KO_STRINGS: TranslationDict = {
@@ -1060,6 +1072,10 @@ const KO_STRINGS: TranslationDict = {
   dlss5ModelHint:
     'NVIDIA nvngx_dlssnr.dll을 한 번 선택하면 게임 내 DLSS 5 뉴럴 렌더링이 활성화됩니다 (Insert 메뉴 / F6 비교).',
   hoverOrDragToCompare: '미리보기 위에 마우스를 올리거나 드래그해 비교',
+  fixReshadeBtn: 'ReShade 복구',
+  fixReshadeRunning: 'ReShade 복구 중...',
+  fixReshadeSuccess: 'ReShade 복구 완료. 충돌 애드온과 중복 후크를 정리했습니다.',
+  fixReshadeCleanedOff: '게임 폴더에 남은 ReShade 파일을 정리했습니다.',
 };
 
 const RU_STRINGS: TranslationDict = {
@@ -1317,6 +1333,10 @@ const RU_STRINGS: TranslationDict = {
   dlss5ModelHint:
     'Выберите файл NVIDIA nvngx_dlssnr.dll один раз для запуска DLSS 5 Neural Rendering в игре (Insert / F6).',
   hoverOrDragToCompare: 'Наведите курсор или потяните для сравнения',
+  fixReshadeBtn: 'Починить ReShade',
+  fixReshadeRunning: 'Восстановление ReShade...',
+  fixReshadeSuccess: 'ReShade восстановлен. Лишние аддоны и дубли хуков удалены.',
+  fixReshadeCleanedOff: 'Остаточные файлы ReShade удалены из папки игры.',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDict> = {

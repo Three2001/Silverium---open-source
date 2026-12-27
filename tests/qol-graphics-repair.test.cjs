@@ -167,6 +167,82 @@ test('buildReshadeIni isolates ADDON AddonPath to reshade-shaders\\Addons', () =
   assert.ok(ini.includes('AddonPath=.\\reshade-shaders\\Addons'));
 });
 
+test('isReshadeBinarySync and isExternalReshadeAddonAsiSync distinguish ReShade, external add-ons, and normal DLLs', () => {
+  withTmp((tmp) => {
+    const pad = (text, bytes) => {
+      const b = Buffer.alloc(bytes, 0x20);
+      b.write(text, 0, 'utf8');
+      return b;
+    };
+
+    const reshadeDll = path.join(tmp, 'ReShade64.dll');
+    const addonAsi = path.join(tmp, 'ExternalAddon.asi');
+    const optiAsi = path.join(tmp, 'OptiScaler.asi');
+
+    fs.writeFileSync(reshadeDll, pad('https://reshade.me ReShadeRegisterAddon crosire', 64 * 1024));
+    fs.writeFileSync(addonAsi, pad('ReShadeRegisterAddon custom_plugin', 16 * 1024));
+    fs.writeFileSync(optiAsi, pad('LoadReShade OptiScaler DX12', 64 * 1024));
+
+    assert.equal(gfx.isReshadeBinarySync(reshadeDll), true);
+    assert.equal(gfx.isExternalReshadeAddonAsiSync(reshadeDll), false);
+
+    assert.equal(gfx.isReshadeBinarySync(addonAsi), false);
+    assert.equal(gfx.isExternalReshadeAddonAsiSync(addonAsi), true);
+
+    assert.equal(gfx.isReshadeBinarySync(optiAsi), false);
+    assert.equal(gfx.isExternalReshadeAddonAsiSync(optiAsi), false);
+  });
+});
+
+test('cleanAndQuarantineReshadeArtifacts quarantines add-ons, removes duplicate ReShade hooks, keeps non-ReShade DLLs, and parses ReShade.log', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'silverium-rs-clean-'));
+  try {
+    const pluginsDir = path.join(tmp, 'plugins');
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    const pad = (text, bytes) => {
+      const b = Buffer.alloc(bytes, 0x20);
+      b.write(text, 0, 'utf8');
+      return b;
+    };
+
+    fs.writeFileSync(
+      path.join(tmp, 'ReShade.log'),
+      [
+        '12:00:00:000 [0001] | INFO  | Initializing ReShade 6.9.1',
+        "12:00:00:100 [0001] | WARN  | Skipped loading add-on from 'ShaderToggler.addon64' because this build of ReShade has only limited add-on functionality.",
+        '12:00:00:200 [0001] | ERROR | Failed to compile MyBroken.fx',
+      ].join('\n')
+    );
+    fs.writeFileSync(path.join(tmp, 'ShaderToggler.addon64'), 'stub');
+    fs.writeFileSync(path.join(pluginsDir, 'AutoHDR.addon64'), 'stub');
+    fs.writeFileSync(path.join(tmp, 'dxgi.dll'), pad('https://reshade.me', 64 * 1024));
+    fs.writeFileSync(path.join(pluginsDir, 'ReShade64.asi'), pad('https://reshade.me', 64 * 1024));
+    fs.writeFileSync(path.join(tmp, 'd3d11.dll'), pad('dxvk normal wrapper', 64 * 1024));
+    fs.writeFileSync(path.join(tmp, 'SilveriumRuntime.asi'), pad('silverium runtime', 64 * 1024));
+
+    const res = await gfx.cleanAndQuarantineReshadeArtifacts(tmp);
+
+    assert.equal(fs.existsSync(path.join(tmp, 'ShaderToggler.addon64')), false);
+    assert.equal(fs.existsSync(path.join(pluginsDir, 'AutoHDR.addon64')), false);
+    assert.equal(fs.existsSync(path.join(tmp, 'DisabledAddons', 'ShaderToggler.addon64')), true);
+    assert.equal(fs.existsSync(path.join(tmp, 'DisabledAddons', 'AutoHDR.addon64')), true);
+
+    assert.equal(fs.existsSync(path.join(tmp, 'dxgi.dll')), false);
+    assert.equal(fs.existsSync(path.join(pluginsDir, 'ReShade64.asi')), false);
+
+    assert.equal(fs.existsSync(path.join(tmp, 'd3d11.dll')), true);
+    assert.equal(fs.existsSync(path.join(tmp, 'SilveriumRuntime.asi')), true);
+
+    assert.ok(res.quarantinedAddons.includes('ShaderToggler.addon64'));
+    assert.ok(res.quarantinedAddons.includes('plugins/AutoHDR.addon64'));
+    assert.ok(res.removedDuplicates.includes('dxgi.dll'));
+    assert.ok(res.removedDuplicates.includes('plugins/ReShade64.asi'));
+    assert.equal(res.detectedLogErrors.length, 2);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('patchWineUserRegFileSync writes winmm=native,builtin idempotently', () => {
   withTmp((tmp) => {
     assert.equal(linux.patchWineUserRegFileSync(tmp, ['winmm']), true);
