@@ -801,6 +801,75 @@ export function detectCharacterForText(
   return { characterId: 'unassigned', category: 'system' };
 }
 
+const UTOC_TOC_MAGIC = Buffer.from('-==--==--==--==-', 'ascii');
+const utocChunkCache = new Map<string, { mtimeMs: number; size: number; ids: Set<string> }>();
+
+export function readModPakChunkIdsSync(sourcePath: string): Set<string> {
+  const merged = new Set<string>();
+  if (!sourcePath || !fs.existsSync(sourcePath)) return merged;
+
+  const utocFiles = getAllFilesRecursive(sourcePath, 6).filter(
+    (f) => path.extname(f).toLowerCase() === '.utoc'
+  );
+
+  for (const file of utocFiles) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() || stat.size < 144 || stat.size > 64 * 1024 * 1024) continue;
+
+    const cached = utocChunkCache.get(file);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      for (const id of cached.ids) merged.add(id);
+      continue;
+    }
+
+    const ids = new Set<string>();
+    try {
+      const buf = fs.readFileSync(file);
+      if (buf.subarray(0, 16).equals(UTOC_TOC_MAGIC)) {
+        const hdrSize = buf.readUInt32LE(0x14);
+        const entryCount = buf.readUInt32LE(0x18);
+        if (hdrSize >= 144 && hdrSize + entryCount * 12 <= buf.length) {
+          for (let i = 0; i < entryCount; i++) {
+            const off = hdrSize + i * 12;
+            const chunkType = buf[off + 11];
+            if (chunkType === 6) continue; // skip DirectoryIndex chunk
+            const id = buf.readBigUInt64LE(off);
+            if (id !== 0n) {
+              ids.add(id.toString(16));
+            }
+          }
+        }
+      }
+      utocChunkCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, ids });
+      for (const id of ids) merged.add(id);
+    } catch {
+      // ignore unreadable .utoc
+    }
+  }
+
+  return merged;
+}
+
+export function doModsOverlapOnCharacter(a: ModItem, b: ModItem): boolean {
+  if (a.allowStack || b.allowStack) return false;
+  if (a.format === 'ue5-pak' && b.format === 'ue5-pak') {
+    const idsA = readModPakChunkIdsSync(a.sourcePath);
+    const idsB = readModPakChunkIdsSync(b.sourcePath);
+    if (idsA.size > 0 && idsB.size > 0) {
+      for (const id of idsA) {
+        if (idsB.has(id)) return true;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
 export function computeClashes(mods: ModItem[]): ModClash[] {
   const enabledMods = mods.filter((m) => m.enabled && !m.suspendedByMode);
   const clashes: ModClash[] = [];
@@ -833,8 +902,19 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
     }
   }
   for (const [charId, list] of charMap.entries()) {
-    if (list.length > 1) {
-      const idsKey = list
+    if (list.length <= 1) continue;
+    const conflictingSet = new Set<ModItem>();
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        if (doModsOverlapOnCharacter(list[i], list[j])) {
+          conflictingSet.add(list[i]);
+          conflictingSet.add(list[j]);
+        }
+      }
+    }
+    const conflicting = Array.from(conflictingSet);
+    if (conflicting.length > 1) {
+      const idsKey = conflicting
         .map((m) => m.id)
         .sort()
         .join(',');
@@ -843,9 +923,9 @@ export function computeClashes(mods: ModItem[]): ModClash[] {
       );
       if (!alreadyHashClash) {
         clashes.push({
-          modIds: list.map((m) => m.id),
+          modIds: conflicting.map((m) => m.id),
           reason: 'same-character',
-          detail: `Multiple active mods assigned to "${charId}" (${list.map((m) => m.name).join(' & ')})`,
+          detail: `Multiple overlapping mods assigned to "${charId}" (${conflicting.map((m) => m.name).join(' & ')})`,
         });
       }
     }
@@ -1624,6 +1704,36 @@ function copyDirectorySync(src: string, dest: string): void {
   }
 }
 
+function moveOrCopyDirectorySync(src: string, dest: string): void {
+  ensureDirSync(path.dirname(dest));
+  if (!fs.existsSync(dest)) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch {
+      // Cross-device (EXDEV) or locked handle fallback below
+    }
+  }
+  ensureDirSync(dest);
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    try {
+      if (!fs.existsSync(d)) {
+        fs.renameSync(s, d);
+        continue;
+      }
+    } catch {
+      // fallback to copy
+    }
+    if (entry.isDirectory()) {
+      copyDirectorySync(s, d);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(s, d);
+    }
+  }
+}
+
 export async function sweepOrphanedPakFolders(cfgInput?: SilveriumConfig): Promise<void> {
   const cfg = cfgInput || loadConfig();
   if (!cfg.ue5PakModsPath || !fs.existsSync(cfg.ue5PakModsPath)) return;
@@ -2125,7 +2235,7 @@ export async function installModArchive(
       destDir = path.join(cfg.managedLibraryPath, folderName);
     }
 
-    copyDirectorySync(contentRoot, destDir);
+    moveOrCopyDirectorySync(contentRoot, destDir);
 
     if (meta?.descriptionHtml) {
       try {
@@ -2291,7 +2401,8 @@ export async function toggleMod(modId: string, enabled: boolean): Promise<Librar
           m.enabled &&
           !m.locked &&
           m.category === 'characters' &&
-          m.characterId === mod.characterId
+          m.characterId === mod.characterId &&
+          doModsOverlapOnCharacter(mod, m)
       );
       for (const sib of siblings) {
         if (sib.format === 'ue5-pak' && !sib.suspendedByMode) {
@@ -2510,6 +2621,7 @@ export async function updateModMeta(
       | 'name'
       | 'favorite'
       | 'locked'
+      | 'allowStack'
       | 'tags'
       | 'author'
       | 'version'
@@ -2929,7 +3041,7 @@ export async function updateModFromGb(
       } else {
         ensureDirSync(mod.sourcePath);
       }
-      copyDirectorySync(contentRoot, mod.sourcePath);
+      moveOrCopyDirectorySync(contentRoot, mod.sourcePath);
 
       if (detail.descriptionHtml) {
         try {
@@ -3037,6 +3149,56 @@ export async function updateModFromGb(
       // ignore
     }
   }
+}
+
+export async function updateAllModsFromGb(
+  onProgress: (event: DownloadProgressEvent) => void
+): Promise<{
+  updated: number;
+  failed: Array<{ modId: string; name: string; error: string }>;
+  snapshot: LibrarySnapshot;
+}> {
+  const cfg = loadConfig();
+  const db = loadLibraryDb(cfg);
+  const targets = db.mods
+    .filter((m) => Boolean(m.updateAvailable && m.gbModId))
+    .map((m) => ({
+      modId: m.id,
+      name: m.name,
+      fileId: m.updateAvailable!.fileId,
+    }));
+
+  if (targets.length === 0) {
+    return { updated: 0, failed: [], snapshot: buildSnapshot(cfg) };
+  }
+
+  let updated = 0;
+  const failed: Array<{ modId: string; name: string; error: string }> = [];
+  const concurrency = Math.min(3, targets.length);
+  let cursor = 0;
+
+  const runWorker = async () => {
+    while (cursor < targets.length) {
+      const idx = cursor++;
+      const target = targets[idx];
+      try {
+        await updateModFromGb(
+          { modId: target.modId, fileId: target.fileId },
+          onProgress
+        );
+        updated += 1;
+      } catch (err) {
+        failed.push({
+          modId: target.modId,
+          name: target.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+  return { updated, failed, snapshot: buildSnapshot(loadConfig()) };
 }
 
 export function setModThumbnail(modId: string, imageDataUrlOrPath: string): LibrarySnapshot {

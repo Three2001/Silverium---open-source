@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Download,
+  FileText,
   FolderOpen,
   Image as ImageIcon,
   Loader2,
@@ -1141,6 +1143,24 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
           {/* DLSS 5 Pre-SR Controls Strip */}
           {isDlss5Previewed && (
             <div className="rounded-[12px] border border-[#5CC48A]/25 bg-[#111318] p-4 space-y-3">
+              {isDlss5Selected && !status?.dlss5ModelReady && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#D4AF6A]/55 bg-[#D4AF6A]/12 px-3.5 py-2.5 text-xs text-[#f3d999]">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF6A]" />
+                    <span className="leading-relaxed">{t('dlss5MissingBanner')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleImportDlss5Model}
+                    className="btn-chamfer-gold inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{t('dlss5ModelMissingLabel')}</span>
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#ECEFF6]">
@@ -1201,7 +1221,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   </div>
                 </div>
 
-                <div className="flex flex-col items-start gap-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={busy}
@@ -1223,9 +1243,29 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                         : t('dlss5ModelMissingLabel')}
                     </span>
                   </button>
+
+                  {config?.win64PluginsPath && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.silverium.openPath(`${config.win64PluginsPath}\\OptiScaler.ini`)
+                      }
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      <span>{t('openOptiIniBtn')}</span>
+                    </button>
+                  )}
                 </div>
               </div>
-              <p className="text-[11px] text-[#9BA3B5]">{t('dlss5ModelHint')}</p>
+              <p className="text-[11px] text-[#9BA3B5]">
+                {t('dlss5ModelHint')} Compare:{' '}
+                <span className="font-mono text-[#D4AF6A]">
+                  {settings?.reshadeEnabled && (settings?.effectToggleKey || 'F6') === 'F6'
+                    ? 'F8'
+                    : 'F6'}
+                </span>
+              </p>
             </div>
           )}
 

@@ -9,6 +9,7 @@ import {
   FolderOpen,
   FolderPlus,
   Layers,
+  Loader2,
   Plus,
   RefreshCw,
   Search,
@@ -52,7 +53,9 @@ export function LibraryView() {
     viewerMod,
     setViewerMod,
     checkingModUpdates,
+    updatingAllMods,
     handleCheckModUpdates,
+    handleUpdateAllMods,
     handleSetModdingMode,
     handleDeployPakRuntime,
     refreshLibrary,
@@ -390,19 +393,34 @@ export function LibraryView() {
         {/* Right Controls: Search + Filter Popover + Updates + Tools Menu + Add Mod */}
         <div className="flex items-center gap-2 shrink-0">
           {updatesAvailableCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setUpdatesOnly((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition ${
-                updatesOnly
-                  ? 'border-[#D4AF6A] bg-[#D4AF6A]/22 text-[#f3d999]'
-                  : 'border-[#D4AF6A]/45 bg-[#D4AF6A]/12 text-[#f3d999] hover:bg-[#D4AF6A]/20'
-              }`}
-            >
-              <ArrowUpCircle className="h-3.5 w-3.5 text-[#D4AF6A]" />
-              <span className="hidden lg:inline">{t('updateAvailable')}</span>
-              <span className="font-mono text-[10px]">({updatesAvailableCount})</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setUpdatesOnly((v) => !v)}
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                  updatesOnly
+                    ? 'border-[#D4AF6A] bg-[#D4AF6A]/22 text-[#f3d999]'
+                    : 'border-[#D4AF6A]/45 bg-[#D4AF6A]/12 text-[#f3d999] hover:bg-[#D4AF6A]/20'
+                }`}
+              >
+                <ArrowUpCircle className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                <span className="hidden lg:inline">{t('updateAvailable')}</span>
+                <span className="font-mono text-[10px]">({updatesAvailableCount})</span>
+              </button>
+              <button
+                type="button"
+                disabled={updatingAllMods}
+                onClick={() => void handleUpdateAllMods()}
+                className="btn-gold inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold disabled:opacity-60"
+              >
+                {updatingAllMods ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ArrowUpCircle className="h-3.5 w-3.5" />
+                )}
+                <span>{updatingAllMods ? t('updatingAllMods') : t('updateAllMods')}</span>
+              </button>
+            </div>
           )}
           <div className="relative w-44 lg:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5E6576]" />
@@ -620,6 +638,30 @@ export function LibraryView() {
                     </span>
                   )}
                 </button>
+
+                {updatesAvailableCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={updatingAllMods}
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      void handleUpdateAllMods();
+                    }}
+                    className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs font-medium text-[#f3d999] hover:bg-[#D4AF6A]/12 disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      {updatingAllMods ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF6A]" />
+                      ) : (
+                        <ArrowUpCircle className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      )}
+                      <span>{updatingAllMods ? t('updatingAllMods') : t('updateAllMods')}</span>
+                    </span>
+                    <span className="rounded-full bg-[#D4AF6A]/20 px-1.5 font-mono text-[10px] font-semibold text-[#f3d999]">
+                      {updatesAvailableCount}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

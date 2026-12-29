@@ -188,6 +188,12 @@ export function ModCard({
             {fmt.label}
           </span>
 
+          {mod.allowStack && mod.enabled && (
+            <span className="rounded-md border border-[#5CC48A]/45 bg-[#0D0E12]/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#86efac] backdrop-blur-md">
+              {t('stackBadge')}
+            </span>
+          )}
+
           {hasUpdate && (
             <button
               type="button"

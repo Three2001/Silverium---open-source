@@ -11,6 +11,7 @@ import type {
 import { SILVERIUM_BRANDING } from '../../src/shared/branding';
 import { ensureDirSync, getTempDir } from './storage';
 import { installModArchive } from './modManager';
+import { downloadFileFast } from './fastDownload';
 
 const GB_API_BASE = 'https://gamebanana.com/apiv11';
 const GAME_ID = SILVERIUM_BRANDING.gameBananaGameId; // 24145 (Silver Palace)
@@ -381,37 +382,39 @@ export async function gbGetGameModIndexSnapshot(
     number,
     { dateModified: number; version?: string; subCategoryName?: string }
   >();
-  for (let page = 1; page <= maxPages; page++) {
-    try {
-      const qs = new URLSearchParams({
-        _nPage: String(page),
-        _nPerpage: '50',
-      });
-      qs.set('_aFilters[Generic_Game]', String(GAME_ID));
-      qs.set('_sSort', 'Generic_LatestModified');
-      const res = await fetch(`${GB_API_BASE}/Mod/Index?${qs.toString()}`, {
-        headers: GB_HEADERS,
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) break;
-      const data = (await res.json()) as {
-        _aRecords?: RawGbRecord[];
-        _aMetadata?: { _bIsComplete?: boolean };
-      };
-      const records = Array.isArray(data._aRecords) ? data._aRecords : [];
-      for (const r of records) {
-        const id = Number(r._idRow || 0);
-        if (id > 0) {
-          indexMap.set(id, {
-            dateModified: Number(r._tsDateUpdated || r._tsDateModified || r._tsDateAdded || 0),
-            version: r._sVersion || undefined,
-            subCategoryName: r._aSubCategory?._sName || r._aCategory?._sName || undefined,
-          });
-        }
+  const pageCount = Math.max(1, maxPages);
+  const pages = await Promise.all(
+    Array.from({ length: pageCount }, async (_, i) => {
+      const page = i + 1;
+      try {
+        const qs = new URLSearchParams({
+          _nPage: String(page),
+          _nPerpage: '50',
+        });
+        qs.set('_aFilters[Generic_Game]', String(GAME_ID));
+        qs.set('_sSort', 'Generic_LatestModified');
+        const res = await fetch(`${GB_API_BASE}/Mod/Index?${qs.toString()}`, {
+          headers: GB_HEADERS,
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) return [] as RawGbRecord[];
+        const data = (await res.json()) as { _aRecords?: RawGbRecord[] };
+        return Array.isArray(data._aRecords) ? data._aRecords : [];
+      } catch {
+        return [] as RawGbRecord[];
       }
-      if (data._aMetadata?._bIsComplete || records.length < 50) break;
-    } catch {
-      break;
+    })
+  );
+  for (const records of pages) {
+    for (const r of records) {
+      const id = Number(r._idRow || 0);
+      if (id > 0) {
+        indexMap.set(id, {
+          dateModified: Number(r._tsDateUpdated || r._tsDateModified || r._tsDateAdded || 0),
+          version: r._sVersion || undefined,
+          subCategoryName: r._aSubCategory?._sName || r._aCategory?._sName || undefined,
+        });
+      }
     }
   }
   return indexMap;
@@ -487,41 +490,17 @@ export async function gbDownloadArchiveToTemp(
   };
 
   emit(2, 'downloading');
-  const res = await fetch(params.downloadUrl, {
+  await downloadFileFast({
+    url: params.downloadUrl,
+    destPath: tempFilePath,
     headers: { 'User-Agent': GB_HEADERS['User-Agent'] },
-    redirect: 'follow',
-  });
-  if (!res.ok || !res.body) {
-    throw new Error(`Download failed with HTTP ${res.status}`);
-  }
-
-  const totalBytes = Number(res.headers.get('content-length') || 0);
-  const fileStream = fs.createWriteStream(tempFilePath);
-  const reader = res.body.getReader();
-  let receivedBytes = 0;
-  let lastEmitTime = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      fileStream.write(Buffer.from(value));
-      receivedBytes += value.byteLength;
-      const now = Date.now();
-      if (now - lastEmitTime > 120) {
-        lastEmitTime = now;
-        const pct =
-          totalBytes > 0
-            ? Math.min(85, Math.round((receivedBytes / totalBytes) * 85))
-            : Math.min(80, Math.round(receivedBytes / 102400));
-        emit(pct, 'downloading');
-      }
-    }
-  }
-
-  await new Promise<void>((resolve, reject) => {
-    fileStream.end(() => resolve());
-    fileStream.on('error', reject);
+    onProgress: (receivedBytes, totalBytes) => {
+      const pct =
+        totalBytes > 0
+          ? Math.min(85, Math.round((receivedBytes / totalBytes) * 85))
+          : Math.min(80, Math.round(receivedBytes / 102400));
+      emit(pct, 'downloading');
+    },
   });
 
   return tempFilePath;

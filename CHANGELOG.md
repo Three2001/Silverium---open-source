@@ -2,6 +2,16 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.3.2 (2026-12-28)
+
+### Highlights
+
+- **DLSS 5 80% loading crash fix and in-game save persistence.** Writes `AutoFollowsGameExposure=false` and `ScanExposure=false` inside `[DlssNr]` (and upgrades legacy `WhitePointSource=1` to `3`) to prevent the `Skynizz/optiscaler-dlss5` exposure use-after-free crash during loading scene teardown. Uses exact upstream Pre-SR keys (`PreSrReduced=true` on `x8`, strips obsolete `RunBeforeSR`, sets `CompareKey=119` when ReShade uses `F6`), preserves in-game OptiScaler Save INI tweaks, warns when `nvngx_dlssnr.dll` is missing, and adds an **Open `OptiScaler.ini`** button.
+- **ReShade in-game save fix.** Persists every edited `.ini` preset in `SilveriumPresets` plus `ReShade.ini` back to the vault before sync, merges `ReShade.ini` in place to keep `[OVERLAY]` layout, `ShowFPS`, `PerformanceMode`, and custom hotkeys, and stops `ensureBuiltInPresets` from overwriting customized built-in presets.
+- **Live swap invisible-character fix (`SilveriumRuntime.asi` `v2.2.0-studio`).** Remembers each component's vanilla `/Game/` mesh before swaps, restores it or preserves the active mesh instead of setting primary character meshes to `nullptr`, clears pending late-material timers at swap start, and skips renaming mod UI widget textures under `/Game/Mods/.../(Pictures|UI|Widget|Icons|HUD)/`.
+- **Same-character `.pak` stacking (appearance + VFX).** Reads `.utoc` IoStore chunk IDs (skipping type `6` directory index chunks) so non-overlapping mods on the same character stack automatically without false conflict badges. Adds a per-mod **Stack with other mods** switch in the Mod Inspector and a **Stack Together** button in the Clash Inspector.
+- **One-click Update All and faster downloads.** Adds an **Update All** button in the Mods header bar and Tools menu, introduces parallel multi-range HTTP downloads (`downloadFileFast`) with stall timeouts and automatic single-stream fallback, parallelizes ReShade shader-pack and GameBanana index fetches, and uses instant same-drive directory moves during install and update.
+
 ## v2.3.1 (2026-12-26)
 
 ### Highlights

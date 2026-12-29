@@ -34,7 +34,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.1.0-studio";
+constexpr const char* kRuntimeVersion = "2.2.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
@@ -2118,9 +2118,15 @@ struct LiveRefreshEngine {
   std::vector<SectionRange> textSecs;
 };
 
+struct VanillaMeshMemo {
+  std::wstring pkgPathLower;
+  std::string objNameLower;
+};
+
 LiveRefreshEngine g_liveEngine;
 std::atomic<uint64_t> g_renameCounter{1};
 std::map<uintptr_t, std::wstring> g_hiddenModOnlyComps;
+std::map<uintptr_t, VanillaMeshMemo> g_compVanillaMesh;
 std::map<uintptr_t, uintptr_t> g_lateCheckComps;
 int g_lateCheckTicksLeft = 0;
 
@@ -2963,6 +2969,36 @@ void RunLateMaterialRepairOnGameThread(HWND hwnd) {
   }
 }
 
+static bool IsModOnlyAssetPath(const std::wstring& pkgPathLower) {
+  return pkgPathLower.rfind(L"/game/mods/", 0) == 0 ||
+         pkgPathLower.find(L"/mod/") != std::wstring::npos ||
+         pkgPathLower.find(L"/mods/") != std::wstring::npos;
+}
+
+static bool IsModUiTexturePath(const std::wstring& pkgPathLower) {
+  if (pkgPathLower.rfind(L"/game/mods/", 0) != 0) return false;
+  return pkgPathLower.find(L"/pictures/") != std::wstring::npos ||
+         pkgPathLower.find(L"/ui/") != std::wstring::npos ||
+         pkgPathLower.find(L"/widget/") != std::wstring::npos ||
+         pkgPathLower.find(L"/icons/") != std::wstring::npos ||
+         pkgPathLower.find(L"/hud/") != std::wstring::npos;
+}
+
+static bool IsPrimaryCharacterMeshComp(uintptr_t comp, ProbeRegionCache* cache) {
+  std::string name;
+  if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, comp, name, cache)) {
+    return false;
+  }
+  for (char& c : name) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+  }
+  return name == "charactermesh0" ||
+         name == "mesh" ||
+         name == "rolemesh" ||
+         name == "bodymesh" ||
+         name.find("charactermesh") != std::string::npos;
+}
+
 LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgIds) {
   LiveRefreshResult result{};
   result.attempted = true;
@@ -2970,6 +3006,12 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   if (targetPkgIds.empty()) {
     result.ok = true;
     return result;
+  }
+
+  g_lateCheckComps.clear();
+  g_lateCheckTicksLeft = 0;
+  if (g_gameHwnd && IsWindow(g_gameHwnd)) {
+    KillTimer(g_gameHwnd, kSilveriumLateCheckTimerId);
   }
 
   LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcInitDone{}, qpcWalkDone{}, qpcReloadDone{}, qpcEnd{};
@@ -3149,11 +3191,18 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   }
   QueryPerformanceCounter(&qpcWalkDone);
 
-  // Prune stale hidden mod-only component records and identify any to restore
+  // Prune stale hidden mod-only component records and vanilla mesh memos
   std::set<uintptr_t> liveSkinnedSet(skinnedComps.begin(), skinnedComps.end());
   for (auto it = g_hiddenModOnlyComps.begin(); it != g_hiddenModOnlyComps.end();) {
     if (liveSkinnedSet.count(it->first) == 0) {
       it = g_hiddenModOnlyComps.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (auto it = g_compVanillaMesh.begin(); it != g_compVanillaMesh.end();) {
+    if (liveSkinnedSet.count(it->first) == 0) {
+      it = g_compVanillaMesh.erase(it);
     } else {
       ++it;
     }
@@ -3198,6 +3247,10 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
     if (p.ignored || targetPkgIds.count(p.pkgId) == 0) continue;
     ++matchedIdsCount;
     if (p.renderExports.empty() || p.hasNonRenderExport) {
+      ++skippedNonRenderCount;
+      continue;
+    }
+    if (p.kind == PkgKind::Texture && IsModUiTexturePath(ToLowerWide(p.origPathWide))) {
       ++skippedNonRenderCount;
       continue;
     }
@@ -3298,11 +3351,38 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
                             reinterpret_cast<void*>(g_liveEngine.ufnGetSkinnedAsset), &gm, &seh);
     if (seh == 0 && gm.returnValue != nullptr) {
       uintptr_t curMesh = reinterpret_cast<uintptr_t>(gm.returnValue);
+      uintptr_t curOuterPkg = GetOutermostPackage(curMesh, &cache);
+      if (curOuterPkg >= 0x10000) {
+        std::string curPkgName;
+        if (ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, curOuterPkg, curPkgName, &cache)) {
+          std::wstring curPkgLow = ToLowerWide(Utf8ToWide(curPkgName));
+          if (curPkgLow.rfind(L"/game/", 0) == 0 &&
+              curPkgLow.rfind(L"/temp/", 0) != 0 &&
+              !IsModOnlyAssetPath(curPkgLow)) {
+            std::string curObjLow;
+            if (ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, curMesh, curObjLow, &cache)) {
+              for (char& ch : curObjLow) {
+                if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+              }
+            }
+            g_compVanillaMesh[comp] = VanillaMeshMemo{curPkgLow, curObjLow};
+          }
+        }
+      }
       auto mit = oldObjMeta.find(curMesh);
       if (mit != oldObjMeta.end()) {
         snap.swapMesh = true;
         snap.meshOrigPkgPathLower = mit->second.origPkgPathLower;
         snap.meshOrigObjNameLower = mit->second.origObjNameLower;
+      }
+    } else if (seh == 0 && gm.returnValue == nullptr) {
+      auto vit = g_compVanillaMesh.find(comp);
+      if (vit != g_compVanillaMesh.end() && !vit->second.pkgPathLower.empty()) {
+        snap.swapMesh = true;
+        snap.isHiddenRestore = true;
+        snap.meshOrigPkgPathLower = vit->second.pkgPathLower;
+        snap.meshOrigObjNameLower = vit->second.objNameLower;
+        hiddenRestorePaths.insert(vit->second.pkgPathLower);
       }
     }
 
@@ -3577,10 +3657,61 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
           ++result.swappedComponents;
         }
       } else if (!snap.isHiddenRestore && reloadedPkgByPath.count(snap.meshOrigPkgPathLower) == 0) {
-        clearComponentOverrideMaterials(snap.comp, pe);
-        if (setAndVerifyMesh(snap.comp, pe, 0)) {
-          g_hiddenModOnlyComps[snap.comp] = snap.meshOrigPkgPathLower;
-          ++result.swappedComponents;
+        uintptr_t fallbackMesh = 0;
+        auto vit = g_compVanillaMesh.find(snap.comp);
+        if (vit != g_compVanillaMesh.end() && !vit->second.pkgPathLower.empty()) {
+          auto vbit = newExportsByPkg.find(vit->second.pkgPathLower);
+          if (vbit != newExportsByPkg.end()) {
+            auto vnit = vbit->second.meshesByName.find(vit->second.objNameLower);
+            fallbackMesh = (vnit != vbit->second.meshesByName.end()) ? vnit->second : vbit->second.firstMesh;
+          }
+          if (fallbackMesh == 0) {
+            void* vPkg = nullptr;
+            uint32_t vSeh = 0;
+            SafeCallLoadPackageSeh(g_liveEngine.fnLoadPackage, vit->second.pkgPathLower.c_str(), &vPkg, &vSeh);
+            if (vSeh == 0 && vPkg != nullptr) {
+              uintptr_t vPkgAddr = reinterpret_cast<uintptr_t>(vPkg);
+              for (const auto& mp : meshObjs) {
+                if (mp.second == vPkgAddr) {
+                  fallbackMesh = mp.first;
+                  break;
+                }
+              }
+            }
+          }
+          if (fallbackMesh == 0) {
+            for (const auto& mp : meshObjs) {
+              auto pit = pkgByPtr.find(mp.second);
+              if (pit != pkgByPtr.end() &&
+                  ToLowerWide(pit->second.origPathWide) == vit->second.pkgPathLower) {
+                fallbackMesh = mp.first;
+                break;
+              }
+            }
+          }
+        }
+
+        if (fallbackMesh != 0) {
+          clearComponentOverrideMaterials(snap.comp, pe);
+          if (setAndVerifyMesh(snap.comp, pe, fallbackMesh)) {
+            swappedMesh = fallbackMesh;
+            swappedCompToNewMesh[snap.comp] = fallbackMesh;
+            g_hiddenModOnlyComps.erase(snap.comp);
+            ++result.swappedComponents;
+          }
+        } else {
+          bool isPrimary = IsPrimaryCharacterMeshComp(snap.comp, &cache);
+          bool isModOnly = IsModOnlyAssetPath(snap.meshOrigPkgPathLower);
+          bool hasVanillaMemo = (vit != g_compVanillaMesh.end());
+          if (isModOnly && !isPrimary && !hasVanillaMemo) {
+            clearComponentOverrideMaterials(snap.comp, pe);
+            if (setAndVerifyMesh(snap.comp, pe, 0)) {
+              g_hiddenModOnlyComps[snap.comp] = snap.meshOrigPkgPathLower;
+              ++result.swappedComponents;
+            }
+          } else {
+            LogLine("[LiveRefresh] Kept existing mesh on comp (fallback unavailable)");
+          }
         }
       }
     } else if (!snap.matSlots.empty() && hasOldOverrideMaterial(snap.comp)) {

@@ -536,6 +536,31 @@ export function ModIniDrawer({
               </button>
             </div>
 
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-[rgba(215,224,242,0.06)]">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[#ECEFF6]">{t('stackWithOthers')}</div>
+                <div className="text-[10px] text-[#9BA3B5]">{t('stackWithOthersHint')}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(mod.allowStack)}
+                onClick={async () => {
+                  await window.silverium.updateModMeta(mod.id, { allowStack: !mod.allowStack });
+                  await refreshLibrary();
+                }}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  mod.allowStack ? 'bg-[#5CC48A]' : 'bg-[#252834]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#0D0E12] transition-transform ${
+                    mod.allowStack ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                  }`}
+                />
+              </button>
+            </div>
+
             {allCharacters.length > 0 && (
               <label className="block pt-2 border-t border-[rgba(215,224,242,0.06)]">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5E6576]">

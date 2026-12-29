@@ -56,6 +56,7 @@ import {
   syncModGbControls,
   toggleMod,
   triggerLiveRefresh,
+  updateAllModsFromGb,
   updateModFromGb,
   updateModMeta,
 } from './services/modManager';
@@ -383,6 +384,7 @@ function registerIpcHandlers(): void {
           | 'name'
           | 'favorite'
           | 'locked'
+          | 'allowStack'
           | 'tags'
           | 'author'
           | 'version'
@@ -448,6 +450,11 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('mods:updateFromGb', (_e, params: { modId: string; fileId?: number }) =>
     updateModFromGb(params, (event: DownloadProgressEvent) => {
+      sendToRenderer('gb:downloadProgress', event);
+    })
+  );
+  ipcMain.handle('mods:updateAllFromGb', () =>
+    updateAllModsFromGb((event: DownloadProgressEvent) => {
       sendToRenderer('gb:downloadProgress', event);
     })
   );

@@ -577,6 +577,23 @@ function discoverOrVerifyDlss5Model(cfg?: SilveriumConfig): {
   }
 
   if (IS_WINDOWS) {
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    const sys32Dir = path.join(sysRoot, 'System32');
+    candidates.push(path.join(sys32Dir, 'nvngx_dlssnr.dll'));
+
+    const driverStoreRepo = path.join(sys32Dir, 'DriverStore', 'FileRepository');
+    try {
+      if (fs.existsSync(driverStoreRepo)) {
+        for (const entry of fs.readdirSync(driverStoreRepo, { withFileTypes: true })) {
+          if (!entry.isDirectory() || !entry.name.toLowerCase().startsWith('nv_disp')) continue;
+          const cand = path.join(driverStoreRepo, entry.name, 'nvngx_dlssnr.dll');
+          if (fs.existsSync(cand)) candidates.push(cand);
+        }
+      }
+    } catch {
+      // ignore unreadable DriverStore entries
+    }
+
     const ngxModelsDir = path.join(
       process.env.ProgramData || 'C:\\ProgramData',
       'NVIDIA',
@@ -739,8 +756,9 @@ export function isLikelyReshadePresetIni(filePath: string): boolean {
   }
 }
 
-function ensureBuiltInPresets(): GraphicsPresetItem[] {
-  const presetsDir = getPresetsVaultDir();
+export function ensureBuiltInPresets(presetsDirOverride?: string): GraphicsPresetItem[] {
+  const presetsDir = presetsDirOverride || getPresetsVaultDir();
+  ensureDirSync(presetsDir);
 
   // Remove obsolete legacy built-in preset .ini files so they do not appear as duplicate custom entries.
   for (const legacyName of Object.keys(LEGACY_PRESET_FILE_MAP)) {
@@ -757,8 +775,23 @@ function ensureBuiltInPresets(): GraphicsPresetItem[] {
 
   for (const spec of BUILTIN_RESHADE_PRESETS) {
     const target = path.join(presetsDir, spec.fileName);
-    // Keep built-in preset .ini definitions synced to the latest shader techniques
-    fs.writeFileSync(target, spec.iniBody, 'utf-8');
+    let shouldWrite = !fs.existsSync(target);
+    if (!shouldWrite) {
+      try {
+        const existing = fs.readFileSync(target, 'utf-8');
+        if (
+          !existing.trim() ||
+          /(?:^|[,=])\s*(?:AMD_)?CAS@CAS\.fx/i.test(existing)
+        ) {
+          shouldWrite = true;
+        }
+      } catch {
+        shouldWrite = true;
+      }
+    }
+    if (shouldWrite) {
+      fs.writeFileSync(target, spec.iniBody, 'utf-8');
+    }
   }
 
   const builtInMap = new Map(BUILTIN_RESHADE_PRESETS.map((p) => [p.fileName.toLowerCase(), p]));
@@ -876,7 +909,10 @@ async function fetchBufferWithProgress(
   onProgress?: (pct: number) => void
 ): Promise<Buffer> {
   const res = await fetch(url, {
-    headers: { 'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}` },
+    headers: {
+      'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}`,
+      'Accept-Encoding': 'identity',
+    },
     redirect: 'follow',
     signal: AbortSignal.timeout(90000),
   });
@@ -891,19 +927,19 @@ async function fetchBufferWithProgress(
   }
 
   const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Buffer[] = [];
   let received = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (value) {
-      chunks.push(value);
+    if (value && value.byteLength > 0) {
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
       received += value.byteLength;
       onProgress?.(Math.min(99, Math.round((received / total) * 100)));
     }
   }
   onProgress?.(100);
-  return Buffer.concat(chunks);
+  return Buffer.concat(chunks, received);
 }
 
 function setIniKeyValues(
@@ -968,15 +1004,77 @@ function setIniKeyValues(
   return lines.join('\r\n');
 }
 
+export function stripObsoleteIniKeys(
+  rawIni: string,
+  keysBySection: Record<string, string[]>
+): string {
+  const lowered: Record<string, Set<string>> = {};
+  for (const [sec, keys] of Object.entries(keysBySection)) {
+    lowered[sec.toLowerCase()] = new Set(keys.map((k) => k.toLowerCase()));
+  }
+  const lines = rawIni.split(/\r?\n/);
+  const out: string[] = [];
+  let currentSec = '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      currentSec = trimmed.slice(1, -1).trim().toLowerCase();
+      out.push(line);
+      continue;
+    }
+    const dropSet = lowered[currentSec];
+    if (dropSet && !trimmed.startsWith(';')) {
+      const eq = trimmed.indexOf('=');
+      if (eq !== -1) {
+        const key = trimmed.slice(0, eq).trim().toLowerCase();
+        if (dropSet.has(key)) continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\r\n');
+}
+
+export function parseDlssNrFromIni(rawIni: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const lines = rawIni.split(/\r?\n/);
+  let inSection = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      inSection = trimmed.slice(1, -1).trim().toLowerCase() === 'dlssnr';
+      continue;
+    }
+    if (!inSection || !trimmed || trimmed.startsWith(';')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim().toLowerCase();
+    const val = trimmed.slice(eq + 1).trim();
+    out[key] = val;
+  }
+  return out;
+}
+
+export interface BuildOptiScalerIniOptions {
+  writeDlss5Preset?: boolean;
+  writeDlss5Style?: boolean;
+  forceDlss5Init?: boolean;
+}
+
 export function buildOptiScalerIni(
   templateIni: string,
-  settings: GraphicsEnhancerConfig
+  settings: GraphicsEnhancerConfig,
+  options?: BuildOptiScalerIniOptions
 ): string {
   const variant: OptiScalerVariant = settings.optiscalerVariant || 'standard';
   const isDlss5 = variant === 'dlss5-presr';
   const effectiveBackend = isDlss5 ? 'dlss' : settings.upscalerBackend;
   // For 'dlss' (RTX Neural / DLSS Passthrough), disable dxgi spoofing so RTX hardware DLSS runs natively.
   const effectiveSpoof = effectiveBackend === 'dlss' ? 'false' : settings.dxgiSpoofing;
+
+  const cleanedTemplate = stripObsoleteIniKeys(templateIni, {
+    DlssNr: ['RunBeforeSR'],
+  });
 
   const patches: Record<string, Record<string, string>> = {
     Upscalers: {
@@ -1002,32 +1100,102 @@ export function buildOptiScalerIni(
   };
 
   if (isDlss5) {
-    const preset: Dlss5PreSrPreset = settings.dlss5Preset || 'quality';
-    const style: Dlss5Style = settings.dlss5Style || 'natural';
-    const passes = settings.dlss5Passes || 1;
-    const styleCode = style === 'default' ? '0' : style === 'cinematic' ? '2' : '1';
-    const cacheInterval = preset === 'x8' ? '8' : preset === 'performance' ? '2' : '1';
-    const workingScale = preset === 'x8' ? '0.50' : '0.67';
-
-    patches.DlssNr = {
-      Enabled: 'true',
-      PreSr: 'true',
-      RunBeforeSR: 'true',
-      CacheEnabled: 'true',
-      CacheInterval: cacheInterval,
-      WorkingScale: workingScale,
-      JbuUpsample: 'true',
-      CacheRefreshBlend: '1.0',
-      WhitePointSource: '3',
-      Style: styleCode,
-      Passes: String(passes),
+    patches.Log = {
+      LogToFile: 'true',
+      LogLevel: '2',
     };
+
+    const existingDlssNr = parseDlssNrFromIni(cleanedTemplate);
+    const alreadyInitialized = (existingDlssNr.enabled || '').toLowerCase() === 'true';
+    const compareKey =
+      settings.reshadeEnabled && (settings.effectToggleKey || 'F6') === 'F6' ? '119' : '117';
+
+    const shouldWritePreset =
+      !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Preset);
+    const shouldWriteStyle =
+      !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Style);
+
+    const dlssNrPatch: Record<string, string> = {
+      Enabled: 'true',
+      CompareKey: compareKey,
+      // Workaround for Skynizz/optiscaler-dlss5 use-after-free in DlssNrEditCache_Dx12::_exposure:
+      // AutoFollowsGameExposure defaults to true and caches Silver Palace's raw un-AddRef'd
+      // ExposureTexture, crashing in ModelMotion -> Accumulate -> Pass -> MakeSrv during scene
+      // teardown at ~80% loading. ScanExposure probes 64+ UAV candidates during transitions.
+      AutoFollowsGameExposure: 'false',
+      ScanExposure: 'false',
+    };
+
+    if (shouldWritePreset) {
+      const preset: Dlss5PreSrPreset = settings.dlss5Preset || 'quality';
+      const isX8 = preset === 'x8';
+      const isPerf = preset === 'performance';
+      // Exact 1:1 mapping from Skynizz/optiscaler-dlss5 OptiScaler/dlssnr/DlssNr_Menu.cpp.
+      Object.assign(dlssNrPatch, {
+        PreSr: 'true',
+        PreSrReduced: isX8 ? 'true' : 'false',
+        CacheEnabled: 'true',
+        CacheInterval: isX8 ? '8' : isPerf ? '2' : '1',
+        CacheAdaptive: isX8 || isPerf ? 'true' : 'false',
+        WorkingScale: isX8 ? '0.50' : '0.67',
+        JbuUpsample: 'true',
+        CacheRefreshBlend: '1.0',
+        CacheAsync: 'false',
+        CacheFingerprint: isX8 ? 'false' : 'true',
+        CacheSurfaceFill: isX8 ? 'false' : 'true',
+        CacheAntiPop: isX8 ? 'false' : 'true',
+        Transfer: '1',
+        WhitePointSource: '3',
+      });
+    } else if ((existingDlssNr.whitepointsource || '').trim() === '1') {
+      dlssNrPatch.WhitePointSource = '3';
+    }
+
+    if (shouldWriteStyle) {
+      const style: Dlss5Style = settings.dlss5Style || 'natural';
+      const passes = settings.dlss5Passes || 1;
+      const styleCode = style === 'default' ? '0' : style === 'cinematic' ? '2' : '1';
+      dlssNrPatch.Style = styleCode;
+      dlssNrPatch.Passes = String(passes);
+    }
+
+    patches.DlssNr = dlssNrPatch;
   }
 
-  return setIniKeyValues(templateIni, patches);
+  return setIniKeyValues(cleanedTemplate, patches);
 }
 
-export function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
+export interface BuildReshadeIniOptions {
+  writePresetPath?: boolean;
+  writeToggleKey?: boolean;
+}
+
+function readIniKeyValue(rawIni: string, sectionName: string, keyName: string): string | undefined {
+  const targetSec = sectionName.toLowerCase();
+  const targetKey = keyName.toLowerCase();
+  let currentSec = '';
+  for (const line of rawIni.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith(';')) continue;
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      currentSec = trimmed.slice(1, -1).trim().toLowerCase();
+      continue;
+    }
+    if (currentSec !== targetSec) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    if (trimmed.slice(0, eq).trim().toLowerCase() === targetKey) {
+      return trimmed.slice(eq + 1).trim();
+    }
+  }
+  return undefined;
+}
+
+export function buildReshadeIni(
+  settings: GraphicsEnhancerConfig,
+  existingIni?: string,
+  options?: BuildReshadeIniOptions
+): string {
   const toggleVk =
     settings.effectToggleKey === 'ScrollLock'
       ? '145'
@@ -1035,27 +1203,65 @@ export function buildReshadeIni(settings: GraphicsEnhancerConfig): string {
         ? '35'
         : '117';
 
-  return [
-    '[ADDON]',
-    'AddonPath=.\\reshade-shaders\\Addons',
-    '',
-    '[GENERAL]',
-    'EffectSearchPaths=.\\reshade-shaders\\Shaders\\**',
-    'TextureSearchPaths=.\\reshade-shaders\\Textures\\**',
-    `PresetPath=.\\SilveriumPresets\\${settings.activePresetFile}`,
-    'PerformanceMode=0',
-    'SkipLoadingDisabledEffects=0',
-    'ShowClock=0',
-    'ShowFPS=0',
-    'TutorialProgress=4',
-    '',
-    '[INPUT]',
-    'ForceShortcutModifiers=1',
-    'KeyOverlay=36,0,0,0',
-    `KeyEffects=${toggleVk},0,0,0`,
-    'InputProcessing=2',
-    '',
-  ].join('\r\n');
+  if (!existingIni || !existingIni.trim()) {
+    return [
+      '[ADDON]',
+      'AddonPath=.\\reshade-shaders\\Addons',
+      '',
+      '[GENERAL]',
+      'EffectSearchPaths=.\\reshade-shaders\\Shaders\\**',
+      'TextureSearchPaths=.\\reshade-shaders\\Textures\\**',
+      `PresetPath=.\\SilveriumPresets\\${settings.activePresetFile}`,
+      'PerformanceMode=0',
+      'SkipLoadingDisabledEffects=0',
+      'ShowClock=0',
+      'ShowFPS=0',
+      'TutorialProgress=4',
+      '',
+      '[INPUT]',
+      'ForceShortcutModifiers=1',
+      'KeyOverlay=36,0,0,0',
+      `KeyEffects=${toggleVk},0,0,0`,
+      'InputProcessing=2',
+      '',
+      '[OVERLAY]',
+      'AutoSavePreset=1',
+      '',
+    ].join('\r\n');
+  }
+
+  const existingPresetPath = readIniKeyValue(existingIni, 'GENERAL', 'PresetPath');
+  const existingKeyEffects = readIniKeyValue(existingIni, 'INPUT', 'KeyEffects');
+
+  const generalPatch: Record<string, string> = {
+    EffectSearchPaths: '.\\reshade-shaders\\Shaders\\**',
+    TextureSearchPaths: '.\\reshade-shaders\\Textures\\**',
+  };
+  const shouldWritePresetPath =
+    options?.writePresetPath === true || !existingPresetPath;
+  if (shouldWritePresetPath) {
+    generalPatch.PresetPath = `.\\SilveriumPresets\\${settings.activePresetFile}`;
+  }
+
+  const patches: Record<string, Record<string, string>> = {
+    ADDON: {
+      AddonPath: '.\\reshade-shaders\\Addons',
+    },
+    GENERAL: generalPatch,
+    OVERLAY: {
+      AutoSavePreset: '1',
+    },
+  };
+
+  const shouldWriteToggleKey =
+    options?.writeToggleKey === true || !existingKeyEffects;
+  if (shouldWriteToggleKey) {
+    patches.INPUT = {
+      KeyEffects: `${toggleVk},0,0,0`,
+    };
+  }
+
+  return setIniKeyValues(existingIni, patches);
 }
 
 async function resolveGitHubReleaseAsset(
@@ -1291,6 +1497,19 @@ async function downloadDlss5OptiScalerToVault(
     const packageRoot = path.dirname(optiDll);
     const vaultDir = getDlss5VaultDir();
     const filesDir = path.join(vaultDir, 'files');
+
+    // Preserve user-edited OptiScaler.ini across DLSS 5 updates (matches upstream README behavior).
+    const existingIniPath = path.join(filesDir, 'OptiScaler.ini');
+    let preservedIni: string | null = null;
+    if (fs.existsSync(existingIniPath)) {
+      try {
+        const txt = fs.readFileSync(existingIniPath, 'utf-8');
+        if (/^\s*\[DlssNr\]\s*$/m.test(txt)) preservedIni = txt;
+      } catch {
+        preservedIni = null;
+      }
+    }
+
     if (fs.existsSync(filesDir)) {
       fs.rmSync(filesDir, { recursive: true, force: true });
     }
@@ -1298,13 +1517,28 @@ async function downloadDlss5OptiScalerToVault(
 
     fs.copyFileSync(optiDll, path.join(filesDir, 'OptiScaler.asi'));
 
-    const forwarder = path.join(packageRoot, 'nvngx.dll_dlssnr.dll');
-    if (fs.existsSync(forwarder)) {
-      fs.copyFileSync(forwarder, path.join(filesDir, 'nvngx.dll_dlssnr.dll'));
+    const optiDllBase = path.basename(optiDll).toLowerCase();
+    for (const entry of fs.readdirSync(packageRoot, { withFileTypes: true })) {
+      const lower = entry.name.toLowerCase();
+      if (
+        lower === optiDllBase ||
+        lower.endsWith('.bat') ||
+        lower.endsWith('.cmd') ||
+        lower.endsWith('.sh') ||
+        lower === 'version.dll' ||
+        lower === 'winmm.dll' ||
+        lower === 'dxgi.dll'
+      ) {
+        continue;
+      }
+      fs.cpSync(path.join(packageRoot, entry.name), path.join(filesDir, entry.name), {
+        recursive: true,
+        force: true,
+      });
     }
-    const iniTpl = path.join(packageRoot, 'OptiScaler.ini');
-    if (fs.existsSync(iniTpl)) {
-      fs.copyFileSync(iniTpl, path.join(filesDir, 'OptiScaler.ini'));
+
+    if (preservedIni !== null) {
+      fs.writeFileSync(existingIniPath, preservedIni, 'utf-8');
     }
 
     fs.writeFileSync(
@@ -1366,29 +1600,55 @@ async function downloadShaderPacksIntoVault(
   ensureDirSync(path.join(shadersDest, 'Shaders'));
   ensureDirSync(path.join(shadersDest, 'Textures'));
 
-  const spanPerPack = Math.max(6, Math.floor(54 / SHADER_PACK_SOURCES.length));
-  for (let i = 0; i < SHADER_PACK_SOURCES.length; i++) {
-    const pack = SHADER_PACK_SOURCES[i];
-    const basePct = 42 + i * spanPerPack;
-    try {
-      const zipPath = path.join(tmpRoot, `${pack.id}.zip`);
-      const buf = await fetchBufferWithProgress(pack.url, (pct) => {
+  onProgress?.({
+    component: 'reshade',
+    stage: `Downloading ${SHADER_PACK_SOURCES.length} shader packs...`,
+    percent: 45,
+  });
+
+  // Download all shader packs in parallel for speed.
+  let finishedDownloads = 0;
+  const downloaded = await Promise.all(
+    SHADER_PACK_SOURCES.map(async (pack) => {
+      try {
+        const zipPath = path.join(tmpRoot, `${pack.id}.zip`);
+        const buf = await fetchBufferWithProgress(pack.url);
+        fs.writeFileSync(zipPath, buf);
+        finishedDownloads += 1;
         onProgress?.({
           component: 'reshade',
-          stage: `Downloading ${pack.label}...`,
-          percent: Math.min(98, basePct + Math.round(pct * ((spanPerPack - 1) / 100))),
+          stage: `Downloaded ${pack.label} (${finishedDownloads}/${SHADER_PACK_SOURCES.length})...`,
+          percent: Math.min(
+            82,
+            45 + Math.round((finishedDownloads / SHADER_PACK_SOURCES.length) * 35)
+          ),
         });
-      });
-      fs.writeFileSync(zipPath, buf);
+        return { pack, zipPath };
+      } catch {
+        finishedDownloads += 1;
+        return null;
+      }
+    })
+  );
 
-      const unpackDir = path.join(tmpRoot, `unpack-${pack.id}`);
-      await extractWith7z(zipPath, unpackDir);
+  // Extract and merge strictly in SHADER_PACK_SOURCES order so core-slim lands last.
+  for (let i = 0; i < downloaded.length; i++) {
+    const entry = downloaded[i];
+    if (!entry) continue;
+    try {
+      const unpackDir = path.join(tmpRoot, `unpack-${entry.pack.id}`);
+      await extractWith7z(entry.zipPath, unpackDir);
       mergeExtractedShadersIntoVault(unpackDir, shadersDest, {
-        subfolder: pack.subfolder,
-        excludeFiles: pack.excludeFiles,
+        subfolder: entry.pack.subfolder,
+        excludeFiles: entry.pack.excludeFiles,
+      });
+      onProgress?.({
+        component: 'reshade',
+        stage: `Installing ${entry.pack.label}...`,
+        percent: Math.min(98, 82 + Math.round(((i + 1) / downloaded.length) * 16)),
       });
     } catch {
-      // Continue installing remaining packs even if one GitHub mirror blips
+      // Continue installing remaining packs even if one archive fails
     }
   }
 
@@ -1994,10 +2254,59 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
     ...(cfg.graphics || {}),
   };
   const migratedPreset = migratePresetFileName(rawSettings.activePresetFile);
-  const settings: GraphicsEnhancerConfig = {
+  let settings: GraphicsEnhancerConfig = {
     ...rawSettings,
     activePresetFile: migratedPreset,
   };
+
+  if (settings.optiscalerVariant === 'dlss5-presr' && cfg.win64PluginsPath) {
+    const liveIniPath = path.join(cfg.win64PluginsPath, 'OptiScaler.ini');
+    if (fs.existsSync(liveIniPath)) {
+      try {
+        const liveNr = parseDlssNrFromIni(fs.readFileSync(liveIniPath, 'utf-8'));
+        const next: GraphicsEnhancerConfig = { ...settings };
+        if (liveNr.cacheinterval === '8' || liveNr.presrreduced?.toLowerCase() === 'true') {
+          next.dlss5Preset = 'x8';
+        } else if (liveNr.cacheinterval === '2') {
+          next.dlss5Preset = 'performance';
+        } else if (liveNr.cacheinterval === '1') {
+          next.dlss5Preset = 'quality';
+        }
+        if (liveNr.style === '0') next.dlss5Style = 'default';
+        else if (liveNr.style === '1') next.dlss5Style = 'natural';
+        else if (liveNr.style === '2') next.dlss5Style = 'cinematic';
+        const parsedPasses = Number.parseInt(liveNr.passes || '', 10);
+        if (parsedPasses === 1 || parsedPasses === 2 || parsedPasses === 3) {
+          next.dlss5Passes = parsedPasses;
+        }
+        settings = next;
+      } catch {
+        // ignore unreadable live ini
+      }
+    }
+  }
+
+  if (settings.reshadeEnabled && cfg.win64PluginsPath) {
+    const liveReshadeIniPath = path.join(cfg.win64PluginsPath, 'ReShade.ini');
+    if (fs.existsSync(liveReshadeIniPath)) {
+      try {
+        const liveIni = fs.readFileSync(liveReshadeIniPath, 'utf-8');
+        const presetPathVal = readIniKeyValue(liveIni, 'GENERAL', 'PresetPath');
+        if (presetPathVal && /silveriumpresets[\\/]/i.test(presetPathVal)) {
+          const baseName = path.basename(presetPathVal.replace(/\\/g, '/'));
+          if (baseName.toLowerCase().endsWith('.ini')) {
+            const win64PresetPath = path.join(cfg.win64PluginsPath, 'SilveriumPresets', baseName);
+            const vaultPresetPath = path.join(getPresetsVaultDir(), baseName);
+            if (fs.existsSync(win64PresetPath) || fs.existsSync(vaultPresetPath)) {
+              settings = { ...settings, activePresetFile: baseName };
+            }
+          }
+        }
+      } catch {
+        // ignore unreadable live ReShade.ini
+      }
+    }
+  }
 
   const optiVault = getOptiVaultDir();
   const optiFilesDir = path.join(optiVault, 'files');
@@ -2080,10 +2389,80 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
   };
 }
 
+export function persistLiveReshadeFilesSync(
+  win64Dir: string,
+  presetsVaultDir: string,
+  reshadeVaultDir: string
+): void {
+  const livePresetsDir = path.join(win64Dir, 'SilveriumPresets');
+  if (fs.existsSync(livePresetsDir)) {
+    ensureDirSync(presetsVaultDir);
+    for (const entry of fs.readdirSync(livePresetsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.ini')) continue;
+      const src = path.join(livePresetsDir, entry.name);
+      try {
+        const stat = fs.statSync(src);
+        if (stat.size <= 0) continue;
+        fs.copyFileSync(src, path.join(presetsVaultDir, entry.name));
+      } catch {
+        // skip locked or unreadable preset
+      }
+    }
+  }
+
+  const liveReshadeIni = path.join(win64Dir, 'ReShade.ini');
+  if (fs.existsSync(liveReshadeIni)) {
+    try {
+      const txt = fs.readFileSync(liveReshadeIni, 'utf-8');
+      if (/^\s*\[GENERAL\]\s*$/im.test(txt)) {
+        ensureDirSync(reshadeVaultDir);
+        fs.writeFileSync(path.join(reshadeVaultDir, 'ReShade.ini'), txt, 'utf-8');
+      }
+    } catch {
+      // skip unreadable ReShade.ini
+    }
+  }
+}
+
+function persistLiveGraphicsInisToVaultSync(
+  win64Dir: string,
+  settings: GraphicsEnhancerConfig
+): void {
+  try {
+    const liveOptiIni = path.join(win64Dir, 'OptiScaler.ini');
+    if (fs.existsSync(liveOptiIni)) {
+      const txt = fs.readFileSync(liveOptiIni, 'utf-8');
+      const liveHasDlssNr = /^\s*\[DlssNr\]\s*$/m.test(txt);
+      const targetVaultFiles = path.join(
+        liveHasDlssNr ? getDlss5VaultDir() : getOptiVaultDir(),
+        'files'
+      );
+      if (fs.existsSync(targetVaultFiles)) {
+        fs.writeFileSync(path.join(targetVaultFiles, 'OptiScaler.ini'), txt, 'utf-8');
+      }
+    }
+
+    const isDlss5 = settings.optiscalerVariant === 'dlss5-presr';
+    const activeOptiFiles = path.join(
+      isDlss5 ? getDlss5VaultDir() : getOptiVaultDir(),
+      'files'
+    );
+    const liveFakeNv = path.join(win64Dir, 'fakenvapi.ini');
+    if (fs.existsSync(liveFakeNv) && fs.existsSync(activeOptiFiles)) {
+      fs.copyFileSync(liveFakeNv, path.join(activeOptiFiles, 'fakenvapi.ini'));
+    }
+
+    persistLiveReshadeFilesSync(win64Dir, getPresetsVaultDir(), getReshadeVaultDir());
+  } catch {
+    // non-fatal best-effort settings persist-back
+  }
+}
+
 export async function syncGraphicsStackForMode(
   mode: ModdingMode,
   cfgInput?: SilveriumConfig,
-  onProgress?: (event: GraphicsInstallProgress) => void
+  onProgress?: (event: GraphicsInstallProgress) => void,
+  syncOptions?: BuildOptiScalerIniOptions & BuildReshadeIniOptions
 ): Promise<{ ok: boolean; error?: string }> {
   const cfg = cfgInput || loadConfig();
   if (!cfg.win64PluginsPath) {
@@ -2099,37 +2478,11 @@ export async function syncGraphicsStackForMode(
     activePresetFile: migratePresetFileName(rawSettings.activePresetFile),
   };
 
-  // Always preserve any user-supplied nvngx_dlssnr.dll before cleaning Win64.
+  // Always preserve user-supplied nvngx_dlssnr.dll and in-game INI tweaks BEFORE cleaning or re-staging Win64.
   backupWin64Dlss5ModelToVaultSync(cfg.win64PluginsPath);
+  persistLiveGraphicsInisToVaultSync(cfg.win64PluginsPath, settings);
 
   if (mode === 'safe' || (!settings.optiscalerEnabled && !settings.reshadeEnabled)) {
-    // Persist user in-game tweaks from OptiScaler.ini / fakenvapi.ini / active preset back to vault before cleanup
-    try {
-      const isDlss5 = settings.optiscalerVariant === 'dlss5-presr';
-      const optiFiles = path.join(
-        isDlss5 ? getDlss5VaultDir() : getOptiVaultDir(),
-        'files'
-      );
-      for (const iniName of ['OptiScaler.ini', 'fakenvapi.ini']) {
-        const liveIni = path.join(cfg.win64PluginsPath, iniName);
-        if (fs.existsSync(liveIni) && fs.existsSync(optiFiles)) {
-          fs.copyFileSync(liveIni, path.join(optiFiles, iniName));
-        }
-      }
-      if (settings.activePresetFile) {
-        const livePreset = path.join(
-          cfg.win64PluginsPath,
-          'SilveriumPresets',
-          settings.activePresetFile
-        );
-        if (fs.existsSync(livePreset)) {
-          fs.copyFileSync(livePreset, path.join(getPresetsVaultDir(), settings.activePresetFile));
-        }
-      }
-    } catch {
-      // non-fatal best-effort settings persist-back
-    }
-
     const hasAnyOnDisk = MANAGED_WIN64_GRAPHICS_PATHS.some((rel) =>
       fs.existsSync(path.join(cfg.win64PluginsPath, rel))
     );
@@ -2190,7 +2543,11 @@ export async function syncGraphicsStackForMode(
       const rawTemplate = fs.existsSync(templatePath)
         ? fs.readFileSync(templatePath, 'utf-8')
         : '';
-      fs.writeFileSync(templatePath, buildOptiScalerIni(rawTemplate, settings), 'utf-8');
+      fs.writeFileSync(
+        templatePath,
+        buildOptiScalerIni(rawTemplate, settings, syncOptions),
+        'utf-8'
+      );
     }
 
     if (settings.reshadeEnabled) {
@@ -2222,7 +2579,15 @@ export async function syncGraphicsStackForMode(
         recursive: true,
         force: true,
       });
-      fs.writeFileSync(path.join(stageDir, 'ReShade.ini'), buildReshadeIni(settings), 'utf-8');
+      const vaultReshadeIniPath = path.join(reshadeVault, 'ReShade.ini');
+      const existingReshadeIni = fs.existsSync(vaultReshadeIniPath)
+        ? fs.readFileSync(vaultReshadeIniPath, 'utf-8')
+        : undefined;
+      fs.writeFileSync(
+        path.join(stageDir, 'ReShade.ini'),
+        buildReshadeIni(settings, existingReshadeIni, syncOptions),
+        'utf-8'
+      );
     }
 
     onProgress?.({
@@ -2361,7 +2726,17 @@ export async function applyGraphicsSettings(
     }
 
     const mode = updatedCfg.moddingMode || 'hybrid';
-    const res = await syncGraphicsStackForMode(mode, updatedCfg, onProgress);
+    const syncOptions: BuildOptiScalerIniOptions & BuildReshadeIniOptions = {
+      writeDlss5Preset:
+        patch.dlss5Preset !== undefined || patch.optiscalerVariant === 'dlss5-presr',
+      writeDlss5Style:
+        patch.dlss5Style !== undefined ||
+        patch.dlss5Passes !== undefined ||
+        patch.optiscalerVariant === 'dlss5-presr',
+      writePresetPath: patch.activePresetFile !== undefined,
+      writeToggleKey: patch.effectToggleKey !== undefined,
+    };
+    const res = await syncGraphicsStackForMode(mode, updatedCfg, onProgress, syncOptions);
     return {
       ok: res.ok,
       status: getGraphicsStatus(updatedCfg),

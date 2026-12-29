@@ -91,8 +91,10 @@ export interface AppContextValue {
   closeModDetailModal: () => void;
   checkingModUpdates: boolean;
   updatingModIds: Record<string, boolean>;
+  updatingAllMods: boolean;
   handleCheckModUpdates: (force?: boolean) => Promise<void>;
   handleUpdateInstalledMod: (modId: string, fileId?: number) => Promise<void>;
+  handleUpdateAllMods: () => Promise<void>;
   overlayPreviewOpen: boolean;
   setOverlayPreviewOpen: (open: boolean) => void;
   toasts: ToastMessage[];
@@ -139,6 +141,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [detailModalTarget, setDetailModalTarget] = useState<ModDetailModalTarget | null>(null);
   const [checkingModUpdates, setCheckingModUpdates] = useState(false);
   const [updatingModIds, setUpdatingModIds] = useState<Record<string, boolean>>({});
+  const [updatingAllMods, setUpdatingAllMods] = useState(false);
   const [overlayPreviewOpen, setOverlayPreviewOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -541,6 +544,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [applySnapshot, notify]
   );
 
+  const handleUpdateAllMods = useCallback(async () => {
+    if (!window.silverium?.updateAllModsFromGb || updatingAllMods) return;
+    const targets = modsRef.current.filter((m) => Boolean(m.updateAvailable && m.gbModId));
+    if (targets.length === 0) return;
+
+    setUpdatingAllMods(true);
+    setUpdatingModIds((prev) => {
+      const next = { ...prev };
+      for (const m of targets) next[m.id] = true;
+      return next;
+    });
+
+    try {
+      const res = await window.silverium.updateAllModsFromGb();
+      if (res?.snapshot) applySnapshot(res.snapshot);
+      if (res.failed.length === 0) {
+        notify(
+          `Updated ${res.updated} mod${res.updated === 1 ? '' : 's'}.`,
+          'success'
+        );
+      } else {
+        notify(
+          `Updated ${res.updated} mod${res.updated === 1 ? '' : 's'}, ${res.failed.length} failed (${res.failed[0].name}).`,
+          'warning'
+        );
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Failed to update mods.',
+        'error'
+      );
+    } finally {
+      setUpdatingAllMods(false);
+      setUpdatingModIds((prev) => {
+        const next = { ...prev };
+        for (const m of targets) delete next[m.id];
+        return next;
+      });
+    }
+  }, [applySnapshot, notify, updatingAllMods]);
+
   // Register screenshot/automation view switcher
   useEffect(() => {
     const virtualShowcaseMod: ModItem = {
@@ -781,8 +825,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       closeModDetailModal,
       checkingModUpdates,
       updatingModIds,
+      updatingAllMods,
       handleCheckModUpdates,
       handleUpdateInstalledMod,
+      handleUpdateAllMods,
       overlayPreviewOpen,
       setOverlayPreviewOpen,
       toasts,
@@ -827,8 +873,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       closeModDetailModal,
       checkingModUpdates,
       updatingModIds,
+      updatingAllMods,
       handleCheckModUpdates,
       handleUpdateInstalledMod,
+      handleUpdateAllMods,
       overlayPreviewOpen,
       toasts,
       dismissToast,

@@ -84,6 +84,7 @@ const api: SilveriumAPI = {
   getInstalledModOverview: (modId) => ipcRenderer.invoke('mods:getOverview', modId),
   checkModUpdates: (options) => ipcRenderer.invoke('mods:checkUpdates', options),
   updateModFromGb: (params) => ipcRenderer.invoke('mods:updateFromGb', params),
+  updateAllModsFromGb: () => ipcRenderer.invoke('mods:updateAllFromGb'),
 
   // Cloud DB, App Updater & UE5 Engine tweaks
   syncCloudDb: () => ipcRenderer.invoke('cloud:syncDb'),

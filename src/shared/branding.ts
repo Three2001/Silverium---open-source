@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.3.1',
+  version: '2.3.2',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,18 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.2',
+    date: '2026-12-28',
+    title: 'DLSS 5 & ReShade Save Fixes, Live-Swap Stability, .PAK Stacking, Update All & Faster Downloads',
+    highlights: [
+      'DLSS 5 80% Loading Crash Fix & Save Persistence: Writes AutoFollowsGameExposure=false and ScanExposure=false in [DlssNr] and upgrades legacy WhitePointSource=1 to 3 to avoid the Skynizz/optiscaler-dlss5 exposure use-after-free crash during scene teardown. Maps exact upstream Pre-SR keys (PreSrReduced=true on x8, strips obsolete RunBeforeSR, avoids F6 ReShade compare-key clash), preserves in-game OptiScaler Save INI tweaks, warns when nvngx_dlssnr.dll is missing, and adds an Open OptiScaler.ini shortcut.',
+      'ReShade In-Game Save Fix: Backs up every edited .ini preset inside SilveriumPresets plus ReShade.ini before syncing, merges ReShade.ini in place so [OVERLAY] layout, ShowFPS, PerformanceMode, and custom hotkeys survive syncs, and stops ensureBuiltInPresets from overwriting customized built-in presets.',
+      'Live Swap Invisible-Character Fix (SilveriumRuntime.asi v2.2.0-studio): Remembers each component vanilla /Game/ mesh before swaps, restores it or keeps the current mesh visible instead of setting primary character meshes to null, clears pending late-material timers at swap start, and skips renaming mod UI widget textures under /Game/Mods/.../(Pictures|UI|Widget|Icons|HUD)/.',
+      'Same-Character .PAK Stacking: Reads .utoc IoStore chunk IDs (skipping type 6 directory index chunks) so non-overlapping mods on the same character (such as appearance plus VFX) stay enabled together without false conflict badges. Adds a per-mod Stack with other mods switch in Mod Inspector and a Stack Together button in the Clash Inspector.',
+      'One-Click Update All & Faster Downloads: Adds an Update All button in the Mods bar and Tools menu (3 concurrent downloads), parallel multi-range HTTP downloads with stall timeouts and single-stream fallback, parallel ReShade shader-pack and GameBanana index fetches, and instant same-drive directory moves on install and update.',
+    ],
+  },
   {
     version: '2.3.1',
     date: '2026-12-26',

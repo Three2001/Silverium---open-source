@@ -134,12 +134,49 @@ test('mergeExtractedShadersIntoVault preserves subfolders, filters excludes, and
   });
 });
 
-test('buildOptiScalerIni writes DlssNr Pre-SR keys for quality, performance, and x8 presets', () => {
-  const baseTemplate = '[Upscalers]\r\nDx12Upscaler=auto\r\n[Spoofing]\r\nDxgi=auto\r\n';
-  for (const [preset, expectedInterval, expectedScale] of [
-    ['quality', '1', '0.67'],
-    ['performance', '2', '0.67'],
-    ['x8', '8', '0.50'],
+test('buildOptiScalerIni writes exact Skynizz/optiscaler-dlss5 keys and strips obsolete RunBeforeSR', () => {
+  const baseTemplate =
+    '[Upscalers]\r\nDx12Upscaler=auto\r\n[Spoofing]\r\nDxgi=auto\r\n[DlssNr]\r\nRunBeforeSR=true\r\n';
+  for (const [preset, expected] of [
+    [
+      'quality',
+      {
+        PreSr: 'true',
+        PreSrReduced: 'false',
+        CacheInterval: '1',
+        CacheAdaptive: 'false',
+        WorkingScale: '0.67',
+        CacheFingerprint: 'true',
+        CacheSurfaceFill: 'true',
+        CacheAntiPop: 'true',
+      },
+    ],
+    [
+      'performance',
+      {
+        PreSr: 'true',
+        PreSrReduced: 'false',
+        CacheInterval: '2',
+        CacheAdaptive: 'true',
+        WorkingScale: '0.67',
+        CacheFingerprint: 'true',
+        CacheSurfaceFill: 'true',
+        CacheAntiPop: 'true',
+      },
+    ],
+    [
+      'x8',
+      {
+        PreSr: 'true',
+        PreSrReduced: 'true',
+        CacheInterval: '8',
+        CacheAdaptive: 'true',
+        WorkingScale: '0.50',
+        CacheFingerprint: 'false',
+        CacheSurfaceFill: 'false',
+        CacheAntiPop: 'false',
+      },
+    ],
   ]) {
     const ini = gfx.buildOptiScalerIni(baseTemplate, {
       ...gfx.DEFAULT_GRAPHICS_CONFIG,
@@ -153,18 +190,221 @@ test('buildOptiScalerIni writes DlssNr Pre-SR keys for quality, performance, and
     assert.match(ini, /^Dxgi=false$/m);
     assert.match(ini, /^\[DlssNr\]$/m);
     assert.match(ini, /^Enabled=true$/m);
-    assert.match(ini, /^PreSr=true$/m);
-    assert.match(ini, /^RunBeforeSR=true$/m);
-    assert.match(ini, new RegExp(`^CacheInterval=${expectedInterval}$`, 'm'));
-    assert.match(ini, new RegExp(`^WorkingScale=${expectedScale.replace('.', '\\.')}$`, 'm'));
+    assert.equal(/RunBeforeSR/i.test(ini), false, `${preset} must not include RunBeforeSR`);
+    for (const [k, v] of Object.entries(expected)) {
+      assert.match(ini, new RegExp(`^${k}=${v.replace('.', '\\.')}$`, 'm'), `${preset}: ${k}=${v}`);
+    }
     assert.match(ini, /^Style=1$/m);
+    assert.match(ini, /^LogToFile=true$/m);
+    assert.match(ini, /^LogLevel=2$/m);
   }
 });
 
-test('buildReshadeIni isolates ADDON AddonPath to reshade-shaders\\Addons', () => {
-  const ini = gfx.buildReshadeIni(gfx.DEFAULT_GRAPHICS_CONFIG);
-  assert.ok(ini.includes('[ADDON]'));
-  assert.ok(ini.includes('AddonPath=.\\reshade-shaders\\Addons'));
+test('buildOptiScalerIni avoids F6 clash with ReShade and preserves in-game Save INI edits', () => {
+  const base = '[Upscalers]\r\nDx12Upscaler=auto\r\n';
+  const withReshadeF6 = gfx.buildOptiScalerIni(base, {
+    ...gfx.DEFAULT_GRAPHICS_CONFIG,
+    optiscalerEnabled: true,
+    optiscalerVariant: 'dlss5-presr',
+    reshadeEnabled: true,
+    effectToggleKey: 'F6',
+  });
+  assert.match(withReshadeF6, /^CompareKey=119$/m);
+
+  const withoutClash = gfx.buildOptiScalerIni(base, {
+    ...gfx.DEFAULT_GRAPHICS_CONFIG,
+    optiscalerEnabled: true,
+    optiscalerVariant: 'dlss5-presr',
+    reshadeEnabled: true,
+    effectToggleKey: 'ScrollLock',
+  });
+  assert.match(withoutClash, /^CompareKey=117$/m);
+
+  const userSavedIni = [
+    '[Upscalers]',
+    'Dx12Upscaler=dlss',
+    '[DlssNr]',
+    'Enabled=true',
+    'RunBeforeSR=true',
+    'Style=2',
+    'Passes=2',
+    'WorkingScale=0.80',
+    'CacheInterval=4',
+    'Intensity=0.75',
+    'RegionMask=1',
+  ].join('\r\n');
+
+  const preserved = gfx.buildOptiScalerIni(
+    userSavedIni,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-presr',
+      dlss5Preset: 'quality',
+      dlss5Style: 'natural',
+      dlss5Passes: 1,
+      reshadeEnabled: true,
+      effectToggleKey: 'F6',
+    },
+    { writeDlss5Preset: false, writeDlss5Style: false }
+  );
+  assert.equal(/RunBeforeSR/i.test(preserved), false);
+  assert.match(preserved, /^Style=2$/m);
+  assert.match(preserved, /^Passes=2$/m);
+  assert.match(preserved, /^WorkingScale=0\.80$/m);
+  assert.match(preserved, /^CacheInterval=4$/m);
+  assert.match(preserved, /^Intensity=0\.75$/m);
+  assert.match(preserved, /^RegionMask=1$/m);
+  assert.match(preserved, /^CompareKey=119$/m);
+  assert.match(preserved, /^AutoFollowsGameExposure=false$/m);
+  assert.match(preserved, /^ScanExposure=false$/m);
+
+  // Legacy WhitePointSource=1 is automatically upgraded to 3 to avoid the 80% loading crash.
+  const legacyWp1 = gfx.buildOptiScalerIni(
+    userSavedIni + '\r\nWhitePointSource=1\r\nAutoFollowsGameExposure=true\r\n',
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-presr',
+    },
+    { writeDlss5Preset: false, writeDlss5Style: false }
+  );
+  assert.match(legacyWp1, /^AutoFollowsGameExposure=false$/m);
+  assert.match(legacyWp1, /^ScanExposure=false$/m);
+  assert.match(legacyWp1, /^WhitePointSource=3$/m);
+
+  // Explicit manual WhitePointSource=0 is preserved when writeDlss5Preset is false.
+  const manualWp0 = gfx.buildOptiScalerIni(
+    userSavedIni + '\r\nWhitePointSource=0\r\n',
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-presr',
+    },
+    { writeDlss5Preset: false, writeDlss5Style: false }
+  );
+  assert.match(manualWp0, /^AutoFollowsGameExposure=false$/m);
+  assert.match(manualWp0, /^ScanExposure=false$/m);
+  assert.match(manualWp0, /^WhitePointSource=0$/m);
+});
+
+test('buildReshadeIni isolates ADDON AddonPath to reshade-shaders\\Addons and preserves live edits', () => {
+  const fresh = gfx.buildReshadeIni(gfx.DEFAULT_GRAPHICS_CONFIG);
+  assert.ok(fresh.includes('[ADDON]'));
+  assert.ok(fresh.includes('AddonPath=.\\reshade-shaders\\Addons'));
+  assert.ok(fresh.includes('AutoSavePreset=1'));
+
+  const existing = [
+    '[ADDON]',
+    'AddonPath=C:\\BadAddons',
+    '',
+    '[GENERAL]',
+    'EffectSearchPaths=C:\\OldShaders',
+    'TextureSearchPaths=C:\\OldTextures',
+    'PresetPath=.\\SilveriumPresets\\Noir.ini',
+    'PerformanceMode=1',
+    '',
+    '[INPUT]',
+    'KeyOverlay=36,0,0,0',
+    'KeyEffects=145,0,0,0',
+    'KeyScreenshot=44,0,0,0',
+    '',
+    '[OVERLAY]',
+    'AutoSavePreset=0',
+    'Docking=CustomDock',
+    'ShowFPS=2',
+    'VariableListHeight=512',
+    '',
+  ].join('\r\n');
+
+  const mergedKeep = gfx.buildReshadeIni(
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      activePresetFile: 'Rose.ini',
+      effectToggleKey: 'F6',
+    },
+    existing,
+    { writePresetPath: false, writeToggleKey: false }
+  );
+  assert.match(mergedKeep, /^AddonPath=\.\\reshade-shaders\\Addons$/m);
+  assert.match(mergedKeep, /^EffectSearchPaths=\.\\reshade-shaders\\Shaders\\\*\*$/m);
+  assert.match(mergedKeep, /^TextureSearchPaths=\.\\reshade-shaders\\Textures\\\*\*$/m);
+  assert.match(mergedKeep, /^AutoSavePreset=1$/m);
+  assert.match(mergedKeep, /^PresetPath=\.\\SilveriumPresets\\Noir\.ini$/m);
+  assert.match(mergedKeep, /^KeyEffects=145,0,0,0$/m);
+  assert.match(mergedKeep, /^KeyScreenshot=44,0,0,0$/m);
+  assert.match(mergedKeep, /^PerformanceMode=1$/m);
+  assert.match(mergedKeep, /^Docking=CustomDock$/m);
+  assert.match(mergedKeep, /^ShowFPS=2$/m);
+  assert.match(mergedKeep, /^VariableListHeight=512$/m);
+
+  const mergedWrite = gfx.buildReshadeIni(
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      activePresetFile: 'Rose.ini',
+      effectToggleKey: 'F6',
+    },
+    existing,
+    { writePresetPath: true, writeToggleKey: true }
+  );
+  assert.match(mergedWrite, /^PresetPath=\.\\SilveriumPresets\\Rose\.ini$/m);
+  assert.match(mergedWrite, /^KeyEffects=117,0,0,0$/m);
+  assert.match(mergedWrite, /^PerformanceMode=1$/m);
+  assert.match(mergedWrite, /^Docking=CustomDock$/m);
+  assert.match(mergedWrite, /^ShowFPS=2$/m);
+});
+
+test('persistLiveReshadeFilesSync saves all presets and ReShade.ini, and ensureBuiltInPresets preserves edited built-ins', () => {
+  withTmp((tmp) => {
+    const win64 = path.join(tmp, 'win64');
+    const livePresets = path.join(win64, 'SilveriumPresets');
+    const presetsVault = path.join(tmp, 'vault-presets');
+    const reshadeVault = path.join(tmp, 'vault-reshade');
+
+    fs.mkdirSync(livePresets, { recursive: true });
+    fs.writeFileSync(path.join(livePresets, 'Rose.ini'), 'Techniques=CustomRose@Custom.fx\n');
+    fs.writeFileSync(path.join(livePresets, 'Noir.ini'), 'Techniques=CustomNoir@Custom.fx\n');
+    fs.writeFileSync(path.join(livePresets, 'MyInGame.ini'), 'Techniques=MyFx@My.fx\n');
+    fs.writeFileSync(path.join(livePresets, 'Empty.ini'), '');
+    fs.writeFileSync(
+      path.join(win64, 'ReShade.ini'),
+      '[GENERAL]\r\nPresetPath=.\\SilveriumPresets\\MyInGame.ini\r\n[OVERLAY]\r\nShowFPS=2\r\n'
+    );
+
+    gfx.persistLiveReshadeFilesSync(win64, presetsVault, reshadeVault);
+
+    assert.equal(
+      fs.readFileSync(path.join(presetsVault, 'Rose.ini'), 'utf-8'),
+      'Techniques=CustomRose@Custom.fx\n'
+    );
+    assert.equal(
+      fs.readFileSync(path.join(presetsVault, 'Noir.ini'), 'utf-8'),
+      'Techniques=CustomNoir@Custom.fx\n'
+    );
+    assert.equal(
+      fs.readFileSync(path.join(presetsVault, 'MyInGame.ini'), 'utf-8'),
+      'Techniques=MyFx@My.fx\n'
+    );
+    assert.equal(fs.existsSync(path.join(presetsVault, 'Empty.ini')), false);
+    assert.match(
+      fs.readFileSync(path.join(reshadeVault, 'ReShade.ini'), 'utf-8'),
+      /^ShowFPS=2$/m
+    );
+
+    // Put a legacy broken CAS preset in Gold.ini to confirm migration still repairs broken built-ins.
+    fs.writeFileSync(path.join(presetsVault, 'Gold.ini'), 'Techniques=AMD_CAS@CAS.fx\n');
+    gfx.ensureBuiltInPresets(presetsVault);
+
+    // Edited Rose.ini must remain intact.
+    assert.equal(
+      fs.readFileSync(path.join(presetsVault, 'Rose.ini'), 'utf-8'),
+      'Techniques=CustomRose@Custom.fx\n'
+    );
+    // Legacy broken Gold.ini must be overwritten with fixed ContrastAdaptiveSharpen@CAS.fx.
+    const fixedGold = fs.readFileSync(path.join(presetsVault, 'Gold.ini'), 'utf-8');
+    assert.equal(fixedGold.includes('AMD_CAS@CAS.fx'), false);
+    assert.ok(fixedGold.includes('ContrastAdaptiveSharpen@CAS.fx'));
+  });
 });
 
 test('isReshadeBinarySync and isExternalReshadeAddonAsiSync distinguish ReShade, external add-ons, and normal DLLs', () => {

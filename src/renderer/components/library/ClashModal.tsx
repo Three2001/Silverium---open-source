@@ -16,7 +16,7 @@ const REASON_LABELS: Record<ModClash['reason'], string> = {
 };
 
 export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
-  const { mods, handleToggleMod } = useApp();
+  const { t, mods, handleToggleMod, refreshLibrary, notify } = useApp();
 
   if (!mod) return null;
 
@@ -75,6 +75,20 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
                     <span className="rounded-full border border-[#D4AF6A]/35 bg-[#D4AF6A]/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#f3d999]">
                       {REASON_LABELS[clash.reason]}
                     </span>
+                    {clash.reason === 'same-character' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await window.silverium.updateModMeta(mod.id, { allowStack: true });
+                          await refreshLibrary();
+                          notify(`${t('stackTogether')}: ${mod.name}`, 'success');
+                          onClose();
+                        }}
+                        className="rounded-md border border-[#5CC48A]/45 bg-[#5CC48A]/14 px-2.5 py-1 text-[10px] font-semibold text-[#86efac] transition hover:bg-[#5CC48A]/25"
+                      >
+                        {t('stackTogether')}
+                      </button>
+                    )}
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-[#9BA3B5]">{clash.detail}</p>
 

@@ -100,6 +100,7 @@ export interface ModItem {
   suspendedByMode?: boolean;
   favorite: boolean;
   locked: boolean;
+  allowStack?: boolean;
   sizeBytes: number;
   tags: string[];
   author?: string;
@@ -644,6 +645,7 @@ export interface SilveriumAPI {
         | 'name'
         | 'favorite'
         | 'locked'
+        | 'allowStack'
         | 'tags'
         | 'author'
         | 'version'
@@ -766,6 +768,11 @@ export interface SilveriumAPI {
     snapshot: LibrarySnapshot;
   }>;
   updateModFromGb(params: { modId: string; fileId?: number }): Promise<LibrarySnapshot>;
+  updateAllModsFromGb(): Promise<{
+    updated: number;
+    failed: Array<{ modId: string; name: string; error: string }>;
+    snapshot: LibrarySnapshot;
+  }>;
 
   // Cloud DB, App Updater & UE5 Engine tweaks
   syncCloudDb(): Promise<{
