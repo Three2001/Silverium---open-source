@@ -10,6 +10,7 @@ import React, {
 import type {
   AppLanguage,
   CharacterDef,
+  DetectiveDailyState,
   DetectiveProfileConfig,
   DownloadProgressEvent,
   FullRepairReport,
@@ -29,13 +30,17 @@ import {
   computeCountdown,
   computeDailyResetCountdown,
   getNextUpcomingMilestone,
+  getPreviousSilverPalaceDayKey,
+  getSilverPalaceDayKey,
   type CountdownParts,
 } from '../../shared/gameEvents';
 import {
   computeEffectiveXp,
+  DAILY_QUESTS,
   DEFAULT_DETECTIVE_PROFILE,
   DEFAULT_UI_CUSTOMIZATION,
   DETECTIVE_COMMISSIONS,
+  normalizeDailyState,
   resolveRankProgress,
   UI_THEME_PRESETS,
 } from '../../shared/progression';
@@ -78,10 +83,12 @@ export interface AppContextValue {
   uiStyle: UiCustomizationConfig;
   updateUiStyle: (patch: Partial<UiCustomizationConfig>) => Promise<void>;
   detectiveProfile: DetectiveProfileConfig;
+  dailyState: DetectiveDailyState;
   rankInfo: ReturnType<typeof resolveRankProgress>;
   claimableCommissionsCount: number;
   hasCheckedInToday: boolean;
   claimDailyCheckIn: () => Promise<void>;
+  claimDailyQuest: (questId: string) => Promise<void>;
   claimCommission: (commissionId: string) => Promise<void>;
   awardDetectiveXp: (
     delta: number,
@@ -169,8 +176,8 @@ function hexToRgbTuple(hex: string): string | null {
   return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
 }
 
-function getTodayUtcKey(): string {
-  return new Date().toISOString().slice(0, 10);
+function getTodayUtcKey(nowMs = Date.now()): string {
+  return getSilverPalaceDayKey(nowMs);
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -271,11 +278,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const rankInfo = useMemo(() => resolveRankProgress(effectiveXp), [effectiveXp]);
   const prevRankRef = useRef<number | null>(null);
 
+  const todayDayKey = getTodayUtcKey(nowMs);
+  const dailyState = useMemo(
+    () => normalizeDailyState(detectiveProfile.dailyState, todayDayKey),
+    [detectiveProfile.dailyState, todayDayKey]
+  );
+  const hasCheckedInToday = detectiveProfile.lastCheckInDate === todayDayKey;
+
   const claimableCommissionsCount = useMemo(() => {
     const activeMods = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
     const stackedCount = mods.filter((m) => Boolean(m.allowStack)).length;
     const claimed = new Set(detectiveProfile.claimedCommissions || []);
-    return DETECTIVE_COMMISSIONS.filter((c) => {
+    const milestoneReady = DETECTIVE_COMMISSIONS.filter((c) => {
       if (claimed.has(c.id)) return false;
       const val =
         c.metric === 'mods'
@@ -293,9 +307,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     : detectiveProfile.checkInStreak;
       return val >= c.target;
     }).length;
-  }, [detectiveProfile, mods, presets.length]);
 
-  const hasCheckedInToday = detectiveProfile.lastCheckInDate === getTodayUtcKey();
+    const claimedDaily = new Set(dailyState.claimedQuestIds);
+    const dailyReady = DAILY_QUESTS.filter((q) => {
+      if (claimedDaily.has(q.id)) return false;
+      const val =
+        q.metric === 'checkin'
+          ? hasCheckedInToday ? 1 : 0
+          : q.metric === 'dailySwaps'
+            ? dailyState.swaps
+            : q.metric === 'dailyLaunches'
+              ? dailyState.launches
+              : dailyState.visitedArchive ? 1 : 0;
+      return val >= q.target;
+    }).length;
+
+    return milestoneReady + dailyReady;
+  }, [dailyState, detectiveProfile, hasCheckedInToday, mods, presets.length]);
 
   const countdown = useMemo(() => {
     const milestone = getNextUpcomingMilestone(nowMs);
@@ -455,10 +483,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
       const nextStats = { ...cur.stats };
       if (statKey) nextStats[statKey] = (nextStats[statKey] || 0) + 1;
+      const todayKey = getSilverPalaceDayKey(Date.now());
+      const nextDaily = normalizeDailyState(cur.dailyState, todayKey);
+      if (statKey === 'liveSwaps') nextDaily.swaps += 1;
+      if (statKey === 'launches') nextDaily.launches += 1;
       const nextProfile: DetectiveProfileConfig = {
         ...cur,
         xp: cur.xp + delta,
         stats: nextStats,
+        dailyState: nextDaily,
       };
       setConfig((p) => (p ? { ...p, detectiveProfile: nextProfile } : p));
       try {
@@ -471,7 +504,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const claimDailyCheckIn = useCallback(async () => {
-    const today = getTodayUtcKey();
+    const now = Date.now();
+    const today = getSilverPalaceDayKey(now);
     const prevCfg = configRef.current;
     if (!prevCfg) return;
     const cur: DetectiveProfileConfig = {
@@ -489,7 +523,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notify(t('checkedInToday'), 'info');
       return;
     }
-    const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+    const yesterday = getPreviousSilverPalaceDayKey(now);
     const nextStreak = cur.lastCheckInDate === yesterday ? cur.checkInStreak + 1 : 1;
     const rewardXp = 120 + Math.min(nextStreak - 1, 6) * 15;
     const nextProfile: DetectiveProfileConfig = {
@@ -497,12 +531,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       xp: cur.xp + rewardXp,
       lastCheckInDate: today,
       checkInStreak: nextStreak,
+      dailyState: normalizeDailyState(cur.dailyState, today),
     };
     setConfig((p) => (p ? { ...p, detectiveProfile: nextProfile } : p));
     await updateConfig({ detectiveProfile: nextProfile });
     playUiSound('claim');
     notify(`${t('dailyCheckIn')} +${rewardXp} XP (${nextStreak}d streak)`, 'success');
   }, [notify, t, updateConfig]);
+
+  const claimDailyQuest = useCallback(
+    async (questId: string) => {
+      const quest = DAILY_QUESTS.find((q) => q.id === questId);
+      const prevCfg = configRef.current;
+      if (!quest || !prevCfg) return;
+      const todayKey = getSilverPalaceDayKey(Date.now());
+      const cur: DetectiveProfileConfig = {
+        ...DEFAULT_DETECTIVE_PROFILE,
+        ...(prevCfg.detectiveProfile || {}),
+        stats: {
+          ...DEFAULT_DETECTIVE_PROFILE.stats,
+          ...(prevCfg.detectiveProfile?.stats || {}),
+        },
+        customGalleryArt: {
+          ...(prevCfg.detectiveProfile?.customGalleryArt || {}),
+        },
+      };
+      const nextDaily = normalizeDailyState(cur.dailyState, todayKey);
+      if (nextDaily.claimedQuestIds.includes(questId)) return;
+      nextDaily.claimedQuestIds = [...nextDaily.claimedQuestIds, questId];
+      const nextProfile: DetectiveProfileConfig = {
+        ...cur,
+        xp: cur.xp + quest.xpReward,
+        dailyState: nextDaily,
+      };
+      setConfig((p) => (p ? { ...p, detectiveProfile: nextProfile } : p));
+      await updateConfig({ detectiveProfile: nextProfile });
+      playUiSound('claim');
+      notify(`${quest.title}: +${quest.xpReward} XP`, 'success');
+    },
+    [notify, updateConfig]
+  );
+
+  useEffect(() => {
+    if (activeTab !== 'archive' || isLoading) return;
+    const prevCfg = configRef.current;
+    if (!prevCfg || !window.silverium?.saveConfig) return;
+    const todayKey = getSilverPalaceDayKey(nowMs);
+    const curDaily = normalizeDailyState(prevCfg.detectiveProfile?.dailyState, todayKey);
+    if (curDaily.visitedArchive) return;
+    const cur: DetectiveProfileConfig = {
+      ...DEFAULT_DETECTIVE_PROFILE,
+      ...(prevCfg.detectiveProfile || {}),
+      stats: {
+        ...DEFAULT_DETECTIVE_PROFILE.stats,
+        ...(prevCfg.detectiveProfile?.stats || {}),
+      },
+      customGalleryArt: {
+        ...(prevCfg.detectiveProfile?.customGalleryArt || {}),
+      },
+      dailyState: {
+        ...curDaily,
+        visitedArchive: true,
+      },
+    };
+    setConfig((p) => (p ? { ...p, detectiveProfile: cur } : p));
+    void window.silverium.saveConfig({ detectiveProfile: cur }).catch(() => undefined);
+  }, [activeTab, isLoading, nowMs]);
 
   const claimCommission = useCallback(
     async (commissionId: string) => {
@@ -1133,10 +1227,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       uiStyle,
       updateUiStyle,
       detectiveProfile,
+      dailyState,
       rankInfo,
       claimableCommissionsCount,
       hasCheckedInToday,
       claimDailyCheckIn,
+      claimDailyQuest,
       claimCommission,
       awardDetectiveXp,
       importCustomArtForSlot,
@@ -1204,10 +1300,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       uiStyle,
       updateUiStyle,
       detectiveProfile,
+      dailyState,
       rankInfo,
       claimableCommissionsCount,
       hasCheckedInToday,
       claimDailyCheckIn,
+      claimDailyQuest,
       claimCommission,
       awardDetectiveXp,
       importCustomArtForSlot,

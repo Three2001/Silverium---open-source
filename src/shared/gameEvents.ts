@@ -163,10 +163,21 @@ export function getNextUpcomingMilestone(nowMs = Date.now()): SilverPalaceMilest
   return upcoming || SILVER_PALACE_MILESTONES[SILVER_PALACE_MILESTONES.length - 1];
 }
 
+export const DAILY_RESET_HOUR_UTC = 4;
+
+export function getSilverPalaceDayKey(nowMs = Date.now()): string {
+  const shiftedMs = nowMs - DAILY_RESET_HOUR_UTC * 3600_000;
+  return new Date(shiftedMs).toISOString().slice(0, 10);
+}
+
+export function getPreviousSilverPalaceDayKey(nowMs = Date.now()): string {
+  return getSilverPalaceDayKey(nowMs - 86_400_000);
+}
+
 export function computeDailyResetCountdown(nowMs = Date.now()): CountdownParts {
   const now = new Date(nowMs);
   const nextReset = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 4, 0, 0, 0)
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), DAILY_RESET_HOUR_UTC, 0, 0, 0)
   );
   if (nextReset.getTime() <= nowMs) {
     nextReset.setUTCDate(nextReset.getUTCDate() + 1);

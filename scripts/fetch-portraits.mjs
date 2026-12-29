@@ -30,7 +30,8 @@ const PORTRAITS = [
     id: 'cordelia',
     initials: 'CD',
     color: '#e86862',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/9/9d/Cordelia_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/2/24/Cordelia_Character_Card.png/revision/latest',
+    crop: { cx: 0.335, cy: 0.262, sz: 0.34 },
   },
   {
     id: 'gratia',
@@ -66,7 +67,8 @@ const PORTRAITS = [
     id: 'skink',
     initials: 'SK',
     color: '#e5c17b',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/6/66/Skink_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/c/c7/Skink_%28Character_Card%29.jpg/revision/latest',
+    crop: { cx: 0.515, cy: 0.205, sz: 0.33 },
   },
   {
     id: 'cynthia-ii',
@@ -78,7 +80,8 @@ const PORTRAITS = [
     id: 'tinsley',
     initials: 'TN',
     color: '#cbdcf7',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/a/a0/Tinsley_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/5/59/Tinsley_%28Character_Card%29.jpg/revision/latest',
+    crop: { cx: 0.425, cy: 0.220, sz: 0.36 },
   },
   {
     id: 'gucia',
@@ -102,19 +105,22 @@ const PORTRAITS = [
     id: 'feys',
     initials: 'FY',
     color: '#8d6ce0',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/d/d6/Feys_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/2/29/Feys_%28Character_Card%29.jpg/revision/latest',
+    crop: { cx: 0.520, cy: 0.222, sz: 0.36 },
   },
   {
     id: 'susan',
     initials: 'SS',
     color: '#9c7ae8',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/b/b7/Susan_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/d/d1/Susan_%28Character_Card%29.jpg/revision/latest',
+    crop: { cx: 0.540, cy: 0.222, sz: 0.36 },
   },
   {
     id: 'bunsen',
     initials: 'BN',
     color: '#b594f6',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/c/ce/Bunsen_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/c/c9/Bunsen_%28Character_Card%29.png/revision/latest',
+    crop: { cx: 0.495, cy: 0.245, sz: 0.33 },
   },
   {
     id: 'rex',
@@ -138,7 +144,8 @@ const PORTRAITS = [
     id: 'morgane',
     initials: 'MG',
     color: '#c9885b',
-    url: 'https://static.wikia.nocookie.net/silverpalace/images/5/51/Morgane_in-game.png/revision/latest',
+    url: 'https://static.wikia.nocookie.net/silverpalace/images/5/50/Morgane_%28Character_Card%29.jpg/revision/latest',
+    crop: { cx: 0.525, cy: 0.208, sz: 0.31 },
   },
 ];
 
@@ -182,6 +189,7 @@ async function downloadAll(workDir) {
         id: item.id,
         initials: item.initials,
         color: item.color,
+        crop: item.crop || null,
         rawPath: ok ? rawPath : '',
         outPath,
       });
@@ -214,17 +222,39 @@ foreach ($item in $items) {
     try {
       $src = [System.Drawing.Image]::FromFile($item.rawPath)
       try {
-        $side = [Math]::Min($src.Width, $src.Height)
-        $cropX = [int][Math]::Floor(($src.Width - $side) / 2.0)
-        $cropY = 0
-        if ($src.Height -gt $src.Width) {
-          # Top-center crop favoring face/head framing
-          $cropY = [int][Math]::Floor(($src.Height - $side) * 0.08)
+        if ($item.crop) {
+          $side = [int][Math]::Round($src.Width * [double]$item.crop.sz)
+          $cropX = [int][Math]::Round($src.Width * [double]$item.crop.cx - $side / 2.0)
+          $cropY = [int][Math]::Round($src.Height * [double]$item.crop.cy - $side / 2.0)
+          if ($cropX -lt 0) { $cropX = 0 }
+          if ($cropY -lt 0) { $cropY = 0 }
+          if ($cropX + $side -gt $src.Width) { $cropX = $src.Width - $side }
+          if ($cropY + $side -gt $src.Height) { $cropY = $src.Height - $side }
+          $srcRect = New-Object System.Drawing.Rectangle($cropX, $cropY, $side, $side)
+          $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+          $g.Clear([System.Drawing.Color]::FromArgb(255, 11, 14, 23))
+          $ringBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 29, 31, 38))
+          $g.FillEllipse($ringBrush, 0, 0, 160, 160)
+          $ringBrush.Dispose()
+          $clipPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+          $clipPath.AddEllipse(8, 8, 144, 144)
+          $g.SetClip($clipPath)
+          $g.DrawImage($src, (New-Object System.Drawing.Rectangle(8, 8, 144, 144)), $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
+          $g.ResetClip()
+          $clipPath.Dispose()
+        } else {
+          $side = [Math]::Min($src.Width, $src.Height)
+          $cropX = [int][Math]::Floor(($src.Width - $side) / 2.0)
+          $cropY = 0
+          if ($src.Height -gt $src.Width) {
+            # Top-center crop favoring face/head framing
+            $cropY = [int][Math]::Floor(($src.Height - $side) * 0.08)
+          }
+          $srcRect = New-Object System.Drawing.Rectangle($cropX, $cropY, $side, $side)
+          $dstRect = New-Object System.Drawing.Rectangle(0, 0, 160, 160)
+          $g.Clear([System.Drawing.Color]::FromArgb(255, 15, 19, 36))
+          $g.DrawImage($src, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
         }
-        $srcRect = New-Object System.Drawing.Rectangle($cropX, $cropY, $side, $side)
-        $dstRect = New-Object System.Drawing.Rectangle(0, 0, 160, 160)
-        $g.Clear([System.Drawing.Color]::FromArgb(255, 15, 19, 36))
-        $g.DrawImage($src, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
         $drawn = $true
       } finally {
         $src.Dispose()

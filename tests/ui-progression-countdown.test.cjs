@@ -45,6 +45,30 @@ test('computeCountdown and computeDailyResetCountdown calculate exact parts and 
 
   const next = events.getNextUpcomingMilestone(now);
   assert.equal(next.id, 'ny-event-2026');
+
+  // Verify daily reset boundary at 04:00 UTC flips day key and resets daily quest progress
+  const beforeReset = Date.parse('2026-12-29T03:59:59Z');
+  const atReset = Date.parse('2026-12-29T04:00:00Z');
+  assert.equal(events.getSilverPalaceDayKey(beforeReset), '2026-12-28');
+  assert.equal(events.getSilverPalaceDayKey(atReset), '2026-12-29');
+  assert.equal(events.getPreviousSilverPalaceDayKey(atReset), '2026-12-28');
+
+  const staleDaily = {
+    dateKey: '2026-12-28',
+    swaps: 5,
+    launches: 2,
+    visitedArchive: true,
+    claimedQuestIds: ['daily-checkin'],
+  };
+  const rolled = prog.normalizeDailyState(staleDaily, events.getSilverPalaceDayKey(atReset));
+  assert.deepEqual(rolled, {
+    dateKey: '2026-12-29',
+    swaps: 0,
+    launches: 0,
+    visitedArchive: false,
+    claimedQuestIds: [],
+  });
+  assert.equal(prog.normalizeDailyState(staleDaily, '2026-12-28').swaps, 5);
 });
 
 test('Detective Rank progression computes retroactive XP across 10 ranks and locked defaults', () => {
@@ -114,6 +138,14 @@ test('All official sp-*.jpg art, links (@SilverPalace_EN), hero slides, backdrop
   assert.equal(new Set(prog.PARTICLE_OPTIONS.map((p) => p.id)).size, 4);
   assert.equal(new Set(prog.DETECTIVE_TITLES.map((t) => t.id)).size, 10);
   assert.equal(new Set(prog.DETECTIVE_COMMISSIONS.map((c) => c.id)).size, 10);
+  assert.equal(new Set(prog.DAILY_QUESTS.map((q) => q.id)).size, 4);
+
+  const charDir = path.join(publicDir, 'characters');
+  const charPngs = fs.readdirSync(charDir).filter((f) => f.endsWith('.png'));
+  assert.equal(charPngs.length, 22, 'Expected 22 character icon PNGs');
+  for (const png of charPngs) {
+    assert.ok(fs.statSync(path.join(charDir, png)).size > 5_000, `Character icon too small: ${png}`);
+  }
 
   for (const slide of events.HERO_SLIDES) {
     const abs = path.join(publicDir, slide.imageUrl.replace(/^\.\//, ''));
@@ -193,6 +225,13 @@ test('storage saveConfig and fresh loadConfig preserve uiStyle, detectiveProfile
       claimedCommissions: ['comm-first-mod'],
       equippedTitleId: 'title-archivist',
       stats: { launches: 3, installs: 5, liveSwaps: 12, modUpdates: 1 },
+      dailyState: {
+        dateKey: '2026-12-29',
+        swaps: 2,
+        launches: 1,
+        visitedArchive: true,
+        claimedQuestIds: ['daily-checkin'],
+      },
       customGalleryArt: { m1: 'silverium-media://local/C:/custom/m1.png' },
       customGalleryMeta: { m1: { artistName: 'Test Artist', artistUrl: 'https://x.com/SilverPalace_EN' } },
     };

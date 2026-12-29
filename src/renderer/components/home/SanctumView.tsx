@@ -235,7 +235,11 @@ export function SanctumView() {
             }`}
           >
             {hasCheckedInToday ? <Check className="h-3 w-3" /> : <Gift className="h-3 w-3" />}
-            <span>{hasCheckedInToday ? t('checkedInToday') : `${t('dailyCheckIn')} +120 XP`}</span>
+            <span>
+              {hasCheckedInToday
+                ? `${t('checkedInToday')} • ${pad(dailyResetCountdown.hours)}:${pad(dailyResetCountdown.minutes)}`
+                : `${t('dailyCheckIn')} +120 XP`}
+            </span>
             <span className="hidden sm:inline-flex items-center gap-0.5 pl-0.5" title={`${detectiveProfile.checkInStreak}d streak`}>
               {Array.from({ length: 7 }, (_, i) => (
                 <span

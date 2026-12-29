@@ -1,4 +1,5 @@
 import type {
+  DetectiveDailyState,
   DetectiveProfileConfig,
   UiCustomizationConfig,
   UiParticleStyle,
@@ -76,6 +77,15 @@ export interface DetectiveCommissionDef {
   xpReward: number;
   target: number;
   metric: 'mods' | 'active' | 'presets' | 'stacked' | 'launches' | 'swaps' | 'streak';
+}
+
+export interface DailyQuestDef {
+  id: string;
+  title: string;
+  description: string;
+  xpReward: number;
+  target: number;
+  metric: 'checkin' | 'dailySwaps' | 'dailyLaunches' | 'dailyArchive';
 }
 
 export interface BackdropOption {
@@ -480,6 +490,63 @@ export const DETECTIVE_RANKS: DetectiveRankDef[] = [
   { rank: 9, minXp: 3350, title: 'Master of Masks', rewardLabel: 'Master of Masks Title + M9' },
   { rank: 10, minXp: 4200, title: 'Grand Sovereign', rewardLabel: 'Grand Sovereign Crown + M10 Masterpiece' },
 ];
+
+export const DAILY_QUESTS: DailyQuestDef[] = [
+  {
+    id: 'daily-checkin',
+    title: 'Bureau Sign-In',
+    description: 'Claim your daily Silvernia check-in bonus.',
+    xpReward: 80,
+    target: 1,
+    metric: 'checkin',
+  },
+  {
+    id: 'daily-swap',
+    title: 'Fresh Wardrobe',
+    description: 'Toggle or swap 2 mods today.',
+    xpReward: 90,
+    target: 2,
+    metric: 'dailySwaps',
+  },
+  {
+    id: 'daily-launch',
+    title: 'Enter Silvernia',
+    description: 'Launch Silver Palace from Silverium today.',
+    xpReward: 100,
+    target: 1,
+    metric: 'dailyLaunches',
+  },
+  {
+    id: 'daily-archive',
+    title: 'Archive Inspection',
+    description: 'Open the Archive to review your collection today.',
+    xpReward: 60,
+    target: 1,
+    metric: 'dailyArchive',
+  },
+];
+
+export function normalizeDailyState(
+  state: DetectiveDailyState | undefined,
+  todayKey: string
+): DetectiveDailyState {
+  if (state && state.dateKey === todayKey) {
+    return {
+      dateKey: todayKey,
+      swaps: Math.max(0, state.swaps || 0),
+      launches: Math.max(0, state.launches || 0),
+      visitedArchive: Boolean(state.visitedArchive),
+      claimedQuestIds: Array.isArray(state.claimedQuestIds) ? state.claimedQuestIds : [],
+    };
+  }
+  return {
+    dateKey: todayKey,
+    swaps: 0,
+    launches: 0,
+    visitedArchive: false,
+    claimedQuestIds: [],
+  };
+}
 
 export const DETECTIVE_COMMISSIONS: DetectiveCommissionDef[] = [
   {

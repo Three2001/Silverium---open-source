@@ -38,6 +38,14 @@ export interface CustomGalleryMeta {
   artistUrl?: string;
 }
 
+export interface DetectiveDailyState {
+  dateKey: string;
+  swaps: number;
+  launches: number;
+  visitedArchive: boolean;
+  claimedQuestIds: string[];
+}
+
 export interface DetectiveProfileConfig {
   xp: number;
   lastCheckInDate?: string;
@@ -50,6 +58,7 @@ export interface DetectiveProfileConfig {
     liveSwaps: number;
     modUpdates: number;
   };
+  dailyState?: DetectiveDailyState;
   customGalleryArt: Record<string, string>;
   customGalleryMeta?: Record<string, CustomGalleryMeta>;
 }

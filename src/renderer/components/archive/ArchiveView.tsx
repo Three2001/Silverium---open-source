@@ -20,6 +20,7 @@ import type { UiFrameStyle } from '../../../shared/types';
 import {
   ARTIST_SUBMISSION_URL,
   BACKDROP_OPTIONS,
+  DAILY_QUESTS,
   DETECTIVE_COMMISSIONS,
   DETECTIVE_RANKS,
   DETECTIVE_TITLES,
@@ -49,10 +50,13 @@ export function ArchiveView() {
     uiStyle,
     updateUiStyle,
     detectiveProfile,
+    dailyState,
+    dailyResetCountdown,
     rankInfo,
     claimableCommissionsCount,
     hasCheckedInToday,
     claimDailyCheckIn,
+    claimDailyQuest,
     claimCommission,
     importCustomArtForSlot,
     updateConfig,
@@ -973,63 +977,154 @@ export function ArchiveView() {
         )}
 
         {tab === 'commissions' && (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 animate-enter">
-            {DETECTIVE_COMMISSIONS.map((comm) => {
-              const progress = getCommissionMetric(comm.metric);
-              const done = progress >= comm.target;
-              const claimed = detectiveProfile.claimedCommissions.includes(comm.id);
-              const pct = Math.min(100, Math.round((progress / comm.target) * 100));
+          <div className="space-y-6 animate-enter">
+            {/* Daily Quests (reset daily at 04:00 UTC) */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold text-[#ECEFF6]">
+                  {t('dailyQuestsHeader')}
+                </h2>
+                <span className="rounded-full border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-bright)]">
+                  {t('resetsInLabel')} {String(dailyResetCountdown.hours).padStart(2, '0')}:
+                  {String(dailyResetCountdown.minutes).padStart(2, '0')}:
+                  {String(dailyResetCountdown.seconds).padStart(2, '0')}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {DAILY_QUESTS.map((quest) => {
+                  const progress =
+                    quest.metric === 'checkin'
+                      ? hasCheckedInToday
+                        ? 1
+                        : 0
+                      : quest.metric === 'dailySwaps'
+                        ? dailyState.swaps
+                        : quest.metric === 'dailyLaunches'
+                          ? dailyState.launches
+                          : dailyState.visitedArchive
+                            ? 1
+                            : 0;
+                  const done = progress >= quest.target;
+                  const claimed = dailyState.claimedQuestIds.includes(quest.id);
+                  const pct = Math.min(100, Math.round((progress / quest.target) * 100));
 
-              return (
-                <div
-                  key={comm.id}
-                  className="silvernia-glass-soft silvernia-cut silvernia-tilt flex items-center justify-between gap-4 p-4"
-                >
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-display text-sm font-bold text-[#ECEFF6]">
-                          {comm.title}
-                        </h3>
-                        <span className="rounded bg-[rgba(var(--accent-rgb),0.15)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-bright)]">
-                          +{comm.xpReward} XP
-                        </span>
+                  return (
+                    <div
+                      key={quest.id}
+                      className="silvernia-glass-soft silvernia-cut silvernia-tilt flex items-center justify-between gap-4 border-[rgba(var(--accent-rgb),0.24)] p-4"
+                    >
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-display text-sm font-bold text-[#ECEFF6]">
+                              {quest.title}
+                            </h3>
+                            <span className="rounded bg-[#5CC48A]/18 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#86efac]">
+                              +{quest.xpReward} XP
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#9BA3B5]">{quest.description}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: claimed || done ? '#5CC48A' : 'var(--brass-accent)',
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono text-[10px] text-[#9BA3B5]">
+                            {Math.min(progress, quest.target)}/{quest.target}
+                          </span>
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[#9BA3B5]">{comm.description}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: claimed || done ? '#5CC48A' : 'var(--brass-accent)',
-                          }}
-                        />
-                      </div>
-                      <span className="font-mono text-[10px] text-[#9BA3B5]">
-                        {Math.min(progress, comm.target)}/{comm.target}
-                      </span>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    disabled={!done || claimed}
-                    onClick={() => void claimCommission(comm.id)}
-                    className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                      claimed
-                        ? 'border border-[#5CC48A]/35 bg-[#5CC48A]/12 text-[#86efac]'
-                        : done
-                          ? 'btn-gold'
-                          : 'border border-white/10 bg-white/[0.03] text-[#6E778B] cursor-not-allowed'
-                    }`}
-                  >
-                    {claimed ? t('claimedLabel') : t('claimXp')}
-                  </button>
-                </div>
-              );
-            })}
+                      <button
+                        type="button"
+                        disabled={!done || claimed}
+                        onClick={() => void claimDailyQuest(quest.id)}
+                        className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                          claimed
+                            ? 'border border-[#5CC48A]/35 bg-[#5CC48A]/12 text-[#86efac]'
+                            : done
+                              ? 'btn-gold'
+                              : 'border border-white/10 bg-white/[0.03] text-[#6E778B] cursor-not-allowed'
+                        }`}
+                      >
+                        {claimed ? t('claimedLabel') : t('claimXp')}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Milestone Commissions */}
+            <section className="space-y-3">
+              <h2 className="font-display text-base font-bold text-[#ECEFF6]">
+                {t('milestoneCommissionsHeader')}
+              </h2>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {DETECTIVE_COMMISSIONS.map((comm) => {
+                  const progress = getCommissionMetric(comm.metric);
+                  const done = progress >= comm.target;
+                  const claimed = detectiveProfile.claimedCommissions.includes(comm.id);
+                  const pct = Math.min(100, Math.round((progress / comm.target) * 100));
+
+                  return (
+                    <div
+                      key={comm.id}
+                      className="silvernia-glass-soft silvernia-cut silvernia-tilt flex items-center justify-between gap-4 p-4"
+                    >
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-display text-sm font-bold text-[#ECEFF6]">
+                              {comm.title}
+                            </h3>
+                            <span className="rounded bg-[rgba(var(--accent-rgb),0.15)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-bright)]">
+                              +{comm.xpReward} XP
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#9BA3B5]">{comm.description}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: claimed || done ? '#5CC48A' : 'var(--brass-accent)',
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono text-[10px] text-[#9BA3B5]">
+                            {Math.min(progress, comm.target)}/{comm.target}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!done || claimed}
+                        onClick={() => void claimCommission(comm.id)}
+                        className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                          claimed
+                            ? 'border border-[#5CC48A]/35 bg-[#5CC48A]/12 text-[#86efac]'
+                            : done
+                              ? 'btn-gold'
+                              : 'border border-white/10 bg-white/[0.03] text-[#6E778B] cursor-not-allowed'
+                        }`}
+                      >
+                        {claimed ? t('claimedLabel') : t('claimXp')}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           </div>
         )}
       </div>
