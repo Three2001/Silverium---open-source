@@ -31,7 +31,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
         className="w-full max-w-lg overflow-hidden rounded-[14px] border border-[#E26D6D]/40 bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E26D6D]/40 bg-[#E26D6D]/15 text-[#fda4af]">
               <AlertTriangle className="h-4 w-4" />
@@ -41,7 +41,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
                 Mod Clash Inspector
               </h2>
               <p className="text-xs text-[#9BA3B5]">
-                Conflicts affecting <span className="text-[#D4AF6A]">{mod.name}</span>
+                Conflicts affecting <span className="text-[var(--brass-accent)]">{mod.name}</span>
               </p>
             </div>
           </div>
@@ -69,10 +69,10 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
               return (
                 <div
                   key={`${clash.reason}-${idx}`}
-                  className="rounded-[12px] border border-[#D4AF6A]/30 bg-[#161820] p-4"
+                  className="rounded-[12px] border border-[rgba(var(--accent-rgb),0.3)] bg-[var(--bg-surface)]/88 p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full border border-[#D4AF6A]/35 bg-[#D4AF6A]/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#f3d999]">
+                    <span className="rounded-full border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-bright)]">
                       {REASON_LABELS[clash.reason]}
                     </span>
                     {clash.reason === 'same-character' && (
@@ -96,7 +96,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
                     {peers.map((peer) => (
                       <div
                         key={peer.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-3 py-2"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 px-3 py-2"
                       >
                         <div className="min-w-0">
                           <div className="truncate text-xs font-medium text-[#ECEFF6]">
@@ -127,7 +127,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-5 py-3">
+        <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 px-5 py-3">
           <button
             type="button"
             onClick={() => handleToggleMod(mod.id, false)}
@@ -139,7 +139,7 @@ export function ClashModal({ mod, clashes, onClose }: ClashModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#161820] px-4 py-1.5 text-xs font-medium text-[#ECEFF6] transition hover:bg-white/[0.06]"
+            className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)]/88 px-4 py-1.5 text-xs font-medium text-[#ECEFF6] transition hover:bg-white/[0.06]"
           >
             Close
           </button>

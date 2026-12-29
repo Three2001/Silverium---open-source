@@ -394,7 +394,7 @@ function PerfBars({ cost = 1 }: { cost?: 1 | 2 | 3 }) {
           <span
             key={bar}
             className={`w-[3px] rounded-[1px] ${heightClass} ${
-              active ? 'bg-[#D4AF6A]' : 'bg-[rgba(215,224,242,0.18)]'
+              active ? 'bg-[var(--brass-accent)]' : 'bg-[rgba(215,224,242,0.18)]'
             }`}
           />
         );
@@ -874,12 +874,12 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
         />
 
         {progress && (
-          <div className="rounded-[12px] border border-[#D4AF6A]/35 bg-[#161820] p-3.5 space-y-2">
+          <div className="rounded-[12px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#ECEFF6] font-medium">{progress.stage}</span>
-              <span className="font-mono text-[#D4AF6A]">{progress.percent}%</span>
+              <span className="font-mono text-[var(--brass-accent)]">{progress.percent}%</span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0D0E12]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-rail)]/90">
               <div
                 className="h-full bg-gradient-to-r from-[#D4AF6A] to-[#f3d999] transition-all duration-200"
                 style={{ width: `${progress.percent}%` }}
@@ -888,10 +888,10 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
           </div>
         )}
 
-        <div className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-5">
+        <div className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 p-5 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
@@ -903,7 +903,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
                       settings?.optiscalerEnabled
                         ? 'border-[#5CC48A]/40 bg-[#5CC48A]/12 text-[#5CC48A]'
-                        : 'border-[rgba(215,224,242,0.1)] bg-[#1D202A] text-[#9BA3B5]'
+                        : 'border-[rgba(215,224,242,0.1)] bg-[var(--bg-elevated)]/90 text-[#9BA3B5]'
                     }`}
                   >
                     {settings?.optiscalerEnabled
@@ -929,9 +929,9 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium"
               >
                 {busy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF6A]" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--brass-accent)]" />
                 ) : (
-                  <Download className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <Download className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                 )}
                 <span>
                   {isDlss5Selected
@@ -960,11 +960,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   )
                 }
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  settings?.optiscalerEnabled ? 'bg-[#D4AF6A]' : 'bg-[#262A36]'
+                  settings?.optiscalerEnabled ? 'bg-[var(--brass-accent)]' : 'bg-[#262A36]'
                 }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-[#0D0E12] transition-transform ${
+                  className={`inline-block h-4 w-4 transform rounded-full bg-[var(--bg-rail)]/90 transition-transform ${
                     settings?.optiscalerEnabled ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
@@ -1010,8 +1010,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   }
                   className={`flex flex-col justify-between rounded-[12px] border p-4 text-left transition ${
                     selected
-                      ? 'border-[#D4AF6A]/65 bg-[#D4AF6A]/14 text-[#ECEFF6] shadow-[0_0_0_1px_rgba(212,175,106,0.2)]'
-                      : 'border-[rgba(215,224,242,0.08)] bg-[#111318] text-[#9BA3B5] hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]'
+                      ? 'border-[rgba(var(--accent-rgb),0.65)] bg-[rgba(var(--accent-rgb),0.14)] text-[#ECEFF6] shadow-[0_0_0_1px_rgba(212,175,106,0.2)]'
+                      : 'border-[rgba(215,224,242,0.08)] bg-[#111318] text-[#9BA3B5] hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-[#ECEFF6]'
                   }`}
                 >
                   <div>
@@ -1020,12 +1020,12 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                         className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                           opt.id === 'dlss5-presr'
                             ? 'bg-[#5CC48A]/15 text-[#86efac]'
-                            : 'bg-[#1D202A] text-[#D4AF6A]'
+                            : 'bg-[var(--bg-elevated)]/90 text-[var(--brass-accent)]'
                         }`}
                       >
                         {opt.badge}
                       </span>
-                      {selected && <Check className="h-4 w-4 text-[#D4AF6A]" />}
+                      {selected && <Check className="h-4 w-4 text-[var(--brass-accent)]" />}
                     </div>
                     <div className="mt-2.5 text-sm font-semibold text-[#ECEFF6]">{opt.title}</div>
                     <p className="mt-1 text-xs leading-relaxed text-[#9BA3B5]">{opt.desc}</p>
@@ -1069,7 +1069,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   onClick={() => fileInputRef.current?.click()}
                   className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
                 >
-                  <ImageIcon className="h-3 w-3 text-[#D4AF6A]" />
+                  <ImageIcon className="h-3 w-3 text-[var(--brass-accent)]" />
                   <span>{t('changeImage')}</span>
                 </button>
                 {customImage && (
@@ -1095,7 +1095,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 const f = e.dataTransfer.files?.[0];
                 if (f) loadPreviewBlob(f);
               }}
-              className="relative aspect-[16/9] max-h-[340px] w-full cursor-ew-resize overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] shadow-xl"
+              className="relative aspect-[16/9] max-h-[340px] w-full cursor-ew-resize overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 shadow-xl"
             >
               <div className="absolute inset-0">
                 <PreviewCanvas
@@ -1144,9 +1144,9 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
           {isDlss5Previewed && (
             <div className="rounded-[12px] border border-[#5CC48A]/25 bg-[#111318] p-4 space-y-3">
               {isDlss5Selected && !status?.dlss5ModelReady && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#D4AF6A]/55 bg-[#D4AF6A]/12 px-3.5 py-2.5 text-xs text-[#f3d999]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.12)] px-3.5 py-2.5 text-xs text-[var(--accent-bright)]">
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF6A]" />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brass-accent)]" />
                     <span className="leading-relaxed">{t('dlss5MissingBanner')}</span>
                   </div>
                   <button
@@ -1184,8 +1184,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                         onClick={() => updateSetting({ dlss5Preset: id })}
                         className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
                           (settings?.dlss5Preset || 'quality') === id
-                            ? 'border-[#D4AF6A]/60 bg-[#D4AF6A]/18 text-[#f3d999]'
-                            : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            ? 'border-[rgba(var(--accent-rgb),0.6)] bg-[rgba(var(--accent-rgb),0.18)] text-[var(--accent-bright)]'
+                            : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
                         }`}
                       >
                         {label}
@@ -1211,8 +1211,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                         onClick={() => updateSetting({ dlss5Style: id })}
                         className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
                           (settings?.dlss5Style || 'natural') === id
-                            ? 'border-[#D4AF6A]/60 bg-[#D4AF6A]/18 text-[#f3d999]'
-                            : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            ? 'border-[rgba(var(--accent-rgb),0.6)] bg-[rgba(var(--accent-rgb),0.18)] text-[var(--accent-bright)]'
+                            : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
                         }`}
                       >
                         {label}
@@ -1229,7 +1229,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                       status?.dlss5ModelReady
                         ? 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac]'
-                        : 'border-[#D4AF6A]/55 bg-[#D4AF6A]/16 text-[#f3d999] hover:bg-[#D4AF6A]/24'
+                        : 'border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.24)]'
                     }`}
                   >
                     <Upload className="h-3.5 w-3.5" />
@@ -1252,7 +1252,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                       }
                       className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
                     >
-                      <FileText className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      <FileText className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                       <span>{t('openOptiIniBtn')}</span>
                     </button>
                   )}
@@ -1260,7 +1260,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               </div>
               <p className="text-[11px] text-[#9BA3B5]">
                 {t('dlss5ModelHint')} Compare:{' '}
-                <span className="font-mono text-[#D4AF6A]">
+                <span className="font-mono text-[var(--brass-accent)]">
                   {settings?.reshadeEnabled && (settings?.effectToggleKey || 'F6') === 'F6'
                     ? 'F8'
                     : 'F6'}
@@ -1288,16 +1288,16 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     }
                     className={`flex flex-col justify-between rounded-[12px] border p-4 text-left transition ${
                       selected
-                        ? 'border-[#D4AF6A]/55 bg-[#D4AF6A]/12 text-[#ECEFF6]'
+                        ? 'border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.12)] text-[#ECEFF6]'
                         : 'border-[rgba(215,224,242,0.07)] bg-[#111318] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.18)] hover:text-[#ECEFF6]'
                     }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="rounded bg-[#1D202A] px-2 py-0.5 text-[10px] font-semibold text-[#D4AF6A]">
+                        <span className="rounded bg-[var(--bg-elevated)]/90 px-2 py-0.5 text-[10px] font-semibold text-[var(--brass-accent)]">
                           {copy.badge}
                         </span>
-                        {selected && <Check className="h-4 w-4 text-[#D4AF6A]" />}
+                        {selected && <Check className="h-4 w-4 text-[var(--brass-accent)]" />}
                       </div>
                       <div className="mt-2.5 text-sm font-semibold text-[#ECEFF6]">{copy.title}</div>
                       <p className="mt-1 text-xs leading-relaxed text-[#9BA3B5]">{copy.desc}</p>
@@ -1317,11 +1317,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     checked={Boolean(settings?.sharpnessOverride ?? true)}
                     disabled={busy}
                     onChange={(e) => updateSetting({ sharpnessOverride: e.target.checked })}
-                    className="accent-[#D4AF6A]"
+                    className="accent-[var(--brass-accent)]"
                   />
                   <span>{t('extraSharpness')}</span>
                 </label>
-                <span className="font-mono text-[#D4AF6A]">
+                <span className="font-mono text-[var(--brass-accent)]">
                   {Math.round(sharpnessDraft * 100)}%
                 </span>
               </div>
@@ -1335,7 +1335,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 onChange={(e) => setSharpnessDraft(Number.parseFloat(e.target.value))}
                 onMouseUp={() => updateSetting({ sharpnessValue: sharpnessDraft })}
                 onTouchEnd={() => updateSetting({ sharpnessValue: sharpnessDraft })}
-                className="w-full accent-[#D4AF6A] cursor-pointer disabled:opacity-40"
+                className="w-full accent-[var(--brass-accent)] cursor-pointer disabled:opacity-40"
               />
             </div>
 
@@ -1351,8 +1351,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                       onClick={() => updateSetting({ optiscalerChannel: ch })}
                       className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition ${
                         (settings?.optiscalerChannel || 'nightly') === ch
-                          ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
-                          : 'border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5]'
+                          ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
+                          : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5]'
                       }`}
                     >
                       {ch === 'nightly' ? t('nightlyRec') : t('stableLabel')}
@@ -1367,7 +1367,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   checked={Boolean(settings?.fpsOverlayEnabled)}
                   disabled={busy}
                   onChange={(e) => updateSetting({ fpsOverlayEnabled: e.target.checked })}
-                  className="accent-[#D4AF6A]"
+                  className="accent-[var(--brass-accent)]"
                 />
                 <span>{t('showFpsCounter')}</span>
               </label>
@@ -1396,18 +1396,18 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
       />
 
       {activeModdingMode === 'safe' && (
-        <div className="rounded-[10px] border border-[#D4AF6A]/35 bg-[#D4AF6A]/10 px-4 py-2.5 text-xs text-[#f3d999]">
+        <div className="rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.1)] px-4 py-2.5 text-xs text-[var(--accent-bright)]">
           <strong>{t('modeVanilla')}</strong> — {t('switchToModded')}
         </div>
       )}
 
       {progress && (
-        <div className="rounded-[12px] border border-[#D4AF6A]/35 bg-[#161820] p-3.5 space-y-2">
+        <div className="rounded-[12px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 p-3.5 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-[#ECEFF6] font-medium">{progress.stage}</span>
-            <span className="font-mono text-[#D4AF6A]">{progress.percent}%</span>
+            <span className="font-mono text-[var(--brass-accent)]">{progress.percent}%</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0D0E12]">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-rail)]/90">
             <div
               className="h-full bg-gradient-to-r from-[#D4AF6A] to-[#f3d999] transition-all duration-200"
               style={{ width: `${progress.percent}%` }}
@@ -1419,11 +1419,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
       {/* Gallery Top Header Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.07)] pb-3">
         <div className="flex items-center gap-2.5">
-          <Palette className="h-4 w-4 text-[#D4AF6A]" />
+          <Palette className="h-4 w-4 text-[var(--brass-accent)]" />
           <h2 className="text-sm font-semibold tracking-wide text-[#ECEFF6]">
             {t('presetGallery')}
           </h2>
-          <span className="rounded-full border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2.5 py-0.5 text-[10px] text-[#9BA3B5]">
+          <span className="rounded-full border border-[rgba(215,224,242,0.1)] bg-[var(--bg-surface)]/88 px-2.5 py-0.5 text-[10px] text-[#9BA3B5]">
             {status?.reshadeDownloaded
               ? `${status.shaderCount || 60}${t('fxInstalledSuffix')}`
               : t('fxAutoInstall')}
@@ -1451,9 +1451,9 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium"
           >
             {busy ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#D4AF6A]" />
+              <Loader2 className="h-3 w-3 animate-spin text-[var(--brass-accent)]" />
             ) : (
-              <Wrench className="h-3 w-3 text-[#D4AF6A]" />
+              <Wrench className="h-3 w-3 text-[var(--brass-accent)]" />
             )}
             <span>{t('fixReshadeBtn')}</span>
           </button>
@@ -1465,9 +1465,9 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium"
           >
             {busy ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#D4AF6A]" />
+              <Loader2 className="h-3 w-3 animate-spin text-[var(--brass-accent)]" />
             ) : (
-              <Download className="h-3 w-3 text-[#D4AF6A]" />
+              <Download className="h-3 w-3 text-[var(--brass-accent)]" />
             )}
             <span>
               {status?.reshadeDownloaded ? t('reinstallFx') : t('installFiltersUpscaler')}
@@ -1480,7 +1480,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
           <span className="text-[#5E6576]">{t('leftBase')}</span>
-          <div className="inline-flex items-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#14161E] p-0.5">
+          <div className="inline-flex items-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/80 p-0.5">
             {(
               [
                 ['original', t('original')],
@@ -1512,7 +1512,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
               previewFilterOn
                 ? 'border-[#f497a9]/50 bg-[#f497a9]/15 text-[#fbcfe8]'
-                : 'border-[rgba(215,224,242,0.1)] bg-[#161820] text-[#9BA3B5]'
+                : 'border-[rgba(215,224,242,0.1)] bg-[var(--bg-surface)]/88 text-[#9BA3B5]'
             }`}
           >
             <Palette className="h-3 w-3" />
@@ -1526,7 +1526,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
               previewUpscaleOn
                 ? 'border-[#5CC48A]/50 bg-[#5CC48A]/14 text-[#9ef0c0]'
-                : 'border-[rgba(215,224,242,0.1)] bg-[#161820] text-[#9BA3B5]'
+                : 'border-[rgba(215,224,242,0.1)] bg-[var(--bg-surface)]/88 text-[#9BA3B5]'
             }`}
           >
             <Sparkles className="h-3 w-3" />
@@ -1551,7 +1551,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               const f = e.dataTransfer.files?.[0];
               if (f) loadPreviewBlob(f);
             }}
-            className="relative aspect-[16/10] w-full cursor-ew-resize overflow-hidden rounded-[14px] border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] shadow-2xl"
+            className="relative aspect-[16/10] w-full cursor-ew-resize overflow-hidden rounded-[14px] border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 shadow-2xl"
           >
             <div className="absolute inset-0">
               <PreviewCanvas
@@ -1614,14 +1614,14 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               {(inspectedPreset.effects || ['Sharpening', 'Color grading']).map((fx) => (
                 <span
                   key={fx}
-                  className="rounded-md border border-[rgba(215,224,242,0.08)] bg-[#161820] px-2.5 py-1 text-[11px] text-[#9BA3B5]"
+                  className="rounded-md border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-2.5 py-1 text-[11px] text-[#9BA3B5]"
                 >
                   {fx}
                 </span>
               ))}
             </div>
 
-            <div className="grid grid-cols-3 divide-x divide-[rgba(215,224,242,0.07)] rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#14161E] p-3">
+            <div className="grid grid-cols-3 divide-x divide-[rgba(215,224,242,0.07)] rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/80 p-3">
               <div className="pr-2">
                 <div className="text-[10px] text-[#5E6576]">{t('bestFor')}</div>
                 <div className="mt-1 text-xs font-semibold text-[#ECEFF6] truncate">
@@ -1643,13 +1643,13 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               </div>
               <div className="pl-3">
                 <div className="text-[10px] text-[#5E6576]">{t('inGameKeys')}</div>
-                <div className="mt-1 text-xs font-mono text-[#D4AF6A]">
+                <div className="mt-1 text-xs font-mono text-[var(--brass-accent)]">
                   Home • {settings?.effectToggleKey || 'F6'}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#14161E] px-3.5 py-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/80 px-3.5 py-2 text-[11px]">
               <div className="truncate text-[#9BA3B5]">
                 {t('comparing')} <strong className="text-[#ECEFF6]">{leftLabel}</strong> →{' '}
                 <strong className="text-[#ECEFF6]">{rightLabel}</strong>
@@ -1680,7 +1680,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 onClick={() => fileInputRef.current?.click()}
                 className="btn-chamfer-ghost inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium"
               >
-                <ImageIcon className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                <ImageIcon className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                 <span>{t('changeImage')}</span>
               </button>
             </div>
@@ -1703,7 +1703,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 onClick={handleImportIni}
                 className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
               >
-                <Upload className="h-3 w-3 text-[#D4AF6A]" />
+                <Upload className="h-3 w-3 text-[var(--brass-accent)]" />
                 <span>{t('importIni')}</span>
               </button>
 
@@ -1734,8 +1734,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 onClick={() => setSelectedCategory(cat.id)}
                 className={`rounded-full border px-3.5 py-1 text-xs font-medium transition ${
                   active
-                    ? 'border-[#D4AF6A]/65 bg-[#D4AF6A]/16 text-[#f3d999]'
-                    : 'border-[rgba(215,224,242,0.09)] bg-[#14161E] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
+                    ? 'border-[rgba(var(--accent-rgb),0.65)] bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-bright)]'
+                    : 'border-[rgba(215,224,242,0.09)] bg-[var(--bg-surface)]/80 text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
                 }`}
               >
                 {t(cat.labelKey)}
@@ -1756,8 +1756,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             }
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-medium transition ${
               !settings?.reshadeEnabled
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/12 text-[#f3d999]'
-                : 'border-[rgba(215,224,242,0.09)] bg-[#14161E] text-[#9BA3B5] hover:text-[#ECEFF6]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-bright)]'
+                : 'border-[rgba(215,224,242,0.09)] bg-[var(--bg-surface)]/80 text-[#9BA3B5] hover:text-[#ECEFF6]'
             }`}
           >
             <Power className="h-3 w-3" />
@@ -1774,7 +1774,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
           </button>
 
           <div className="flex items-center gap-1.5 text-[11px] text-[#9BA3B5]">
-            <Sliders className="h-3 w-3 text-[#D4AF6A]" />
+            <Sliders className="h-3 w-3 text-[var(--brass-accent)]" />
             <span>{t('toggleKey')}</span>
             {(['F6', 'ScrollLock', 'End'] as const).map((k) => (
               <button
@@ -1784,8 +1784,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 onClick={() => updateSetting({ effectToggleKey: k })}
                 className={`rounded px-2 py-0.5 font-mono text-[10px] border transition ${
                   (settings?.effectToggleKey || 'F6') === k
-                    ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/16 text-[#f3d999]'
-                    : 'border-[rgba(215,224,242,0.08)] bg-[#14161E] text-[#9BA3B5]'
+                    ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-bright)]'
+                    : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/80 text-[#9BA3B5]'
                 }`}
               >
                 {k}
@@ -1814,13 +1814,13 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   pText.name
                 );
               }}
-              className={`group cursor-pointer overflow-hidden rounded-[12px] border bg-[#161820] transition-all ${
+              className={`group cursor-pointer overflow-hidden rounded-[12px] border bg-[var(--bg-surface)]/88 transition-all ${
                 isInspected
-                  ? 'border-[#D4AF6A]/65 ring-1 ring-[#D4AF6A]/30 shadow-lg'
-                  : 'border-[rgba(215,224,242,0.07)] hover:border-[rgba(212,175,106,0.35)]'
+                  ? 'border-[rgba(var(--accent-rgb),0.65)] ring-1 ring-[var(--brass-accent)]/30 shadow-lg'
+                  : 'border-[rgba(215,224,242,0.07)] hover:border-[rgba(var(--accent-rgb),0.35)]'
               }`}
             >
-              <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0D0E12]">
+              <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--bg-rail)]/90">
                 <PreviewCanvas
                   customImage={customImage}
                   portraitUrl={fallbackPortraitUrl}
@@ -1876,7 +1876,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                         pText.name
                       );
                     }}
-                    className="shrink-0 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#1D202A] px-2.5 py-1 text-[10px] font-semibold text-[#ECEFF6] opacity-0 transition group-hover:opacity-100 hover:border-[#D4AF6A]/50 hover:text-[#f3d999]"
+                    className="shrink-0 rounded-md border border-[rgba(215,224,242,0.12)] bg-[var(--bg-elevated)]/90 px-2.5 py-1 text-[10px] font-semibold text-[#ECEFF6] opacity-0 transition group-hover:opacity-100 hover:border-[rgba(var(--accent-rgb),0.5)] hover:text-[var(--accent-bright)]"
                   >
                     {t('applyShort')}
                   </button>

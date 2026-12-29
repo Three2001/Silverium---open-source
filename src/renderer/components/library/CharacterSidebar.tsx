@@ -146,12 +146,12 @@ export function CharacterSidebar({
           onClick={() => onSelectCharacter('all')}
           className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2 text-left transition ${
             selectedCharacterId === 'all'
-              ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+              ? 'border-[rgba(var(--accent-rgb),0.42)] bg-[var(--bg-surface)]/88 text-[#ECEFF6]'
               : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <Layers className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+            <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--brass-accent)]" />
             <span className="truncate text-xs font-medium">{t('allInCategory')}</span>
           </div>
           <span className="font-mono text-[10px] text-[#9BA3B5]">
@@ -166,7 +166,7 @@ export function CharacterSidebar({
           onClick={() => onSelectCharacter('unassigned')}
           className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2 text-left transition ${
             selectedCharacterId === 'unassigned'
-              ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+              ? 'border-[rgba(var(--accent-rgb),0.42)] bg-[var(--bg-surface)]/88 text-[#ECEFF6]'
               : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
           }`}
         >
@@ -176,7 +176,7 @@ export function CharacterSidebar({
           </div>
           <span
             className={`font-mono text-[10px] ${
-              unassignedStats.total > 0 ? 'font-semibold text-[#D4AF6A]' : 'text-[#5E6576]'
+              unassignedStats.total > 0 ? 'font-semibold text-[var(--brass-accent)]' : 'text-[#5E6576]'
             }`}
           >
             {unassignedStats.total}
@@ -193,7 +193,7 @@ export function CharacterSidebar({
           type="button"
           onClick={() => setAddModalOpen(true)}
           title={t('addCustomChar')}
-          className="flex h-5 w-5 items-center justify-center rounded text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[#D4AF6A]"
+          className="flex h-5 w-5 items-center justify-center rounded text-[#9BA3B5] transition hover:bg-white/[0.06] hover:text-[var(--brass-accent)]"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -215,13 +215,13 @@ export function CharacterSidebar({
               onClick={() => onSelectCharacter(char.id)}
               className={`group flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-left transition ${
                 isSelected
-                  ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+                  ? 'border-[rgba(var(--accent-rgb),0.42)] bg-[var(--bg-surface)]/88 text-[#ECEFF6]'
                   : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
               }`}
             >
               <div className="relative shrink-0">
                 <div
-                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-[rgba(215,224,242,0.12)] bg-[#161820] font-display text-[11px] font-semibold"
+                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)]/88 font-display text-[11px] font-semibold"
                   style={{ color: meta.color }}
                 >
                   {char.avatarUrl && !failedAvatars[char.id] ? (
@@ -230,6 +230,7 @@ export function CharacterSidebar({
                       alt={loc.name}
                       className="h-full w-full object-cover object-top"
                       loading="lazy"
+                      decoding="async"
                       onError={() =>
                         setFailedAvatars((prev) => ({ ...prev, [char.id]: true }))
                       }
@@ -255,7 +256,7 @@ export function CharacterSidebar({
                     {loc.name}
                   </span>
                   {char.rarity === 5 && (
-                    <span className="h-1 w-1 shrink-0 rounded-full bg-[#D4AF6A]" title="5★" />
+                    <span className="h-1 w-1 shrink-0 rounded-full bg-[var(--brass-accent)]" title="5★" />
                   )}
                 </div>
               </div>
@@ -270,8 +271,8 @@ export function CharacterSidebar({
                   }}
                   className={`rounded p-0.5 transition ${
                     isFav
-                      ? 'text-[#D4AF6A]'
-                      : 'text-[#5E6576] opacity-0 group-hover:opacity-100 hover:text-[#D4AF6A]'
+                      ? 'text-[var(--brass-accent)]'
+                      : 'text-[#5E6576] opacity-0 group-hover:opacity-100 hover:text-[var(--brass-accent)]'
                   }`}
                 >
                   <Star className={`h-3 w-3 ${isFav ? 'fill-[#D4AF6A]' : ''}`} />
@@ -305,11 +306,11 @@ export function CharacterSidebar({
           <form
             onSubmit={handleAddCustom}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.35)] bg-[#161820] shadow-2xl"
+            className="w-full max-w-md overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.07)] bg-[#111318] px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#D4AF6A]" />
+                <Sparkles className="h-4 w-4 text-[var(--brass-accent)]" />
                 <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
                   {t('addCustomChar')}
                 </h3>
@@ -330,20 +331,20 @@ export function CharacterSidebar({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Name"
-                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
               />
               <input
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Title"
-                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
               />
               <div className="grid grid-cols-2 gap-3">
                 <select
                   value={newAttribute}
                   onChange={(e) => setNewAttribute(e.target.value as ReactorAttribute)}
-                  className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none"
+                  className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none"
                 >
                   {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
                     <option key={attr} value={attr}>
@@ -354,7 +355,7 @@ export function CharacterSidebar({
                 <select
                   value={newRarity}
                   onChange={(e) => setNewRarity(Number(e.target.value) as 5 | 4)}
-                  className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none"
+                  className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none"
                 >
                   <option value={5}>5★</option>
                   <option value={4}>4★</option>
@@ -365,7 +366,7 @@ export function CharacterSidebar({
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value)}
                 placeholder="Role"
-                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                className="w-full rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
               />
             </div>
 

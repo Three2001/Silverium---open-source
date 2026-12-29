@@ -283,11 +283,11 @@ export function LiveEngineView() {
             onClick={() => setSubTab('filters')}
             className={`shrink-0 inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
               subTab === 'filters'
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
             }`}
           >
-            <Palette className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <Palette className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
             <span>{t('tabVisualFilters')}</span>
           </button>
 
@@ -296,14 +296,14 @@ export function LiveEngineView() {
             onClick={() => setSubTab('upscaler')}
             className={`shrink-0 inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
               subTab === 'upscaler'
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <Sparkles className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
             <span>{t('tabUpscalerFps')}</span>
             {selectedTweakIds.size > 0 && (
-              <span className="rounded-full bg-[#D4AF6A]/20 px-1.5 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+              <span className="rounded-full bg-[rgba(var(--accent-rgb),0.2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--brass-accent)]">
                 {selectedTweakIds.size}
               </span>
             )}
@@ -314,11 +314,11 @@ export function LiveEngineView() {
             onClick={() => setSubTab('runtime')}
             className={`shrink-0 inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
               subTab === 'runtime'
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
             }`}
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
             <span>{t('tabPakHotkeys')}</span>
             {activeKeybindCount > 0 && (
               <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#ECEFF6]">
@@ -330,12 +330,12 @@ export function LiveEngineView() {
 
         <div className="hidden md:flex items-center gap-2 text-[11px] text-[#9BA3B5] shrink-0">
           <span>{t('inGameMenus')}</span>
-          <kbd className="rounded bg-[#0D0E12] px-1.5 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+          <kbd className="rounded bg-[var(--bg-rail)]/90 px-1.5 py-0.5 font-mono text-[10px] text-[var(--brass-accent)]">
             Home
           </kbd>
           <span>{t('filterLayer')}</span>
           <span className="text-[#5E6576]">•</span>
-          <kbd className="rounded bg-[#0D0E12] px-1.5 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+          <kbd className="rounded bg-[var(--bg-rail)]/90 px-1.5 py-0.5 font-mono text-[10px] text-[var(--brass-accent)]">
             Insert
           </kbd>
           <span>DLSS / FSR</span>
@@ -369,10 +369,10 @@ export function LiveEngineView() {
           <div className="space-y-6">
             <GraphicsEnhancerSection mode="upscaler" />
 
-            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
                     <Gauge className="h-5 w-5" />
                   </div>
                   <div>
@@ -390,7 +390,7 @@ export function LiveEngineView() {
                       onClick={() => window.silverium.openPath(config.ue5ConfigDir)}
                       className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium"
                     >
-                      <FolderOpen className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      <FolderOpen className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                       <span>{t('configFolder')}</span>
                     </button>
                   )}
@@ -431,7 +431,7 @@ export function LiveEngineView() {
                 </code>
                 <span
                   className={`inline-flex items-center gap-1 text-[11px] font-medium ${
-                    gameStatus.pathsDetected.ue5Config ? 'text-[#5CC48A]' : 'text-[#D4AF6A]'
+                    gameStatus.pathsDetected.ue5Config ? 'text-[#5CC48A]' : 'text-[var(--brass-accent)]'
                   }`}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -457,14 +457,14 @@ export function LiveEngineView() {
                         onClick={() => toggleTweakSelection(preset.id)}
                         className={`cursor-pointer rounded-[12px] border p-4 transition flex flex-col justify-between ${
                           selected
-                            ? 'border-[#D4AF6A]/55 bg-[#D4AF6A]/[0.08]'
+                            ? 'border-[rgba(var(--accent-rgb),0.55)] bg-[#D4AF6A]/[0.08]'
                             : 'border-[rgba(215,224,242,0.07)] bg-[#111318] hover:border-[rgba(215,224,242,0.18)]'
                         }`}
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="rounded bg-[#1D202A] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
+                              <span className="rounded bg-[var(--bg-elevated)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
                                 {preset.category}
                               </span>
                               {preset.applied && (
@@ -477,8 +477,8 @@ export function LiveEngineView() {
                             <div
                               className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
                                 selected
-                                  ? 'border-[#D4AF6A] bg-[#D4AF6A] text-[#0D0E12]'
-                                  : 'border-[rgba(215,224,242,0.2)] bg-[#161820]'
+                                  ? 'border-[var(--brass-accent)] bg-[var(--brass-accent)] text-[#0D0E12]'
+                                  : 'border-[rgba(215,224,242,0.2)] bg-[var(--bg-surface)]/88'
                               }`}
                             >
                               {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
@@ -493,14 +493,14 @@ export function LiveEngineView() {
                           </p>
                         </div>
 
-                        <div className="mt-3.5 rounded-lg border border-[rgba(215,224,242,0.06)] bg-[#0D0E12] p-2 space-y-0.5">
+                        <div className="mt-3.5 rounded-lg border border-[rgba(215,224,242,0.06)] bg-[var(--bg-rail)]/90 p-2 space-y-0.5">
                           {cvarEntries.slice(0, 3).map(([k, v]) => (
                             <div
                               key={k}
                               className="flex items-center justify-between font-mono text-[10px]"
                             >
                               <span className="truncate pr-2 text-[#9BA3B5]">{k}</span>
-                              <span className="shrink-0 text-[#D4AF6A]">= {v}</span>
+                              <span className="shrink-0 text-[var(--brass-accent)]">= {v}</span>
                             </div>
                           ))}
                         </div>
@@ -516,10 +516,10 @@ export function LiveEngineView() {
         {/* TAB 3: PAK RUNTIME, F10 RELOAD & MOD HOTKEYS */}
         {subTab === 'runtime' && (
           <div className="space-y-5">
-            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
                     <ShieldCheck className="h-5 w-5" />
                   </div>
                   <div>
@@ -531,7 +531,7 @@ export function LiveEngineView() {
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold border ${
                           pakStatus?.canLoadUnsignedPaks
                             ? 'border-[#5CC48A]/40 bg-[#5CC48A]/12 text-[#5CC48A]'
-                            : 'border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#f3d999]'
+                            : 'border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-bright)]'
                         }`}
                       >
                         {pakStatus?.canLoadUnsignedPaks ? t('ready') : 'Standby'}
@@ -547,7 +547,7 @@ export function LiveEngineView() {
                       type="button"
                       disabled={syncingPatterns}
                       onClick={onSyncPatterns}
-                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#f3d999]"
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-[var(--accent-bright)]"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${syncingPatterns ? 'animate-spin' : ''}`} />
                       <span>{t('updates')}</span>
@@ -580,12 +580,12 @@ export function LiveEngineView() {
                     disabled={runningFullRepair || deployingRuntime}
                     onClick={onRunFullRepair}
                     title={t('fullRepairDesc')}
-                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF6A]/45 px-3.5 py-2 text-xs font-semibold text-[#f3d999] hover:border-[#D4AF6A] disabled:opacity-50"
+                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg border border-[rgba(var(--accent-rgb),0.45)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-bright)] hover:border-[var(--brass-accent)] disabled:opacity-50"
                   >
                     {runningFullRepair ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF6A]" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--brass-accent)]" />
                     ) : (
-                      <Wrench className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      <Wrench className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                     )}
                     <span>
                       {runningFullRepair ? t('fullRepairRunning') : t('fullRepairBtn')}
@@ -599,7 +599,7 @@ export function LiveEngineView() {
                   className={`rounded-[10px] border p-3.5 text-xs space-y-2 ${
                     repairReport.ok && repairReport.warnings.length === 0
                       ? 'border-[#5CC48A]/40 bg-[#5CC48A]/8'
-                      : 'border-[#D4AF6A]/40 bg-[#D4AF6A]/8'
+                      : 'border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.08)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -607,7 +607,7 @@ export function LiveEngineView() {
                       {repairReport.ok && repairReport.warnings.length === 0 ? (
                         <CheckCircle2 className="h-4 w-4 text-[#5CC48A]" />
                       ) : (
-                        <AlertTriangle className="h-4 w-4 text-[#f3d999]" />
+                        <AlertTriangle className="h-4 w-4 text-[var(--accent-bright)]" />
                       )}
                       {t('fullRepairBtn')}
                     </span>
@@ -627,7 +627,7 @@ export function LiveEngineView() {
                       </li>
                     ))}
                     {repairReport.warnings.map((w, idx) => (
-                      <li key={`w-${idx}`} className="flex items-start gap-1.5 text-[#f3d999]">
+                      <li key={`w-${idx}`} className="flex items-start gap-1.5 text-[var(--accent-bright)]">
                         <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
                         <span>{w}</span>
                       </li>
@@ -655,7 +655,7 @@ export function LiveEngineView() {
                 </div>
                 <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3">
                   <div className="text-[11px] text-[#5E6576]">UE5 .PAK / IoStore</div>
-                  <div className="mt-1 font-mono font-semibold text-[#D4AF6A]">
+                  <div className="mt-1 font-mono font-semibold text-[var(--brass-accent)]">
                     {pakStatus?.pakModsEnabled ?? 0} {t('activeWord')}
                     {typeof pakStatus?.mountedPakCount === 'number'
                       ? ` (${pakStatus.mountedPakCount})`
@@ -666,17 +666,17 @@ export function LiveEngineView() {
             </section>
 
             {/* Live F10 Hot-Reload Card */}
-            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
                     <Zap className="h-5 w-5" />
                   </div>
                   <div>
                     <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
                       {t('instantReloadTitle')}
                     </h2>
-                    <p className="mt-0.5 font-mono text-xs text-[#D4AF6A]">
+                    <p className="mt-0.5 font-mono text-xs text-[var(--brass-accent)]">
                       {formatReloadTime(gameStatus.lastReloadAt)}
                     </p>
                   </div>
@@ -700,7 +700,7 @@ export function LiveEngineView() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div className="rounded-[10px] border border-[rgba(215,224,242,0.06)] bg-[#111318] p-3.5 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-[#ECEFF6]">
-                    <Cpu className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                    <Cpu className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                     <span>{gameStatus.platform === 'linux' ? 'Wine IPC / Key Mode' : 'Win32 Mode'}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -709,8 +709,8 @@ export function LiveEngineView() {
                       onClick={() => updateConfig({ reloadKeyMode: 'postmessage' })}
                       className={`rounded-lg border p-2 text-left text-xs transition ${
                         reloadMode === 'postmessage'
-                          ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/14 text-[#ECEFF6]'
-                          : 'border-[rgba(215,224,242,0.07)] bg-[#161820] text-[#9BA3B5]'
+                          ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.14)] text-[#ECEFF6]'
+                          : 'border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 text-[#9BA3B5]'
                       }`}
                     >
                       <div className="font-semibold">PostMessage</div>
@@ -720,8 +720,8 @@ export function LiveEngineView() {
                       onClick={() => updateConfig({ reloadKeyMode: 'sendinput' })}
                       className={`rounded-lg border p-2 text-left text-xs transition ${
                         reloadMode === 'sendinput'
-                          ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/14 text-[#ECEFF6]'
-                          : 'border-[rgba(215,224,242,0.07)] bg-[#161820] text-[#9BA3B5]'
+                          ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.14)] text-[#ECEFF6]'
+                          : 'border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 text-[#9BA3B5]'
                       }`}
                     >
                       <div className="font-semibold">SendInput</div>
@@ -739,11 +739,11 @@ export function LiveEngineView() {
                     aria-checked={autoReload}
                     onClick={() => updateConfig({ autoReloadOnToggle: !autoReload })}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                      autoReload ? 'bg-[#D4AF6A]' : 'bg-[#262A36]'
+                      autoReload ? 'bg-[var(--brass-accent)]' : 'bg-[#262A36]'
                     }`}
                   >
                     <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-[#0D0E12] transition-transform ${
+                      className={`inline-block h-4 w-4 transform rounded-full bg-[var(--bg-rail)]/90 transition-transform ${
                         autoReload ? 'translate-x-6' : 'translate-x-1'
                       }`}
                     />
@@ -753,10 +753,10 @@ export function LiveEngineView() {
             </section>
 
             {/* Active Mod Hotkeys Matrix */}
-            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-5 space-y-4">
+            <section className="rounded-[14px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[#D4AF6A]/40 bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
                     <Keyboard className="h-5 w-5" />
                   </div>
                   <h2 className="font-display text-base font-semibold text-[#ECEFF6]">
@@ -770,14 +770,14 @@ export function LiveEngineView() {
 
               {activePakToggleMods.length > 0 && (
                 <div className="space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#D4AF6A]">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--brass-accent)]">
                     Active .PAK Menu &amp; Part Toggles
                   </div>
                   <div className="grid gap-2 md:grid-cols-2">
                     {activePakToggleMods.map((mod) => (
                       <div
                         key={mod.id}
-                        className="rounded-[10px] border border-[rgba(212,175,106,0.22)] bg-[#111318] p-3 space-y-2"
+                        className="rounded-[10px] border border-[rgba(var(--accent-rgb),0.22)] bg-[#111318] p-3 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-xs font-semibold text-[#ECEFF6]">
@@ -800,10 +800,10 @@ export function LiveEngineView() {
                                   key: action.originalKey,
                                 })
                               }
-                              className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#161820] px-2 py-1 text-[10px] text-[#ECEFF6] hover:border-[#D4AF6A]/55"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)]/88 px-2 py-1 text-[10px] text-[#ECEFF6] hover:border-[rgba(var(--accent-rgb),0.55)]"
                             >
                               <span>{action.label}</span>
-                              <span className="font-mono font-bold text-[#D4AF6A]">
+                              <span className="font-mono font-bold text-[var(--brass-accent)]">
                                 {action.customKey || action.originalKey}
                               </span>
                             </button>
@@ -829,7 +829,7 @@ export function LiveEngineView() {
                 <div className="overflow-x-auto rounded-[10px] border border-[rgba(215,224,242,0.07)] bg-[#111318]">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
-                      <tr className="border-b border-[rgba(215,224,242,0.07)] bg-[#14161E] text-[10px] uppercase tracking-wider text-[#5E6576]">
+                      <tr className="border-b border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/80 text-[10px] uppercase tracking-wider text-[#5E6576]">
                         <th className="py-2.5 px-4">Mod</th>
                         <th className="py-2.5 px-4">Section</th>
                         <th className="py-2.5 px-4">Vars</th>
@@ -857,7 +857,7 @@ export function LiveEngineView() {
                               <td className="py-2.5 px-4 font-semibold text-[#ECEFF6]">
                                 {mod.name}
                               </td>
-                              <td className="py-2.5 px-4 font-mono text-[#D4AF6A]">
+                              <td className="py-2.5 px-4 font-mono text-[var(--brass-accent)]">
                                 {kb.section.replace(/^Key_?/i, '') || kb.section}
                               </td>
                               <td className="py-2.5 px-4">
@@ -866,7 +866,7 @@ export function LiveEngineView() {
                                     {varEntries.map(([vName, vCycle]) => (
                                       <span
                                         key={vName}
-                                        className="rounded bg-[#1D202A] px-2 py-0.5 font-mono text-[10px] text-[#9BA3B5]"
+                                        className="rounded bg-[var(--bg-elevated)]/90 px-2 py-0.5 font-mono text-[10px] text-[#9BA3B5]"
                                       >
                                         {vName}: {vCycle}
                                       </span>
@@ -886,7 +886,7 @@ export function LiveEngineView() {
                                       [rowId]: { ...draft, key: e.target.value },
                                     }))
                                   }
-                                  className="w-full rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2.5 py-1 font-mono text-xs text-[#ECEFF6] focus:border-[#D4AF6A] focus:outline-none"
+                                  className="w-full rounded-md border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-2.5 py-1 font-mono text-xs text-[#ECEFF6] focus:border-[var(--brass-accent)] focus:outline-none"
                                 />
                               </td>
                               <td className="py-2.5 px-4">
@@ -900,7 +900,7 @@ export function LiveEngineView() {
                                       [rowId]: { ...draft, activeValue: e.target.value },
                                     }))
                                   }
-                                  className="w-full rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 font-mono text-xs text-[#ECEFF6] focus:border-[#D4AF6A] focus:outline-none disabled:opacity-40"
+                                  className="w-full rounded-md border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-2 py-1 font-mono text-xs text-[#ECEFF6] focus:border-[var(--brass-accent)] focus:outline-none disabled:opacity-40"
                                 />
                               </td>
                               <td className="py-2.5 px-4 text-right">
@@ -910,8 +910,8 @@ export function LiveEngineView() {
                                   onClick={() => handleSaveKeybind(mod, kb)}
                                   className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                                     isDirty
-                                      ? 'bg-[#D4AF6A] text-[#0D0E12]'
-                                      : 'bg-[#1D202A] text-[#5E6576] cursor-not-allowed'
+                                      ? 'bg-[var(--brass-accent)] text-[#0D0E12]'
+                                      : 'bg-[var(--bg-elevated)]/90 text-[#5E6576] cursor-not-allowed'
                                   }`}
                                 >
                                   {isSaving ? (

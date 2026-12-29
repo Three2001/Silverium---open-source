@@ -124,10 +124,10 @@ export function TroubleshooterBar() {
   };
 
   return (
-    <div className="fixed bottom-9 right-5 z-40 w-[400px] rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#12141B]/96 p-4 shadow-2xl backdrop-blur-xl">
+    <div className="fixed bottom-9 right-5 z-40 w-[400px] rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[#12141B]/96 p-4 shadow-2xl backdrop-blur-xl">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
             <FlaskConical className="h-4 w-4" />
           </div>
           <div>
@@ -154,7 +154,7 @@ export function TroubleshooterBar() {
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-[#9BA3B5]">
               Silverium will halve your{' '}
-              <span className="font-semibold text-[#D4AF6A]">{enabledMods.length} active mods</span>{' '}
+              <span className="font-semibold text-[var(--brass-accent)]">{enabledMods.length} active mods</span>{' '}
               each step and pulse <span className="font-mono text-[#ECEFF6]">F10</span> so you can
               pinpoint the exact broken mod in O(log n) steps.
             </p>
@@ -172,9 +172,9 @@ export function TroubleshooterBar() {
 
         {phase === 'testing' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-3 py-2 text-xs">
+            <div className="flex items-center justify-between rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs">
               <span className="text-[#9BA3B5]">Step {step}</span>
-              <span className="font-mono text-[#D4AF6A]">
+              <span className="font-mono text-[var(--brass-accent)]">
                 Testing {activeHalfIds.length} / {suspectIds.length} suspects
               </span>
             </div>
@@ -207,7 +207,7 @@ export function TroubleshooterBar() {
                 type="button"
                 onClick={() => handleTriggerReload()}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 text-[11px] text-[#D4AF6A] hover:underline"
+                className="inline-flex items-center gap-1.5 text-[11px] text-[var(--brass-accent)] hover:underline"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>Re-send F10 Pulse</span>
@@ -253,7 +253,7 @@ export function TroubleshooterBar() {
                 type="button"
                 onClick={() => restoreOriginal(false)}
                 disabled={busy}
-                className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#161820] px-3 py-2 text-xs font-medium text-[#ECEFF6] transition hover:bg-white/[0.06]"
+                className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)]/88 px-3 py-2 text-xs font-medium text-[#ECEFF6] transition hover:bg-white/[0.06]"
               >
                 Restore All
               </button>

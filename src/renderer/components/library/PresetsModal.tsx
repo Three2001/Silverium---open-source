@@ -80,12 +80,12 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.3)] bg-[#12141B] shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.3)] bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
               <Layers className="h-4 w-4" />
             </div>
             <div>
@@ -116,14 +116,14 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Preset name (e.g. Nocturnal Gala)"
-              className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+              className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
             />
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Optional note"
-              className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+              className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-2 text-xs text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
             />
           </div>
           <button
@@ -148,14 +148,14 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
             presets.map((preset) => (
               <div
                 key={preset.id}
-                className="flex items-center justify-between gap-3 rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-4 py-3"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-semibold text-[#ECEFF6]">
                       {preset.name}
                     </span>
-                    <span className="rounded border border-[rgba(212,175,106,0.3)] bg-[#D4AF6A]/12 px-2 py-0.5 text-[10px] font-medium text-[#D4AF6A]">
+                    <span className="rounded border border-[rgba(var(--accent-rgb),0.3)] bg-[rgba(var(--accent-rgb),0.12)] px-2 py-0.5 text-[10px] font-medium text-[var(--brass-accent)]">
                       {preset.enabledModIds.length} mods
                     </span>
                   </div>
@@ -168,7 +168,7 @@ export function PresetsModal({ open, onClose }: PresetsModalProps) {
                     type="button"
                     onClick={() => handleApply(preset.id, preset.name)}
                     disabled={busyId === preset.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/15 px-3 py-1.5 text-xs font-medium text-[#f3d999] transition hover:bg-[#D4AF6A]/25 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.15)] px-3 py-1.5 text-xs font-medium text-[var(--accent-bright)] transition hover:bg-[rgba(var(--accent-rgb),0.25)] disabled:opacity-50"
                   >
                     <Check className="h-3.5 w-3.5" />
                     <span>Apply</span>

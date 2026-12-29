@@ -436,7 +436,7 @@ export function SettingsView() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#dfe6f6]/10 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e5c17b]/12 border border-[#e5c17b]/30 text-[#e5c17b]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[rgba(var(--accent-rgb),0.12)] border border-[rgba(var(--accent-rgb),0.3)] text-[var(--brass-accent)]">
               <Settings2 className="h-5 w-5" />
             </div>
             <div>
@@ -478,12 +478,12 @@ export function SettingsView() {
                 }
               }}
               title={t('fullRepairDesc')}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#161820] border border-[#e5c17b]/45 px-3.5 py-2 text-xs font-semibold text-[#f3d999] hover:bg-[#e5c17b]/18 disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--bg-surface)]/88 border border-[rgba(var(--accent-rgb),0.45)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.18)] disabled:opacity-60 transition-colors"
             >
               {runningRepair ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Wrench className="h-3.5 w-3.5 text-[#e5c17b]" />
+                <Wrench className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
               )}
               {runningRepair ? t('fullRepairRunning') : t('fullRepairBtn')}
             </button>
@@ -492,7 +492,7 @@ export function SettingsView() {
               type="button"
               disabled={detecting}
               onClick={handleDetectPaths}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#e5c17b]/15 border border-[#e5c17b]/40 px-3.5 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/25 disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl bg-[rgba(var(--accent-rgb),0.15)] border border-[rgba(var(--accent-rgb),0.4)] px-3.5 py-2 text-xs font-semibold text-[var(--brass-accent)] hover:bg-[rgba(var(--accent-rgb),0.25)] disabled:opacity-60 transition-colors"
             >
               {detecting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -506,7 +506,7 @@ export function SettingsView() {
               type="button"
               disabled={savingPaths}
               onClick={handleSaveAllPaths}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#12172a] border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] disabled:opacity-60 transition-all"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#12172a] border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-semibold text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[var(--brass-accent)] disabled:opacity-60 transition-all"
             >
               {savingPaths ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -522,7 +522,7 @@ export function SettingsView() {
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <HardDrive className="h-4 w-4 text-[#e5c17b]" />
+              <HardDrive className="h-4 w-4 text-[var(--brass-accent)]" />
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                 Game &amp; Mod Loader Paths
               </h2>
@@ -532,18 +532,18 @@ export function SettingsView() {
                 {isLinux
                   ? 'Tip: Game inside a Wine/Proton prefix or ~/Games? Click '
                   : 'Tip: Installed on D:\\ or E:\\? Click '}
-                <strong className="text-[#e5c17b]">Locate Game Folder (1-Click)</strong> above.
+                <strong className="text-[var(--brass-accent)]">Locate Game Folder (1-Click)</strong> above.
               </span>
               <button
                 type="button"
                 disabled={generatingFolders}
                 onClick={handleGenerateFolders}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-medium text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[var(--brass-accent)] transition-colors disabled:opacity-50"
               >
                 {generatingFolders ? (
-                  <Loader2 className="h-3 w-3 animate-spin text-[#e5c17b]" />
+                  <Loader2 className="h-3 w-3 animate-spin text-[var(--brass-accent)]" />
                 ) : (
-                  <Sparkles className="h-3 w-3 text-[#e5c17b]" />
+                  <Sparkles className="h-3 w-3 text-[var(--brass-accent)]" />
                 )}
                 Generate Character Folders
               </button>
@@ -590,11 +590,11 @@ export function SettingsView() {
                       <button
                         type="button"
                         onClick={() => handleBrowsePath(card)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b] transition-colors"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[var(--brass-accent)] transition-colors"
                       >
                         {card.isFile ? (
                           <>
-                            <FileCode2 className="h-3.5 w-3.5 text-[#e5c17b]" />
+                            <FileCode2 className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                             Browse .exe
                           </>
                         ) : (
@@ -623,7 +623,7 @@ export function SettingsView() {
                       setPathDrafts((prev) => ({ ...prev, [card.key]: e.target.value }))
                     }
                     placeholder="Path not set..."
-                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                   />
                 </div>
               );
@@ -635,7 +635,7 @@ export function SettingsView() {
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <Rocket className="h-4 w-4 text-[#e5c17b]" />
+              <Rocket className="h-4 w-4 text-[var(--brass-accent)]" />
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                 Modding Mode &amp; Game Launch Behavior
               </h2>
@@ -646,7 +646,7 @@ export function SettingsView() {
                 type="button"
                 disabled={moddingMode !== 'hybrid'}
                 onClick={() => void handleDeployPakRuntime()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[#e5c17b]/35 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#090b14]/80 border border-[rgba(var(--accent-rgb),0.35)] px-3 py-1 text-[11px] font-semibold text-[var(--brass-accent)] hover:bg-[rgba(var(--accent-rgb),0.15)] transition-colors disabled:opacity-40"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Refresh Pak Loader
@@ -699,13 +699,13 @@ export function SettingsView() {
                   onClick={() => void onSelectMode(m.id)}
                   className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-all ${
                     active
-                      ? 'bg-[#e5c17b]/12 border-[#e5c17b]/55'
+                      ? 'bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.55)]'
                       : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#dfe6f6]">{m.title}</span>
-                    <span className="rounded-full bg-[#e5c17b]/15 border border-[#e5c17b]/30 px-2 py-0.5 text-[9px] font-mono text-[#e5c17b]">
+                    <span className="rounded-full bg-[rgba(var(--accent-rgb),0.15)] border border-[rgba(var(--accent-rgb),0.3)] px-2 py-0.5 text-[9px] font-mono text-[var(--brass-accent)]">
                       {m.badge}
                     </span>
                   </div>
@@ -727,14 +727,14 @@ export function SettingsView() {
                   onClick={() => updateConfig({ preferredLaunchTarget: opt.id })}
                   className={`flex flex-col items-start rounded-xl border p-4 text-left transition-all ${
                     active
-                      ? 'bg-[#e5c17b]/12 border-[#e5c17b]/55'
+                      ? 'bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.55)]'
                       : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-[#dfe6f6]">{opt.title}</span>
                     {badge && (
-                      <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2 py-0.5 text-[10px] font-medium text-[#e5c17b]">
+                      <span className="rounded-full bg-[rgba(var(--accent-rgb),0.18)] border border-[rgba(var(--accent-rgb),0.35)] px-2 py-0.5 text-[10px] font-medium text-[var(--brass-accent)]">
                         {badge}
                       </span>
                     )}
@@ -748,7 +748,7 @@ export function SettingsView() {
           <div className="rounded-xl bg-[#090b14]/70 border border-[#dfe6f6]/10 p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#dfe6f6]">
-                <Terminal className="h-3.5 w-3.5 text-[#e5c17b]" />
+                <Terminal className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                 Custom UE5 Launch Arguments (Optional)
               </div>
               <button
@@ -757,7 +757,7 @@ export function SettingsView() {
                   void updateConfig({ customLaunchArgs: launchArgsDraft.trim() });
                   notify('Saved custom launch arguments.', 'success');
                 }}
-                className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-3 py-1 text-[11px] font-semibold text-[#e5c17b] hover:border-[#e5c17b]/45 transition-colors"
+                className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-3 py-1 text-[11px] font-semibold text-[var(--brass-accent)] hover:border-[rgba(var(--accent-rgb),0.45)] transition-colors"
               >
                 Save Args
               </button>
@@ -767,24 +767,24 @@ export function SettingsView() {
               value={launchArgsDraft}
               onChange={(e) => setLaunchArgsDraft(e.target.value)}
               placeholder="e.g. -fileopenlog -dx12"
-              className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+              className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-3 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
             />
           </div>
         </section>
 
         {/* Section 2B (Linux): Wine / Proton Runner Integration */}
         {isLinux && (
-          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#e5c17b]/25 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
+          <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[rgba(var(--accent-rgb),0.25)] p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <Cpu className="h-4 w-4 text-[#e5c17b]" />
+                <Cpu className="h-4 w-4 text-[var(--brass-accent)]" />
                 <div>
                   <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                     Linux Wine &amp; Proton Runner
                   </h2>
                   <p className="text-[11px] text-[#8f9bbd]">
                     Silverium automatically injects{' '}
-                    <code className="font-mono text-[#e5c17b]">WINEDLLOVERRIDES=&quot;winmm=n,b&quot;</code>{' '}
+                    <code className="font-mono text-[var(--brass-accent)]">WINEDLLOVERRIDES=&quot;winmm=n,b&quot;</code>{' '}
                     when launching via Proton, Wine, UMU, or Custom runners in Modded mode.
                   </p>
                 </div>
@@ -793,7 +793,7 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => void handleSaveLinuxRunner()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-3.5 py-1.5 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[rgba(var(--accent-rgb),0.18)] border border-[rgba(var(--accent-rgb),0.4)] px-3.5 py-1.5 text-xs font-semibold text-[var(--brass-accent)] hover:bg-[rgba(var(--accent-rgb),0.28)] transition-colors"
               >
                 <Save className="h-3.5 w-3.5" />
                 Save Runner
@@ -811,9 +811,9 @@ export function SettingsView() {
                       key={runner.id}
                       type="button"
                       onClick={() => void handleApplyDetectedRunner(runner)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/15 bg-[#090b14]/80 px-2.5 py-1 text-[11px] font-medium text-[#dfe6f6] hover:border-[#e5c17b]/55 hover:text-[#e5c17b] transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe6f6]/15 bg-[#090b14]/80 px-2.5 py-1 text-[11px] font-medium text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.55)] hover:text-[var(--brass-accent)] transition-colors"
                     >
-                      <Sparkles className="h-3 w-3 text-[#e5c17b]" />
+                      <Sparkles className="h-3 w-3 text-[var(--brass-accent)]" />
                       <span>{runner.label}</span>
                     </button>
                   ))}
@@ -834,7 +834,7 @@ export function SettingsView() {
                     }
                     className={`rounded-xl border px-3 py-2 text-left transition-all ${
                       active
-                        ? 'bg-[#e5c17b]/14 border-[#e5c17b]/55 text-[#f3d999]'
+                        ? 'bg-[rgba(var(--accent-rgb),0.14)] border-[rgba(var(--accent-rgb),0.55)] text-[var(--accent-bright)]'
                         : 'bg-[#090b14]/70 border-[#dfe6f6]/10 text-[#9BA3B5] hover:border-[#dfe6f6]/25 hover:text-[#dfe6f6]'
                     }`}
                   >
@@ -852,7 +852,7 @@ export function SettingsView() {
                   <button
                     type="button"
                     onClick={() => void handleBrowseLinuxPrefix()}
-                    className="inline-flex items-center gap-1 rounded-md bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-1 text-[10px] text-[#dfe6f6] hover:border-[#e5c17b]/45"
+                    className="inline-flex items-center gap-1 rounded-md bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-1 text-[10px] text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.45)]"
                   >
                     <FolderSearch className="h-3 w-3" />
                     Browse
@@ -865,7 +865,7 @@ export function SettingsView() {
                     setLinuxRunnerDraft((prev) => ({ ...prev, winePrefix: e.target.value }))
                   }
                   placeholder="Auto-inferred from game folder (e.g. ~/.local/share/Steam/.../pfx)"
-                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                 />
               </div>
 
@@ -877,9 +877,9 @@ export function SettingsView() {
                   <button
                     type="button"
                     onClick={() => void handleBrowseLinuxBinary()}
-                    className="inline-flex items-center gap-1 rounded-md bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-1 text-[10px] text-[#dfe6f6] hover:border-[#e5c17b]/45"
+                    className="inline-flex items-center gap-1 rounded-md bg-[#12172a] border border-[#dfe6f6]/15 px-2 py-1 text-[10px] text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.45)]"
                   >
-                    <FileCode2 className="h-3 w-3 text-[#e5c17b]" />
+                    <FileCode2 className="h-3 w-3 text-[var(--brass-accent)]" />
                     Browse
                   </button>
                 </div>
@@ -890,7 +890,7 @@ export function SettingsView() {
                     setLinuxRunnerDraft((prev) => ({ ...prev, protonOrWineBinary: e.target.value }))
                   }
                   placeholder="Optional override (auto-detects GE-Proton / Proton / wine)"
-                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                 />
               </div>
 
@@ -906,7 +906,7 @@ export function SettingsView() {
                       setLinuxRunnerDraft((prev) => ({ ...prev, steamAppId: e.target.value }))
                     }
                     placeholder="e.g. non-Steam shortcut AppID"
-                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                   />
                 </div>
               )}
@@ -921,7 +921,7 @@ export function SettingsView() {
                       setLinuxRunnerDraft((prev) => ({ ...prev, lutrisSlug: e.target.value }))
                     }
                     placeholder="e.g. silver-palace"
-                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                   />
                 </div>
               )}
@@ -936,7 +936,7 @@ export function SettingsView() {
                       setLinuxRunnerDraft((prev) => ({ ...prev, bottlesName: e.target.value }))
                     }
                     placeholder="e.g. SilverPalace"
-                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                   />
                 </div>
               )}
@@ -956,7 +956,7 @@ export function SettingsView() {
                       }))
                     }
                     placeholder="e.g. gamemoderun umu-run {exe} {args}"
-                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                    className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                   />
                 </div>
               )}
@@ -972,16 +972,16 @@ export function SettingsView() {
                     setLinuxRunnerDraft((prev) => ({ ...prev, extraEnv: e.target.value }))
                   }
                   placeholder="e.g. PROTON_ENABLE_WAYLAND=1 MANGOHUD=1"
-                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/55 focus:outline-none"
+                  className="w-full rounded-lg bg-[#12172a]/90 border border-[#dfe6f6]/12 px-2.5 py-1.5 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5c17b]/25 bg-[#e5c17b]/[0.07] px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(var(--accent-rgb),0.25)] bg-[#e5c17b]/[0.07] px-3.5 py-2.5 text-xs">
               <div className="text-[#dfe6f6]">
-                <span className="font-semibold text-[#e5c17b]">Launching directly from Steam UI?</span>{' '}
+                <span className="font-semibold text-[var(--brass-accent)]">Launching directly from Steam UI?</span>{' '}
                 Paste into Steam Launch Options:{' '}
-                <code className="rounded bg-[#090b14] px-1.5 py-0.5 font-mono text-[11px] text-[#f3d999]">
+                <code className="rounded bg-[#090b14] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-bright)]">
                   WINEDLLOVERRIDES=&quot;winmm=n,b&quot; %command%
                 </code>
               </div>
@@ -991,7 +991,7 @@ export function SettingsView() {
                   void navigator.clipboard.writeText('WINEDLLOVERRIDES="winmm=n,b" %command%');
                   notify('Copied Steam Launch Options to clipboard.', 'success');
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[#e5c17b]/35 px-2.5 py-1 text-[11px] font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#12172a] border border-[rgba(var(--accent-rgb),0.35)] px-2.5 py-1 text-[11px] font-semibold text-[var(--brass-accent)] hover:bg-[rgba(var(--accent-rgb),0.15)]"
               >
                 <Copy className="h-3 w-3" />
                 Copy
@@ -1006,7 +1006,7 @@ export function SettingsView() {
           <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <Layers className="h-4 w-4 text-[#e5c17b]" />
+                <Layers className="h-4 w-4 text-[var(--brass-accent)]" />
                 <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                   In-Game Overlay HUD
                 </h2>
@@ -1017,7 +1017,7 @@ export function SettingsView() {
                 aria-checked={overlayEnabled}
                 onClick={() => updateConfig({ overlayEnabled: !overlayEnabled })}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  overlayEnabled ? 'bg-[#e5c17b]' : 'bg-[#1f2947]'
+                  overlayEnabled ? 'bg-[var(--brass-accent)]' : 'bg-[#1f2947]'
                 }`}
               >
                 <span
@@ -1042,7 +1042,7 @@ export function SettingsView() {
                     value={overlayHotkeyDraft}
                     onChange={(e) => setOverlayHotkeyDraft(e.target.value)}
                     placeholder="+"
-                    className="w-36 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-center font-mono text-xs font-semibold text-[#e5c17b] focus:border-[#e5c17b]/60 focus:outline-none"
+                    className="w-36 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-center font-mono text-xs font-semibold text-[var(--brass-accent)] focus:border-[rgba(var(--accent-rgb),0.6)] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1052,7 +1052,7 @@ export function SettingsView() {
                       void updateConfig({ overlayHotkey: clean });
                       notify(`Overlay hotkey set to ${clean}.`, 'success');
                     }}
-                    className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#dfe6f6] hover:border-[#e5c17b]/45 hover:text-[#e5c17b]"
+                    className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[var(--brass-accent)]"
                   >
                     Bind
                   </button>
@@ -1095,7 +1095,7 @@ export function SettingsView() {
                 aria-checked={discordRpcEnabled}
                 onClick={() => updateConfig({ discordRpcEnabled: !discordRpcEnabled })}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  discordRpcEnabled ? 'bg-[#e5c17b]' : 'bg-[#1f2947]'
+                  discordRpcEnabled ? 'bg-[var(--brass-accent)]' : 'bg-[#1f2947]'
                 }`}
               >
                 <span
@@ -1157,7 +1157,7 @@ export function SettingsView() {
                     value={discordIdDraft}
                     onChange={(e) => setDiscordIdDraft(e.target.value)}
                     placeholder={SILVERIUM_BRANDING.discordClientId}
-                    className="flex-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[#e5c17b]/60 focus:outline-none"
+                    className="flex-1 rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 font-mono text-xs text-[#dfe6f6] placeholder:text-[#8f9bbd]/50 focus:border-[rgba(var(--accent-rgb),0.6)] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1171,7 +1171,7 @@ export function SettingsView() {
                         'success'
                       );
                     }}
-                    className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#e5c17b] hover:border-[#e5c17b]/45"
+                    className="rounded-lg bg-[#12172a] border border-[#dfe6f6]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--brass-accent)] hover:border-[rgba(var(--accent-rgb),0.45)]"
                   >
                     Save ID
                   </button>
@@ -1185,7 +1185,7 @@ export function SettingsView() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex items-center gap-2.5">
-              <Shield className="h-4 w-4 text-[#e5c17b]" />
+              <Shield className="h-4 w-4 text-[var(--brass-accent)]" />
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                 Mod Deployment Method
               </h2>
@@ -1197,7 +1197,7 @@ export function SettingsView() {
                 onClick={() => updateConfig({ deployMethod: 'junction' })}
                 className={`w-full rounded-xl border p-4 text-left transition-all ${
                   deployMethod === 'junction'
-                    ? 'bg-[#e5c17b]/12 border-[#e5c17b]/50'
+                    ? 'bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.5)]'
                     : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
                 }`}
               >
@@ -1221,7 +1221,7 @@ export function SettingsView() {
                 onClick={() => updateConfig({ deployMethod: 'disabled-prefix' })}
                 className={`w-full rounded-xl border p-4 text-left transition-all ${
                   deployMethod === 'disabled-prefix'
-                    ? 'bg-[#e5c17b]/12 border-[#e5c17b]/50'
+                    ? 'bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.5)]'
                     : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
                 }`}
               >
@@ -1245,7 +1245,7 @@ export function SettingsView() {
           {/* NSFW Content Filter */}
           <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
             <div className="flex items-center gap-2.5">
-              <EyeOff className="h-4 w-4 text-[#e5c17b]" />
+              <EyeOff className="h-4 w-4 text-[var(--brass-accent)]" />
               <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                 NSFW &amp; Mature Preview Filter
               </h2>
@@ -1283,11 +1283,11 @@ export function SettingsView() {
                     onClick={() => updateConfig({ nsfwMode: item.id })}
                     className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all ${
                       active
-                        ? 'bg-[#e5c17b]/12 border-[#e5c17b]/50'
+                        ? 'bg-[rgba(var(--accent-rgb),0.12)] border-[rgba(var(--accent-rgb),0.5)]'
                         : 'bg-[#090b14]/70 border-[#dfe6f6]/10 hover:border-[#dfe6f6]/25'
                     }`}
                   >
-                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#e5c17b]" />
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brass-accent)]" />
                     <div>
                       <div className="text-xs font-semibold text-[#dfe6f6]">{item.title}</div>
                       <p className="mt-0.5 text-[11px] text-[#8f9bbd]">{item.desc}</p>
@@ -1303,14 +1303,14 @@ export function SettingsView() {
         <section className="rounded-2xl bg-[#12172a]/80 backdrop-blur-md border border-[#dfe6f6]/10 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.45)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Cloud className="h-4 w-4 text-[#e5c17b]" />
+              <Cloud className="h-4 w-4 text-[var(--brass-accent)]" />
               <div>
                 <h2 className="font-serif text-base font-semibold text-[#dfe6f6]">
                   Cloud Roster, Hash Migrations &amp; 1.0.1.11+ Runtime Patterns
                 </h2>
                 <p className="text-xs text-[#8f9bbd]">
                   Pull new Silver Palace characters, shader hash migrations, and{' '}
-                  <code className="font-mono text-[#e5c17b]">SilveriumPatterns.json</code> hook
+                  <code className="font-mono text-[var(--brass-accent)]">SilveriumPatterns.json</code> hook
                   signatures without reinstalling Silverium.
                 </p>
               </div>
@@ -1320,7 +1320,7 @@ export function SettingsView() {
               type="button"
               disabled={syncingCloud}
               onClick={onSyncCloudClick}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#e5c17b]/18 border border-[#e5c17b]/40 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/28 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl bg-[rgba(var(--accent-rgb),0.18)] border border-[rgba(var(--accent-rgb),0.4)] px-4 py-2 text-xs font-semibold text-[var(--brass-accent)] hover:bg-[rgba(var(--accent-rgb),0.28)] disabled:opacity-50 transition-colors"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
               Sync Cloud DB Now
@@ -1332,25 +1332,25 @@ export function SettingsView() {
             value={cloudUrlDraft}
             onChange={(e) => setCloudUrlDraft(e.target.value)}
             placeholder={SILVERIUM_BRANDING.defaultCloudDbUrl}
-            className="w-full rounded-xl bg-[#090b14] border border-[#dfe6f6]/12 px-3.5 py-2 font-mono text-xs text-[#dfe6f6] focus:border-[#e5c17b]/55 focus:outline-none"
+            className="w-full rounded-xl bg-[#090b14] border border-[#dfe6f6]/12 px-3.5 py-2 font-mono text-xs text-[#dfe6f6] focus:border-[rgba(var(--accent-rgb),0.55)] focus:outline-none"
           />
         </section>
 
         {/* Section 6: About, Transparency & Creator Attribution */}
-        <section className="rounded-2xl bg-gradient-to-br from-[#12172a]/90 via-[#0f1324]/95 to-[#171326]/90 border border-[#e5c17b]/25 p-6 shadow-[0_14px_40px_rgba(4,6,14,0.5)]">
+        <section className="rounded-2xl bg-gradient-to-br from-[#12172a]/90 via-[#0f1324]/95 to-[#171326]/90 border border-[rgba(var(--accent-rgb),0.25)] p-6 shadow-[0_14px_40px_rgba(4,6,14,0.5)]">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <img
                 src={SILVERIUM_BRANDING.appIconUrl}
                 alt="Silverium"
-                className="h-12 w-12 rounded-2xl border border-[#e5c17b]/45 object-cover shadow-[0_0_20px_rgba(229,193,123,0.2)]"
+                className="h-12 w-12 rounded-2xl border border-[rgba(var(--accent-rgb),0.45)] object-cover shadow-[0_0_20px_rgba(229,193,123,0.2)]"
               />
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="font-serif text-lg font-bold text-[#dfe6f6]">
                     {SILVERIUM_BRANDING.appName}
                   </h2>
-                  <span className="rounded-full bg-[#e5c17b]/18 border border-[#e5c17b]/35 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#e5c17b]">
+                  <span className="rounded-full bg-[rgba(var(--accent-rgb),0.18)] border border-[rgba(var(--accent-rgb),0.35)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--brass-accent)]">
                     v{SILVERIUM_BRANDING.version}
                   </span>
                 </div>
@@ -1365,7 +1365,7 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => setTransparencyOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#12172a] border border-[#e5c17b]/35 px-4 py-2 text-xs font-semibold text-[#e5c17b] hover:bg-[#e5c17b]/15 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#12172a] border border-[rgba(var(--accent-rgb),0.35)] px-4 py-2 text-xs font-semibold text-[var(--brass-accent)] hover:bg-[rgba(var(--accent-rgb),0.15)] transition-colors"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 View v{SILVERIUM_BRANDING.version} Changelog &amp; Code Transparency
@@ -1383,7 +1383,7 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => window.silverium.openExternal(SILVERIUM_BRANDING.githubRepoUrl)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[#e5c17b]/40 hover:text-[#e5c17b] transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#090b14]/80 border border-[#dfe6f6]/15 px-3.5 py-2 text-xs font-medium text-[#dfe6f6] hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-[var(--brass-accent)] transition-colors"
               >
                 GitHub
                 <ExternalLink className="h-3 w-3" />

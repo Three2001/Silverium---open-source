@@ -97,7 +97,7 @@ export function TopBar() {
   };
 
   return (
-    <footer className="flex h-[26px] shrink-0 items-center justify-between border-t border-[rgba(215,224,242,0.07)] bg-[#0D0E12] px-3.5 text-[11px] text-[#9BA3B5] select-none">
+    <footer className="flex h-[26px] shrink-0 items-center justify-between border-t border-[rgba(215,224,242,0.07)] bg-[var(--bg-rail)]/90 px-3.5 text-[11px] text-[#9BA3B5] select-none">
       {/* Left Telemetry Strip */}
       <div className="flex items-center gap-3 min-w-0 overflow-hidden">
         <span className="inline-flex items-center gap-1.5 font-medium">
@@ -142,7 +142,7 @@ export function TopBar() {
               activeMode === 'safe'
                 ? 'text-[#5CC48A]'
                 : pakReady
-                  ? 'text-[#D4AF6A]'
+                  ? 'text-[var(--brass-accent)]'
                   : 'text-[#5E6576]'
             }`}
           />
@@ -166,7 +166,7 @@ export function TopBar() {
                 }
               }}
               title={t('fullRepairDesc')}
-              className="inline-flex items-center gap-1 rounded border border-[#D4AF6A]/45 bg-[#D4AF6A]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#f3d999] hover:bg-[#D4AF6A]/25 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.25)] disabled:opacity-50"
             >
               {busy === 'repair' ? (
                 <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -204,7 +204,7 @@ export function TopBar() {
           disabled={busy !== null || totalCount === 0}
           onClick={onRandomize}
           title={t('randomize')}
-          className="hidden md:inline-flex items-center gap-1 text-[10px] text-[#9BA3B5] transition hover:text-[#D4AF6A] disabled:opacity-40"
+          className="hidden md:inline-flex items-center gap-1 text-[10px] text-[#9BA3B5] transition hover:text-[var(--brass-accent)] disabled:opacity-40"
         >
           <Shuffle className="h-2.5 w-2.5" />
           <span>{t('randomize')}</span>
@@ -266,7 +266,7 @@ export function TopBar() {
           disabled={busy === 'sync'}
           onClick={onSmartReload}
           title={hasActiveXxmi ? t('f10Reload') : t('liveSync')}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#D4AF6A] transition hover:bg-[#D4AF6A]/15 disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--brass-accent)] transition hover:bg-[rgba(var(--accent-rgb),0.15)] disabled:opacity-50"
         >
           {busy === 'sync' ? (
             <Loader2 className="h-2.5 w-2.5 animate-spin" />

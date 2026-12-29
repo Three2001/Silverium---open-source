@@ -10,6 +10,7 @@ import React, {
 import type {
   AppLanguage,
   CharacterDef,
+  DetectiveProfileConfig,
   DownloadProgressEvent,
   FullRepairReport,
   GameLiveStatus,
@@ -20,9 +21,24 @@ import type {
   ModPreset,
   NavTab,
   SilveriumConfig,
+  UiCustomizationConfig,
 } from '../../shared/types';
 import { SILVERIUM_BRANDING } from '../../shared/branding';
 import { SILVER_PALACE_ROSTER } from '../../shared/roster';
+import {
+  computeCountdown,
+  computeDailyResetCountdown,
+  getNextUpcomingMilestone,
+  type CountdownParts,
+} from '../../shared/gameEvents';
+import {
+  computeEffectiveXp,
+  DEFAULT_DETECTIVE_PROFILE,
+  DEFAULT_UI_CUSTOMIZATION,
+  DETECTIVE_COMMISSIONS,
+  resolveRankProgress,
+  UI_THEME_PRESETS,
+} from '../../shared/progression';
 import {
   detectDefaultLanguage,
   isSupportedLanguage,
@@ -30,6 +46,7 @@ import {
   TRANSLATIONS,
   type TranslationKeys,
 } from '../../shared/i18n';
+import { configureSoundEngine, playUiSound } from '../lib/soundEngine';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 export type TransparencyTab = 'updates' | 'changelog' | 'transparency';
@@ -53,6 +70,28 @@ export interface AppContextValue {
   localizeChar: (char: CharacterDef | undefined) => { name: string; title: string };
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  selectedHeroId: string;
+  setSelectedHeroId: (heroId: string) => void;
+  wardrobeFilterCharId: string | null;
+  setWardrobeFilterCharId: (charId: string | null) => void;
+  openWardrobeForCharacter: (charId: string) => void;
+  uiStyle: UiCustomizationConfig;
+  updateUiStyle: (patch: Partial<UiCustomizationConfig>) => Promise<void>;
+  detectiveProfile: DetectiveProfileConfig;
+  rankInfo: ReturnType<typeof resolveRankProgress>;
+  claimableCommissionsCount: number;
+  hasCheckedInToday: boolean;
+  claimDailyCheckIn: () => Promise<void>;
+  claimCommission: (commissionId: string) => Promise<void>;
+  awardDetectiveXp: (
+    delta: number,
+    statKey?: keyof DetectiveProfileConfig['stats']
+  ) => Promise<void>;
+  importCustomArtForSlot: (slotId: string) => Promise<string | null>;
+  selectedMilestoneId: string;
+  setSelectedMilestoneId: (id: string) => void;
+  countdown: CountdownParts;
+  dailyResetCountdown: CountdownParts;
   config: SilveriumConfig | null;
   updateConfig: (partial: Partial<SilveriumConfig>) => Promise<void>;
   characters: CharacterDef[];
@@ -124,8 +163,24 @@ const CJK_FONT_FAMILIES: Record<AppLanguage, string> = {
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
+function hexToRgbTuple(hex: string): string | null {
+  const m = hex.trim().match(/^#?([a-f0-9]{2})([a-f0-9]{2})([a-f0-9]{2})$/i);
+  if (!m) return null;
+  return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+}
+
+function getTodayUtcKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [activeTab, setActiveTab] = useState<NavTab>('library');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [selectedHeroId, setSelectedHeroId] = useState<string>('cinderella');
+  const [wardrobeFilterCharId, setWardrobeFilterCharId] = useState<string | null>(null);
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState<string>(
+    () => getNextUpcomingMilestone().id
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [config, setConfig] = useState<SilveriumConfig | null>(null);
   const [mods, setMods] = useState<ModItem[]>([]);
   const [presets, setPresets] = useState<ModPreset[]>([]);
@@ -149,6 +204,113 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toastCounter = useRef(0);
   const modsRef = useRef<ModItem[]>([]);
   modsRef.current = mods;
+  const configRef = useRef<SilveriumConfig | null>(null);
+  configRef.current = config;
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const uiStyle: UiCustomizationConfig = useMemo(
+    () => ({
+      ...DEFAULT_UI_CUSTOMIZATION,
+      ...(config?.uiStyle || {}),
+    }),
+    [config?.uiStyle]
+  );
+
+  const detectiveProfile: DetectiveProfileConfig = useMemo(
+    () => ({
+      ...DEFAULT_DETECTIVE_PROFILE,
+      ...(config?.detectiveProfile || {}),
+      stats: {
+        ...DEFAULT_DETECTIVE_PROFILE.stats,
+        ...(config?.detectiveProfile?.stats || {}),
+      },
+      customGalleryArt: {
+        ...(config?.detectiveProfile?.customGalleryArt || {}),
+      },
+    }),
+    [config?.detectiveProfile]
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const preset =
+      UI_THEME_PRESETS.find((p) => p.id === uiStyle.themeId) || UI_THEME_PRESETS[0];
+    const accent = uiStyle.customAccentHex || preset.accent;
+    const rgb = (uiStyle.customAccentHex ? hexToRgbTuple(accent) : null) || preset.accentRgb;
+    root.style.setProperty('--brass-accent', accent);
+    root.style.setProperty('--accent-bright', uiStyle.customAccentHex ? accent : preset.accentBright);
+    root.style.setProperty('--accent-rgb', rgb);
+    root.style.setProperty('--bg-canvas', preset.canvas);
+    root.style.setProperty('--bg-rail', preset.rail);
+    root.style.setProperty('--bg-surface', preset.surface);
+    root.style.setProperty('--bg-elevated', preset.elevated);
+    root.setAttribute('data-frame-style', uiStyle.frameStyle || 'victorian');
+    root.setAttribute('data-card-tilt', uiStyle.cardTiltEnabled === false ? 'false' : 'true');
+    configureSoundEngine({
+      enabled: uiStyle.soundEnabled !== false,
+      pack: uiStyle.soundPack || 'victorian-brass',
+      volume: typeof uiStyle.soundVolume === 'number' ? uiStyle.soundVolume : 0.45,
+    });
+  }, [uiStyle]);
+
+  const effectiveXp = useMemo(() => {
+    const activeMods = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
+    const stackedCount = mods.filter((m) => Boolean(m.allowStack)).length;
+    return computeEffectiveXp(detectiveProfile, {
+      totalMods: mods.length,
+      activeMods,
+      presetsCount: presets.length,
+      stackedCount,
+    });
+  }, [detectiveProfile, mods, presets.length]);
+
+  const rankInfo = useMemo(() => resolveRankProgress(effectiveXp), [effectiveXp]);
+  const prevRankRef = useRef<number | null>(null);
+
+  const claimableCommissionsCount = useMemo(() => {
+    const activeMods = mods.filter((m) => m.enabled && !m.suspendedByMode).length;
+    const stackedCount = mods.filter((m) => Boolean(m.allowStack)).length;
+    const claimed = new Set(detectiveProfile.claimedCommissions || []);
+    return DETECTIVE_COMMISSIONS.filter((c) => {
+      if (claimed.has(c.id)) return false;
+      const val =
+        c.metric === 'mods'
+          ? mods.length
+          : c.metric === 'active'
+            ? activeMods
+            : c.metric === 'presets'
+              ? presets.length
+              : c.metric === 'stacked'
+                ? stackedCount
+                : c.metric === 'launches'
+                  ? detectiveProfile.stats.launches
+                  : c.metric === 'swaps'
+                    ? detectiveProfile.stats.liveSwaps
+                    : detectiveProfile.checkInStreak;
+      return val >= c.target;
+    }).length;
+  }, [detectiveProfile, mods, presets.length]);
+
+  const hasCheckedInToday = detectiveProfile.lastCheckInDate === getTodayUtcKey();
+
+  const countdown = useMemo(() => {
+    const milestone = getNextUpcomingMilestone(nowMs);
+    const chosenIso =
+      selectedMilestoneId === 'ny-event-2026'
+        ? '2026-12-31T08:00:00Z'
+        : selectedMilestoneId === 'phase2-red-rose'
+          ? '2027-01-04T08:00:00Z'
+          : selectedMilestoneId === 'patch-1-1'
+            ? '2027-01-25T08:00:00Z'
+            : milestone.targetIso;
+    return computeCountdown(chosenIso, nowMs);
+  }, [nowMs, selectedMilestoneId]);
+
+  const dailyResetCountdown = useMemo(() => computeDailyResetCountdown(nowMs), [nowMs]);
 
   const lang: AppLanguage = useMemo(() => {
     if (isSupportedLanguage(config?.language)) {
@@ -249,6 +411,163 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [updateConfig]
   );
 
+  const setActiveTabWithSound = useCallback((tab: NavTab) => {
+    setActiveTab((prev) => {
+      if (prev !== tab) playUiSound('tab');
+      return tab;
+    });
+  }, []);
+
+  const openWardrobeForCharacter = useCallback((charId: string) => {
+    playUiSound('tab');
+    setSelectedHeroId(charId);
+    setWardrobeFilterCharId(charId);
+    setActiveTab('library');
+  }, []);
+
+  const updateUiStyle = useCallback(
+    async (patch: Partial<UiCustomizationConfig>) => {
+      const nextStyle: UiCustomizationConfig = {
+        ...DEFAULT_UI_CUSTOMIZATION,
+        ...(configRef.current?.uiStyle || {}),
+        ...patch,
+      };
+      setConfig((prev) => (prev ? { ...prev, uiStyle: nextStyle } : prev));
+      await updateConfig({ uiStyle: nextStyle });
+    },
+    [updateConfig]
+  );
+
+  const awardDetectiveXp = useCallback(
+    async (delta: number, statKey?: keyof DetectiveProfileConfig['stats']) => {
+      const prevCfg = configRef.current;
+      if (!prevCfg || !window.silverium?.saveConfig) return;
+      const cur: DetectiveProfileConfig = {
+        ...DEFAULT_DETECTIVE_PROFILE,
+        ...(prevCfg.detectiveProfile || {}),
+        stats: {
+          ...DEFAULT_DETECTIVE_PROFILE.stats,
+          ...(prevCfg.detectiveProfile?.stats || {}),
+        },
+        customGalleryArt: {
+          ...(prevCfg.detectiveProfile?.customGalleryArt || {}),
+        },
+      };
+      const nextStats = { ...cur.stats };
+      if (statKey) nextStats[statKey] = (nextStats[statKey] || 0) + 1;
+      const nextProfile: DetectiveProfileConfig = {
+        ...cur,
+        xp: cur.xp + delta,
+        stats: nextStats,
+      };
+      setConfig((p) => (p ? { ...p, detectiveProfile: nextProfile } : p));
+      try {
+        await window.silverium.saveConfig({ detectiveProfile: nextProfile });
+      } catch {
+        // non-fatal
+      }
+    },
+    []
+  );
+
+  const claimDailyCheckIn = useCallback(async () => {
+    const today = getTodayUtcKey();
+    const prevCfg = configRef.current;
+    if (!prevCfg) return;
+    const cur: DetectiveProfileConfig = {
+      ...DEFAULT_DETECTIVE_PROFILE,
+      ...(prevCfg.detectiveProfile || {}),
+      stats: {
+        ...DEFAULT_DETECTIVE_PROFILE.stats,
+        ...(prevCfg.detectiveProfile?.stats || {}),
+      },
+      customGalleryArt: {
+        ...(prevCfg.detectiveProfile?.customGalleryArt || {}),
+      },
+    };
+    if (cur.lastCheckInDate === today) {
+      notify(t('checkedInToday'), 'info');
+      return;
+    }
+    const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+    const nextStreak = cur.lastCheckInDate === yesterday ? cur.checkInStreak + 1 : 1;
+    const rewardXp = 120 + Math.min(nextStreak - 1, 6) * 15;
+    const nextProfile: DetectiveProfileConfig = {
+      ...cur,
+      xp: cur.xp + rewardXp,
+      lastCheckInDate: today,
+      checkInStreak: nextStreak,
+    };
+    setConfig((p) => (p ? { ...p, detectiveProfile: nextProfile } : p));
+    await updateConfig({ detectiveProfile: nextProfile });
+    playUiSound('claim');
+    notify(`${t('dailyCheckIn')} +${rewardXp} XP (${nextStreak}d streak)`, 'success');
+  }, [notify, t, updateConfig]);
+
+  const claimCommission = useCallback(
+    async (commissionId: string) => {
+      const comm = DETECTIVE_COMMISSIONS.find((c) => c.id === commissionId);
+      const prevCfg = configRef.current;
+      if (!comm || !prevCfg) return;
+      const cur: DetectiveProfileConfig = {
+        ...DEFAULT_DETECTIVE_PROFILE,
+        ...(prevCfg.detectiveProfile || {}),
+        stats: {
+          ...DEFAULT_DETECTIVE_PROFILE.stats,
+          ...(prevCfg.detectiveProfile?.stats || {}),
+        },
+        customGalleryArt: {
+          ...(prevCfg.detectiveProfile?.customGalleryArt || {}),
+        },
+      };
+      if (cur.claimedCommissions.includes(commissionId)) return;
+      const nextProfile: DetectiveProfileConfig = {
+        ...cur,
+        xp: cur.xp + comm.xpReward,
+        claimedCommissions: [...cur.claimedCommissions, commissionId],
+      };
+      setConfig((p) => (p ? { ...p, detectiveProfile: nextProfile } : p));
+      await updateConfig({ detectiveProfile: nextProfile });
+      playUiSound('claim');
+      notify(`${comm.title}: +${comm.xpReward} XP`, 'success');
+    },
+    [notify, updateConfig]
+  );
+
+  const importCustomArtForSlot = useCallback(
+    async (slotId: string): Promise<string | null> => {
+      if (!window.silverium?.importCustomArt) return null;
+      const res = await window.silverium.importCustomArt(slotId);
+      if (!res?.ok || !res.mediaUrl) {
+        if (res?.error) notify(res.error, 'error');
+        return null;
+      }
+      if (slotId === 'backdrop') {
+        await updateUiStyle({ backdropId: 'custom', customBackdropUrl: res.mediaUrl });
+        notify(t('setAsBackdrop'), 'success');
+      } else {
+        const prevCfg = configRef.current;
+        const cur: DetectiveProfileConfig = {
+          ...DEFAULT_DETECTIVE_PROFILE,
+          ...(prevCfg?.detectiveProfile || {}),
+          stats: {
+            ...DEFAULT_DETECTIVE_PROFILE.stats,
+            ...(prevCfg?.detectiveProfile?.stats || {}),
+          },
+          customGalleryArt: {
+            ...(prevCfg?.detectiveProfile?.customGalleryArt || {}),
+            [slotId]: res.mediaUrl,
+          },
+        };
+        setConfig((p) => (p ? { ...p, detectiveProfile: cur } : p));
+        await updateConfig({ detectiveProfile: cur });
+        notify(t('uploadCustomArt'), 'success');
+      }
+      return res.mediaUrl;
+    },
+    [notify, t, updateConfig, updateUiStyle]
+  );
+
   const handleToggleMod = useCallback(
     async (modId: string, enabled?: boolean) => {
       const target = mods.find((m) => m.id === modId);
@@ -257,6 +576,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!window.silverium?.toggleMod) return;
         const snap = await window.silverium.toggleMod(modId, nextState);
         applySnapshot(snap);
+        playUiSound(nextState ? 'toggleOn' : 'toggleOff');
+        void awardDetectiveXp(20, 'liveSwaps');
         if (target) {
           notify(
             `${nextState ? t('statusActive') : t('statusDisabled')}: ${target.name}`,
@@ -270,7 +591,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [mods, applySnapshot, notify, t]
+    [mods, applySnapshot, awardDetectiveXp, notify, t]
   );
 
   const handleSetModdingMode = useCallback(
@@ -631,9 +952,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const firstMod = modsRef.current[0];
         setViewerMod(firstMod ?? virtualShowcaseMod);
       } else if (
+        view === 'home' ||
         view === 'library' ||
         view === 'discover' ||
         view === 'live' ||
+        view === 'archive' ||
         view === 'settings'
       ) {
         setActiveTab(view);
@@ -780,6 +1103,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return merged;
   }, [config?.customCharacters]);
 
+  useEffect(() => {
+    if (isLoading) return;
+    if (prevRankRef.current === null) {
+      prevRankRef.current = rankInfo.rank;
+      return;
+    }
+    if (rankInfo.rank > prevRankRef.current) {
+      playUiSound('levelUp');
+      notify(`${t('rankUpPrefix')} LV.${rankInfo.rank} • ${rankInfo.title}`, 'success');
+    }
+    prevRankRef.current = rankInfo.rank;
+  }, [isLoading, notify, rankInfo.rank, rankInfo.title, t]);
+
   const value = useMemo<AppContextValue>(
     () => ({
       lang,
@@ -787,7 +1123,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       t,
       localizeChar,
       activeTab,
-      setActiveTab,
+      setActiveTab: setActiveTabWithSound,
+      setActiveTabWithSound,
+      selectedHeroId,
+      setSelectedHeroId,
+      wardrobeFilterCharId,
+      setWardrobeFilterCharId,
+      openWardrobeForCharacter,
+      uiStyle,
+      updateUiStyle,
+      detectiveProfile,
+      rankInfo,
+      claimableCommissionsCount,
+      hasCheckedInToday,
+      claimDailyCheckIn,
+      claimCommission,
+      awardDetectiveXp,
+      importCustomArtForSlot,
+      selectedMilestoneId,
+      setSelectedMilestoneId,
+      countdown,
+      dailyResetCountdown,
       config,
       updateConfig,
       characters,
@@ -841,6 +1197,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       t,
       localizeChar,
       activeTab,
+      setActiveTabWithSound,
+      selectedHeroId,
+      wardrobeFilterCharId,
+      openWardrobeForCharacter,
+      uiStyle,
+      updateUiStyle,
+      detectiveProfile,
+      rankInfo,
+      claimableCommissionsCount,
+      hasCheckedInToday,
+      claimDailyCheckIn,
+      claimCommission,
+      awardDetectiveXp,
+      importCustomArtForSlot,
+      selectedMilestoneId,
+      countdown,
+      dailyResetCountdown,
       config,
       updateConfig,
       characters,

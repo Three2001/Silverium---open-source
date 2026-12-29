@@ -99,6 +99,7 @@ const api: SilveriumAPI = {
   installOrUpdateGraphics: (target) => ipcRenderer.invoke('graphics:install', target),
   applyGraphicsSettings: (patch) => ipcRenderer.invoke('graphics:apply', patch),
   importReshadePreset: () => ipcRenderer.invoke('graphics:importPreset'),
+  importCustomArt: (slotId) => ipcRenderer.invoke('ui:importCustomArt', slotId),
   importDlss5Model: () => ipcRenderer.invoke('graphics:importDlss5Model'),
   repairReshade: () => ipcRenderer.invoke('graphics:repairReshade'),
 

@@ -277,24 +277,24 @@ export function ModDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="victorian-frame relative flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.35)] bg-[#14161E] shadow-2xl"
+        className="victorian-frame relative flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/80 shadow-2xl"
       >
         {/* Top Modal Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[rgba(215,224,242,0.07)] bg-[#111318] px-6 py-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#D4AF6A]">
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--brass-accent)]">
               <span>
                 {subCategoryName
                   ? `${categoryName || 'Mods'} / ${subCategoryName}`
                   : categoryName || (matchedInstalledMod ? 'Installed Mod' : 'GameBanana Submission')}
               </span>
               {version && (
-                <span className="rounded bg-[#1D202A] px-1.5 py-0.5 font-mono text-[10px] text-[#ECEFF6]">
+                <span className="rounded bg-[var(--bg-elevated)]/90 px-1.5 py-0.5 font-mono text-[10px] text-[#ECEFF6]">
                   v{version.replace(/^v/i, '')}
                 </span>
               )}
               {updateInfo && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#D4AF6A]/60 bg-[#D4AF6A]/18 px-2 py-0.5 text-[10px] font-semibold text-[#f3d999]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[rgba(var(--accent-rgb),0.6)] bg-[rgba(var(--accent-rgb),0.18)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-bright)]">
                   <ArrowUpCircle className="h-3 w-3" />
                   {t('updateAvailable')}
                 </span>
@@ -324,7 +324,7 @@ export function ModDetailModal({
               </span>
               {likeCount !== undefined && (
                 <span className="inline-flex items-center gap-1">
-                  <Heart className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <Heart className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                   {likeCount.toLocaleString()} likes
                 </span>
               )}
@@ -351,14 +351,14 @@ export function ModDetailModal({
                 className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
               >
                 <span>Open Page</span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                <ExternalLink className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#9BA3B5] hover:text-[#ECEFF6]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -369,10 +369,10 @@ export function ModDetailModal({
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {/* 1-Click Update Banner when an update is available */}
           {matchedInstalledMod && updateInfo && (
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[#D4AF6A]/55 bg-[#D4AF6A]/12 px-4 py-3.5">
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.12)] px-4 py-3.5">
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#f3d999]">
-                  <ArrowUpCircle className="h-4 w-4 shrink-0 text-[#D4AF6A]" />
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--accent-bright)]">
+                  <ArrowUpCircle className="h-4 w-4 shrink-0 text-[var(--brass-accent)]" />
                   <span>
                     {t('updateAvailable')}
                     {updateInfo.latestVersion ? ` (${matchedInstalledMod.version || 'old'} -> ${updateInfo.latestVersion})` : ''}
@@ -408,7 +408,7 @@ export function ModDetailModal({
           {/* Screenshot Carousel */}
           {images.length > 0 && (
             <div className="space-y-2.5">
-              <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]">
+              <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90">
                 <img
                   src={images[Math.min(activeImageIdx, images.length - 1)]}
                   alt={title}
@@ -422,14 +422,14 @@ export function ModDetailModal({
                       onClick={() =>
                         setActiveImageIdx((i) => (i - 1 + images.length) % images.length)
                       }
-                      className="absolute left-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0D0E12]/80 text-[#ECEFF6] backdrop-blur-md hover:border-[#D4AF6A]"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0D0E12]/80 text-[#ECEFF6] backdrop-blur-md hover:border-[var(--brass-accent)]"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveImageIdx((i) => (i + 1) % images.length)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0D0E12]/80 text-[#ECEFF6] backdrop-blur-md hover:border-[#D4AF6A]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0D0E12]/80 text-[#ECEFF6] backdrop-blur-md hover:border-[var(--brass-accent)]"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
@@ -446,7 +446,7 @@ export function ModDetailModal({
                       onClick={() => setActiveImageIdx(idx)}
                       className={`relative h-14 w-24 shrink-0 overflow-hidden rounded-lg border transition ${
                         idx === activeImageIdx
-                          ? 'border-[#D4AF6A] ring-1 ring-[#D4AF6A]/40'
+                          ? 'border-[var(--brass-accent)] ring-1 ring-[var(--brass-accent)]/40'
                           : 'border-[rgba(215,224,242,0.08)] opacity-60 hover:opacity-100'
                       }`}
                     >
@@ -461,17 +461,17 @@ export function ModDetailModal({
           {/* Description & Notes */}
           <section className="space-y-2">
             <h3 className="flex items-center gap-2 font-display text-xs font-semibold uppercase tracking-wider text-[#9BA3B5]">
-              <Sparkles className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <Sparkles className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
               <span>{t('modDescription')}</span>
             </h3>
-            <div className="rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] p-4 text-xs leading-relaxed text-[#ECEFF6]/85 space-y-2">
+            <div className="rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 p-4 text-xs leading-relaxed text-[#ECEFF6]/85 space-y-2">
               {matchedInstalledMod?.notes && (
-                <div className="rounded-lg border border-[#D4AF6A]/25 bg-[#111318] px-3 py-2 text-[11px] text-[#f3d999]">
+                <div className="rounded-lg border border-[rgba(var(--accent-rgb),0.25)] bg-[#111318] px-3 py-2 text-[11px] text-[var(--accent-bright)]">
                   <strong>{t('modNotes')}:</strong> {matchedInstalledMod.notes}
                 </div>
               )}
               {loading && descriptionLines.length === 0 ? (
-                <div className="h-14 animate-pulse rounded bg-[#1D202A]" />
+                <div className="h-14 animate-pulse rounded bg-[var(--bg-elevated)]/90" />
               ) : descriptionLines.length > 0 ? (
                 descriptionLines.map((line, i) => (
                   <p key={i} className="break-words">
@@ -486,7 +486,7 @@ export function ModDetailModal({
 
           {/* Downloadable Files Section (shown when linked to GameBanana) */}
           {effectiveGbModId && (
-            <section className="rounded-[12px] border border-[rgba(212,175,106,0.24)] bg-[#161820] p-4 space-y-4">
+            <section className="rounded-[12px] border border-[rgba(var(--accent-rgb),0.24)] bg-[var(--bg-surface)]/88 p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
@@ -510,7 +510,7 @@ export function ModDetailModal({
                       id="gb-target-char"
                       value={selectedCharacterId}
                       onChange={(e) => setSelectedCharacterId(e.target.value)}
-                      className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-1.5 text-xs text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                      className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-1.5 text-xs text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
                     >
                       <option value="">Auto-Detect</option>
                       {characters
@@ -527,7 +527,7 @@ export function ModDetailModal({
 
               {loading ? (
                 <div className="flex items-center justify-center gap-2.5 py-6 text-xs text-[#9BA3B5]">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#D4AF6A]" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--brass-accent)]" />
                   <span>Loading downloadable files…</span>
                 </div>
               ) : error ? (
@@ -551,13 +551,13 @@ export function ModDetailModal({
                         key={file.id}
                         className={`rounded-[10px] border bg-[#111318] p-3.5 space-y-2.5 ${
                           isUpdateTarget
-                            ? 'border-[#D4AF6A]/45'
+                            ? 'border-[rgba(var(--accent-rgb),0.45)]'
                             : 'border-[rgba(215,224,242,0.07)]'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex min-w-0 flex-1 items-center gap-3">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#161820] text-[#D4AF6A]">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[var(--brass-accent)]">
                               <FileArchive className="h-4 w-4" />
                             </span>
                             <div className="min-w-0">
@@ -565,7 +565,7 @@ export function ModDetailModal({
                                 {file.fileName}
                               </div>
                               {file.description && (
-                                <div className="mt-0.5 text-[11px] text-[#f3d999]/85">
+                                <div className="mt-0.5 text-[11px] text-[var(--accent-bright)]/85">
                                   {file.description}
                                 </div>
                               )}
@@ -574,7 +574,7 @@ export function ModDetailModal({
                                 <span>{file.downloadCount.toLocaleString()} downloads</span>
                                 <span
                                   className={`inline-flex items-center gap-1 ${
-                                    avClean ? 'text-[#5CC48A]' : 'text-[#D4AF6A]'
+                                    avClean ? 'text-[#5CC48A]' : 'text-[var(--brass-accent)]'
                                   }`}
                                 >
                                   <ShieldCheck className="h-3 w-3" />
@@ -622,7 +622,7 @@ export function ModDetailModal({
                                     onClick={() => void handleInstallFile(file)}
                                     className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-medium disabled:opacity-50"
                                   >
-                                    <Download className="h-3 w-3 text-[#D4AF6A]" />
+                                    <Download className="h-3 w-3 text-[var(--brass-accent)]" />
                                     <span>{t('installAsSeparate')}</span>
                                   </button>
                                 )}
@@ -653,7 +653,7 @@ export function ModDetailModal({
                         {activeDownload && activeDownload.fileId === file.id && (
                           <div className="pt-1">
                             <div className="mb-1 flex items-center justify-between text-[11px]">
-                              <span className="text-[#D4AF6A]">
+                              <span className="text-[var(--brass-accent)]">
                                 {activeDownload.status === 'downloading' && 'Downloading archive…'}
                                 {activeDownload.status === 'extracting' && 'Extracting & installing…'}
                                 {activeDownload.status === 'installed' && 'Installed!'}
@@ -664,7 +664,7 @@ export function ModDetailModal({
                                 {Math.round(activeDownload.percent || 0)}%
                               </span>
                             </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0D0E12]">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-rail)]/90">
                               <div
                                 className="h-full rounded-full bg-gradient-to-r from-[#D4AF6A] to-[#f3d999] transition-all duration-300"
                                 style={{

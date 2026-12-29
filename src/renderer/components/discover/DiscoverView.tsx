@@ -477,7 +477,7 @@ export function DiscoverView() {
                 }}
                 className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                   active
-                    ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                    ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                     : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
                 }`}
               >
@@ -506,7 +506,7 @@ export function DiscoverView() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder={t('searchGbPlaceholder')}
-              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.09)] bg-[#0D0E12] pl-8 pr-7 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]/55"
+              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.09)] bg-[var(--bg-rail)]/90 pl-8 pr-7 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[rgba(var(--accent-rgb),0.55)]"
             />
             {searchInput && (
               <button
@@ -530,21 +530,21 @@ export function DiscoverView() {
               onClick={() => setFilterOpen((v) => !v)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                 activeFilterBadges > 0
-                  ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
-                  : 'border-[rgba(215,224,242,0.09)] bg-[#161820] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
+                  ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
+                  : 'border-[rgba(215,224,242,0.09)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
               <span>{t('options')}</span>
               {activeFilterBadges > 0 && (
-                <span className="rounded-full bg-[#D4AF6A] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
+                <span className="rounded-full bg-[var(--brass-accent)] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
                   {activeFilterBadges}
                 </span>
               )}
             </button>
 
             {filterOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#161820] p-4 shadow-2xl">
+              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[var(--bg-surface)]/88 p-4 shadow-2xl">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
                     {t('feedPrefs')}
@@ -552,7 +552,7 @@ export function DiscoverView() {
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="text-[11px] text-[#D4AF6A] hover:underline"
+                    className="text-[11px] text-[var(--brass-accent)] hover:underline"
                   >
                     {t('resetAll')}
                   </button>
@@ -569,7 +569,7 @@ export function DiscoverView() {
                       }
                       setPage(1);
                     }}
-                    className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                    className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
                   >
                     {SORT_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -581,7 +581,7 @@ export function DiscoverView() {
 
                 <div>
                   <span className="text-[10px] text-[#5E6576]">{t('nsfwLabel')}</span>
-                  <div className="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] p-0.5">
+                  <div className="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 p-0.5">
                     {(
                       [
                         { id: 'blur', label: t('blur') },
@@ -595,7 +595,7 @@ export function DiscoverView() {
                         onClick={() => handleNsfwChange(opt.id)}
                         className={`rounded-md py-1 text-[11px] font-medium transition ${
                           nsfwMode === opt.id
-                            ? 'bg-[#D4AF6A]/20 text-[#f3d999]'
+                            ? 'bg-[rgba(var(--accent-rgb),0.2)] text-[var(--accent-bright)]'
                             : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
                         }`}
                       >
@@ -611,7 +611,7 @@ export function DiscoverView() {
                     type="checkbox"
                     checked={hideInstalled}
                     onChange={(e) => setHideInstalled(e.target.checked)}
-                    className="accent-[#D4AF6A]"
+                    className="accent-[var(--brass-accent)]"
                   />
                 </label>
               </div>
@@ -623,7 +623,7 @@ export function DiscoverView() {
             onClick={fetchFeed}
             className="btn-obsidian flex h-8 w-8 items-center justify-center rounded-lg"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#D4AF6A]' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[var(--brass-accent)]' : ''}`} />
           </button>
 
           <button
@@ -637,7 +637,7 @@ export function DiscoverView() {
             className="btn-obsidian hidden md:inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
             <span>GameBanana</span>
-            <ExternalLink className="h-3 w-3 text-[#D4AF6A]" />
+            <ExternalLink className="h-3 w-3 text-[var(--brass-accent)]" />
           </button>
         </div>
       </div>
@@ -659,16 +659,16 @@ export function DiscoverView() {
               }}
               className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-2 text-left text-xs font-medium transition ${
                 selectedCategoryId === undefined && !selectedCharacterId
-                  ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+                  ? 'border-[rgba(var(--accent-rgb),0.42)] bg-[var(--bg-surface)]/88 text-[#ECEFF6]'
                   : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
               }`}
             >
               <span className="flex items-center gap-2 truncate">
-                <Layers className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--brass-accent)]" />
                 <span className="truncate">{t('allSubmissions')}</span>
               </span>
               {total > 0 && selectedCategoryId === undefined && !selectedCharacterId && (
-                <span className="font-mono text-[10px] text-[#D4AF6A]">{total}</span>
+                <span className="font-mono text-[10px] text-[var(--brass-accent)]">{total}</span>
               )}
             </button>
 
@@ -685,7 +685,7 @@ export function DiscoverView() {
                   }}
                   className={`flex w-full items-center justify-between rounded-[10px] border px-3 py-1.5 text-left text-xs transition ${
                     active
-                      ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] font-medium text-[#ECEFF6]'
+                      ? 'border-[rgba(var(--accent-rgb),0.42)] bg-[var(--bg-surface)]/88 font-medium text-[#ECEFF6]'
                       : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
                   }`}
                 >
@@ -711,7 +711,7 @@ export function DiscoverView() {
                   setActiveSearch('');
                   setPage(1);
                 }}
-                className="text-[10px] text-[#D4AF6A] hover:underline"
+                className="text-[10px] text-[var(--brass-accent)] hover:underline"
               >
                 {t('clear')}
               </button>
@@ -732,14 +732,14 @@ export function DiscoverView() {
                   onClick={() => handleCharacterClick(char)}
                   className={`flex w-full items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5 text-left transition ${
                     selected
-                      ? 'border-[rgba(212,175,106,0.42)] bg-[#161820] text-[#ECEFF6]'
+                      ? 'border-[rgba(var(--accent-rgb),0.42)] bg-[var(--bg-surface)]/88 text-[#ECEFF6]'
                       : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <div className="relative shrink-0">
                       <div
-                        className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-[rgba(215,224,242,0.12)] bg-[#161820] font-display text-[10px] font-semibold"
+                        className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)]/88 font-display text-[10px] font-semibold"
                         style={{ color: meta.color }}
                       >
                         {char.avatarUrl && !failedAvatars[char.id] ? (
@@ -766,7 +766,7 @@ export function DiscoverView() {
                   {gbCat !== undefined && (
                     <span
                       className={`shrink-0 font-mono text-[10px] ${
-                        gbCat.itemCount > 0 ? 'text-[#D4AF6A]/85' : 'text-[#5E6576]/60'
+                        gbCat.itemCount > 0 ? 'text-[var(--brass-accent)]/85' : 'text-[#5E6576]/60'
                       }`}
                     >
                       {gbCat.itemCount}
@@ -794,7 +794,7 @@ export function DiscoverView() {
                     setActiveSearch('');
                     setPage(1);
                   }}
-                  className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#161820] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:text-[#ECEFF6]"
+                  className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[var(--bg-surface)]/88 px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:text-[#ECEFF6]"
                 >
                   {t('clear')} ×
                 </button>
@@ -803,9 +803,9 @@ export function DiscoverView() {
                 <button
                   type="button"
                   onClick={() => handleCharacterClick(suggestedCharacterMatch.char)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF6A]/45 bg-[#D4AF6A]/14 px-2.5 py-0.5 text-[11px] font-medium text-[#f3d999] hover:bg-[#D4AF6A]/24"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.14)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.24)]"
                 >
-                  <Sparkles className="h-3 w-3 text-[#D4AF6A]" />
+                  <Sparkles className="h-3 w-3 text-[var(--brass-accent)]" />
                   <span>
                     Browse {skinsRootCategory?.name || 'Skins'} /{' '}
                     {localizeChar(suggestedCharacterMatch.char).name} (
@@ -859,19 +859,19 @@ export function DiscoverView() {
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] animate-pulse"
+                  className="overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 animate-pulse"
                 >
-                  <div className="aspect-[16/9] bg-[#1D202A]" />
+                  <div className="aspect-[16/9] bg-[var(--bg-elevated)]/90" />
                   <div className="space-y-2.5 p-3.5">
-                    <div className="h-3.5 w-3/4 rounded bg-[#1D202A]" />
-                    <div className="h-3 w-1/2 rounded bg-[#1D202A]" />
-                    <div className="h-7 w-full rounded-lg bg-[#1D202A]" />
+                    <div className="h-3.5 w-3/4 rounded bg-[var(--bg-elevated)]/90" />
+                    <div className="h-3 w-1/2 rounded bg-[var(--bg-elevated)]/90" />
+                    <div className="h-7 w-full rounded-lg bg-[var(--bg-elevated)]/90" />
                   </div>
                 </div>
               ))}
             </div>
           ) : error ? (
-            <div className="mx-auto my-14 flex max-w-md flex-col items-center rounded-[14px] border border-[#E26D6D]/35 bg-[#161820] p-8 text-center">
+            <div className="mx-auto my-14 flex max-w-md flex-col items-center rounded-[14px] border border-[#E26D6D]/35 bg-[var(--bg-surface)]/88 p-8 text-center">
               <Sparkles className="mb-3 h-7 w-7 text-[#E26D6D]" />
               <p className="text-xs text-[#9BA3B5]">{error}</p>
               <button
@@ -951,7 +951,7 @@ export function DiscoverView() {
                   <ChevronLeft className="h-3.5 w-3.5" />
                   <span>{t('prevPage')}</span>
                 </button>
-                <span className="rounded-lg border border-[#D4AF6A]/35 bg-[#161820] px-3 py-1.5 font-mono text-xs font-semibold text-[#D4AF6A]">
+                <span className="rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 px-3 py-1.5 font-mono text-xs font-semibold text-[var(--brass-accent)]">
                   {page}
                 </span>
                 <button

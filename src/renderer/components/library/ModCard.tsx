@@ -30,7 +30,7 @@ function getFormatPill(format: ModItem['format'], selectedVariant?: string) {
     case 'ue5-pak':
       return { label: 'UE5 PAK', tone: 'text-[#93ddfd] border-[#6ec8f5]/30' };
     case 'xxmi':
-      return { label: 'XXMI', tone: 'text-[#f3d999] border-[#D4AF6A]/35' };
+      return { label: 'XXMI', tone: 'text-[var(--accent-bright)] border-[rgba(var(--accent-rgb),0.35)]' };
     case 'win64-asi':
       return {
         label: selectedVariant ? `ASI • ${selectedVariant.toUpperCase()}` : 'ASI / DLL',
@@ -123,20 +123,21 @@ export function ModCard({
       tabIndex={0}
       onPaste={handlePasteThumbnail}
       onClick={() => onOpenIni(mod)}
-      className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[12px] border bg-[#161820] transition-all focus:outline-none ${
+      className={`silvernia-tilt group relative flex cursor-pointer flex-col overflow-hidden rounded-[12px] border bg-[var(--bg-surface)]/88 transition-all focus:outline-none ${
         mod.enabled && !isSuspended
-          ? 'border-[rgba(212,175,106,0.34)] shadow-[0_10px_28px_-12px_rgba(0,0,0,0.8)] hover:border-[rgba(212,175,106,0.58)]'
+          ? 'border-[rgba(var(--accent-rgb),0.34)] shadow-[0_10px_28px_-12px_rgba(0,0,0,0.8)] hover:border-[rgba(var(--accent-rgb),0.58)]'
           : 'border-[rgba(215,224,242,0.07)] hover:border-[rgba(215,224,242,0.18)]'
       }`}
     >
       {/* Edge-to-Edge 16:9 Artwork */}
-      <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0D0E12]">
+      <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--bg-rail)]/90">
         {mod.thumbnailUrl ? (
           <>
             <img
               src={mod.thumbnailUrl}
               alt={mod.name}
               loading="lazy"
+              decoding="async"
               className={`h-full w-full object-cover transition duration-300 group-hover:scale-[1.03] ${
                 !mod.enabled || isSuspended ? 'opacity-50 saturate-75' : ''
               } ${shouldBlurThumb ? 'nsfw-blur scale-110' : ''}`}
@@ -150,7 +151,7 @@ export function ModCard({
                 }}
                 className="absolute inset-0 flex items-center justify-center bg-[#0D0E12]/55"
               >
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF6A]/40 bg-[#161820]/90 px-3 py-1 text-[10px] font-semibold text-[#f3d999]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(var(--accent-rgb),0.4)] bg-[#161820]/90 px-3 py-1 text-[10px] font-semibold text-[var(--accent-bright)]">
                   <Eye className="h-3 w-3" />
                   {t('clickToView')}
                 </span>
@@ -207,7 +208,7 @@ export function ModCard({
                   ? `${t('updateModNow')} (${mod.updateAvailable.latestVersion})`
                   : t('updateModNow')
               }
-              className="pointer-events-auto inline-flex items-center gap-1 rounded-md border border-[#D4AF6A]/65 bg-[#D4AF6A]/22 px-2 py-0.5 text-[10px] font-semibold text-[#f3d999] backdrop-blur-md transition hover:bg-[#D4AF6A] hover:text-[#0D0E12] disabled:opacity-70"
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-md border border-[rgba(var(--accent-rgb),0.65)] bg-[rgba(var(--accent-rgb),0.22)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-bright)] backdrop-blur-md transition hover:bg-[var(--brass-accent)] hover:text-[#0D0E12] disabled:opacity-70"
             >
               {isDownloadingUpdate ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -239,7 +240,7 @@ export function ModCard({
         {isDownloadingUpdate && (
           <div className="absolute inset-x-0 bottom-0 h-1 bg-[#0D0E12]/80">
             <div
-              className="h-full bg-[#D4AF6A] transition-all duration-200"
+              className="h-full bg-[var(--brass-accent)] transition-all duration-200"
               style={{
                 width: `${Math.max(8, Math.min(100, activeDownload?.percent || 20))}%`,
               }}
@@ -253,7 +254,7 @@ export function ModCard({
           onClick={(e) => e.stopPropagation()}
         >
           {mod.locked && (
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0D0E12]/80 text-[#D4AF6A] backdrop-blur-md">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0D0E12]/80 text-[var(--brass-accent)] backdrop-blur-md">
               <Lock className="h-3 w-3" />
             </span>
           )}
@@ -265,7 +266,7 @@ export function ModCard({
               openModDetailModal({ installedModId: mod.id, modId: mod.gbModId });
             }}
             title={t('viewModPage')}
-            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#ECEFF6] opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-[#D4AF6A]/55 hover:text-[#D4AF6A]"
+            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#ECEFF6] opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-[rgba(var(--accent-rgb),0.55)] hover:text-[var(--brass-accent)]"
           >
             <BookOpen className="h-3.5 w-3.5" />
           </button>
@@ -277,7 +278,7 @@ export function ModCard({
               onOpenViewer(mod);
             }}
             title={t('open3dViewer')}
-            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#ECEFF6] opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-[#D4AF6A]/55 hover:text-[#D4AF6A]"
+            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#ECEFF6] opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-[rgba(var(--accent-rgb),0.55)] hover:text-[var(--brass-accent)]"
           >
             <Box className="h-3.5 w-3.5" />
           </button>
@@ -287,8 +288,8 @@ export function ModCard({
             onClick={handleToggleFavorite}
             className={`flex h-6 w-6 items-center justify-center rounded-md border backdrop-blur-md transition ${
               mod.favorite
-                ? 'border-[#D4AF6A]/50 bg-[#0D0E12]/85 text-[#D4AF6A]'
-                : 'border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#9BA3B5] opacity-0 group-hover:opacity-100 hover:text-[#D4AF6A]'
+                ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[#0D0E12]/85 text-[var(--brass-accent)]'
+                : 'border-[rgba(215,224,242,0.14)] bg-[#0D0E12]/80 text-[#9BA3B5] opacity-0 group-hover:opacity-100 hover:text-[var(--brass-accent)]'
             }`}
           >
             <Star className={`h-3.5 w-3.5 ${mod.favorite ? 'fill-[#D4AF6A]' : ''}`} />
@@ -328,17 +329,17 @@ export function ModCard({
             <button
               type="button"
               onClick={() => onOpenIni(mod)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#ECEFF6]"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-[#9BA3B5] transition hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-[#ECEFF6]"
             >
-              <SlidersHorizontal className="h-3 w-3 text-[#D4AF6A]" />
+              <SlidersHorizontal className="h-3 w-3 text-[var(--brass-accent)]" />
               <span>{t('inspect')}</span>
               {mod.pakToggles && mod.pakToggles.length > 0 ? (
-                <span className="font-mono text-[10px] text-[#D4AF6A]">
+                <span className="font-mono text-[10px] text-[var(--brass-accent)]">
                   [{mod.pakToggles[0].customKey || mod.pakToggles[0].originalKey}
                   {mod.pakToggles.length > 1 ? ` +${mod.pakToggles.length - 1}` : ''}]
                 </span>
               ) : mod.iniKeybinds.length > 0 ? (
-                <span className="font-mono text-[10px] text-[#D4AF6A]">
+                <span className="font-mono text-[10px] text-[var(--brass-accent)]">
                   ({mod.iniKeybinds.length})
                 </span>
               ) : null}
@@ -348,7 +349,7 @@ export function ModCard({
               type="button"
               onClick={() => openModDetailModal({ installedModId: mod.id, modId: mod.gbModId })}
               title={t('viewModPage')}
-              className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] text-[#9BA3B5] transition hover:border-[#D4AF6A]/40 hover:text-[#f3d999]"
+              className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md border border-[rgba(215,224,242,0.09)] bg-[#111318] text-[#9BA3B5] transition hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-[var(--accent-bright)]"
             >
               <BookOpen className="h-3 w-3" />
             </button>
@@ -369,14 +370,14 @@ export function ModCard({
               onClick={() => handleToggleMod(mod.id, !mod.enabled)}
               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
                 mod.enabled && !isSuspended
-                  ? 'bg-[#D4AF6A]'
+                  ? 'bg-[var(--brass-accent)]'
                   : isSuspended
                     ? 'bg-[#5E6576]'
                     : 'bg-[#252834]'
               }`}
             >
               <span
-                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#0D0E12] transition-transform ${
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[var(--bg-rail)]/90 transition-transform ${
                   mod.enabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
                 }`}
               />

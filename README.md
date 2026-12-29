@@ -1,4 +1,4 @@
-# Silverium (v2.3.2)
+# Silverium (v2.4.0)
 
 Created and maintained by 3.
 
@@ -10,14 +10,14 @@ Silverium is a free, open-source Windows and Linux mod manager and graphics hub 
 
 **Windows**
 
-1. Download **`Silverium.Setup.2.3.2.exe`** or **`Silverium-Portable-2.3.2.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium.Setup.2.4.0.exe`** or **`Silverium-Portable-2.4.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects Official Global Launcher and Epic Games Store installations automatically. If it asks for a folder, open **Settings** and select your game directory.
 
 **Linux (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam)**
 
-1. Download **`Silverium-2.3.2-x64.AppImage`** (or `Silverium-2.3.2-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
-2. Make it executable with `chmod +x Silverium-2.3.2-x64.AppImage` and launch it.
+1. Download **`Silverium-2.4.0-x64.AppImage`** (or `Silverium-2.4.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Make it executable with `chmod +x Silverium-2.4.0-x64.AppImage` and launch it.
 3. Open **Settings -> Linux Wine & Proton Runner** to confirm your detected runner and `WINEPREFIX`. Silverium persists `WINEDLLOVERRIDES="winmm=n,b"` automatically when launching in Modded mode.
 
 ### 2. Update Silverium in one click
@@ -48,15 +48,15 @@ You do not need to download a new installer for future releases.
 2. Silverium pauses all active mods, persists live OptiScaler/ReShade `.ini` edits, and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.3.2
+## What is new in v2.4.0
 
-- **DLSS 5 80% loading crash fix and save persistence.** Writes `AutoFollowsGameExposure=false` and `ScanExposure=false`, upgrades legacy `WhitePointSource=1` to `3`, uses exact `Skynizz/optiscaler-dlss5` Pre-SR keys, preserves in-game Save INI tweaks, and avoids `F6` ReShade compare-key clashes.
-- **ReShade in-game save fix.** Persists every edited `.ini` preset in `SilveriumPresets` plus `ReShade.ini` back to the vault and merges `ReShade.ini` in place so overlay layout and custom hotkeys survive syncs.
-- **Live swap invisible-character fix (`SilveriumRuntime.asi` `v2.2.0-studio`).** Restores or keeps each component's vanilla mesh instead of setting primary character meshes to null, clears pending late-material timers at swap start, and skips renaming mod UI widget textures.
-- **Same-character `.pak` stacking.** Automatically stacks non-overlapping `.utoc` mods on the same character (such as appearance plus VFX) and adds **Stack with other mods** / **Stack Together** controls.
-- **Update All and faster downloads.** Adds one-click **Update All**, parallel multi-range HTTP downloads with fallback, parallel shader-pack fetches, and instant same-drive directory moves.
+- **Sanctum lobby and official splash art.** Crossfading hero lobby with 8 official Elementa splash arts linked to `@SilverPalace_EN`, slideshow controls, live event/banner/patch countdowns, 7-day check-in streak tracker, Quick Loadout pills, and Surprise Operative shuffle.
+- **10-rank progression, locked rewards, and Artist Spotlight.** Detective Ranks `LV.1` to `LV.10`, 10 Mindscape Cinema plates (`M1` to `M10`), 6 themes (`Ashen Cinders` added), 4 ambient particle styles, 10 selectable Detective Titles, and 10 Commissions. Rank 2 to 10 rewards stay locked until earned.
+- **Half-blur default, 1-click Full Clear, and persistence fix.** Workspace backdrop defaults to `12px` blur with `Full Clear (0px)`, `Half Blur (12px)`, and `Frosted (22px)` buttons. Default NSFW blur is `12px`. Fixed `config.json` reloads dropping `uiStyle`, `detectiveProfile`, and `lastModdedMode`.
+- **Web Audio UI sound effects.** Zero-asset sound packs (`Victorian Brass`, `Crystal Chime`, `Soft Tactile`, `Silent`) with volume slider, test button, rank-up chimes, and a title bar mute toggle.
+- **Full theme sweep and faster startup.** Unified 18 menus and modals onto dynamic theme tokens, moved Google Fonts off the render-blocking path, code-split heavy views and the 3D viewer, and deferred background watchers and Discord RPC until after first paint.
 
-See [CHANGELOG.md](CHANGELOG.md) for v2.3.1, v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
 
 ## Core features
 

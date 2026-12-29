@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.3.2',
+  version: '2.4.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,18 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.4.0',
+    date: '2026-12-29',
+    title: 'Sanctum UI Revamp, Official Splash Art, Web Audio SFX, 10-Rank Progression & Faster Startup',
+    highlights: [
+      'Sanctum Lobby & Official Silver Palace Art: Added a full-bleed crossfading Sanctum lobby featuring 8 official Elementa splash arts with clickable @SilverPalace_EN credits (https://x.com/SilverPalace_EN), prev/next/pause slideshow controls, live event/banner/patch countdowns, daily reset timer, 7-day check-in streak dots, 1-click Quick Loadout pills, and a Surprise Operative shuffle button.',
+      'Archive, 10-Rank Progression & Locked Rewards: Expanded Detective Ranks to LV.1 through LV.10 with retroactive XP, 10 Mindscape Cinema plates (M1 through M10) with Artist Spotlight submission links and custom artist credit editing, 6 themes (adding Ashen Cinders), 4 ambient particle styles, 10 selectable Detective Titles, and 10 Commissions. Removed the Archive preview bypass checkbox so Rank 2 through Rank 10 rewards stay locked until earned.',
+      'Half-Blur Default, Full Clear Option & Persistence Fix: Set the workspace backdrop blur default to 12px (midpoint of 0px to 24px) with 1-click Full Clear (0px), Half Blur (12px), and Frosted (22px) presets plus lighter scrim contrast when unblurred, softened default NSFW card blur from 18px to 12px, and fixed electron/services/storage.ts so uiStyle, detectiveProfile, and lastModdedMode persist across restarts.',
+      'Web Audio UI Sound Effects: Added a zero-asset Web Audio synthesizer (Victorian Brass, Crystal Chime, Soft Tactile, Silent) with volume control, test chime preview, rank-up celebration toast, and a quick mute button in the title bar.',
+      'Theme Consistency & Faster Startup: Unified 18 menus and modals onto dynamic theme CSS variables, switched Google Fonts to non-blocking loading, split Vite chunks with lazy-loaded views and 3D viewer (index entry reduced to 190.70 kB), added lazy image decoding, and deferred background watchers and Discord RPC until after first window paint.',
+    ],
+  },
   {
     version: '2.3.2',
     date: '2026-12-28',

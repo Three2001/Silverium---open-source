@@ -64,23 +64,23 @@ export function SupportModal() {
       onClick={() => setSupportOpen(false)}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.32)] bg-[#12141B] shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.32)] bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-5">
+        <div className="relative border-b border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <img
                 src="./icon.png"
                 alt="Silverium"
-                className="h-12 w-12 shrink-0 rounded-xl border border-[rgba(212,175,106,0.4)] object-cover shadow-lg"
+                className="h-12 w-12 shrink-0 rounded-xl border border-[rgba(var(--accent-rgb),0.4)] object-cover shadow-lg"
               />
               <div>
                 <div className="flex items-center gap-2.5">
                   <h2 className="font-display text-xl font-semibold tracking-wide text-[#ECEFF6]">
                     Support {SILVERIUM_BRANDING.appName}
                   </h2>
-                  <span className="rounded border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#D4AF6A]">
+                  <span className="rounded border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[var(--brass-accent)]">
                     by 3
                   </span>
                 </div>
@@ -107,7 +107,7 @@ export function SupportModal() {
                 key={link.id}
                 type="button"
                 onClick={() => openLink(link)}
-                className="group flex items-start justify-between gap-3 rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] p-4 text-left transition hover:border-[#D4AF6A]/45 hover:bg-[#1A1D26]"
+                className="group flex items-start justify-between gap-3 rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 p-4 text-left transition hover:border-[rgba(var(--accent-rgb),0.45)] hover:bg-[var(--bg-surface)]/88"
               >
                 <div className="flex items-start gap-3">
                   <div
@@ -122,11 +122,11 @@ export function SupportModal() {
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-[#ECEFF6] group-hover:text-[#D4AF6A]">
+                      <span className="text-sm font-semibold text-[#ECEFF6] group-hover:text-[var(--brass-accent)]">
                         {link.label}
                       </span>
                       {link.badge && (
-                        <span className="rounded border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#D4AF6A]">
+                        <span className="rounded border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[var(--brass-accent)]">
                           {link.badge}
                         </span>
                       )}
@@ -136,15 +136,15 @@ export function SupportModal() {
                     </p>
                   </div>
                 </div>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9BA3B5] transition group-hover:text-[#D4AF6A]" />
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9BA3B5] transition group-hover:text-[var(--brass-accent)]" />
               </button>
             );
           })}
         </div>
 
-        <div className="border-t border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-6 py-4">
+        <div className="border-t border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 px-6 py-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D4AF6A]">
+            <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brass-accent)]">
               Supporter Honor Roll
             </span>
             <span className="text-[11px] text-[#9BA3B5]">
@@ -155,9 +155,9 @@ export function SupportModal() {
           </div>
 
           {mergedSupporters.length === 0 ? (
-            <div className="mt-3 flex flex-col items-center justify-between gap-3 rounded-[10px] border border-dashed border-[rgba(212,175,106,0.28)] bg-[#161820] px-4 py-4 text-center sm:flex-row sm:text-left">
+            <div className="mt-3 flex flex-col items-center justify-between gap-3 rounded-[10px] border border-dashed border-[rgba(var(--accent-rgb),0.28)] bg-[var(--bg-surface)]/88 px-4 py-4 text-center sm:flex-row sm:text-left">
               <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
                   <Crown className="h-4 w-4" />
                 </div>
                 <p className="text-xs leading-relaxed text-[#9BA3B5]">
@@ -180,9 +180,9 @@ export function SupportModal() {
               {mergedSupporters.map((supporter) => (
                 <div
                   key={supporter.name}
-                  className="flex items-center gap-2 rounded-lg border border-[rgba(212,175,106,0.24)] bg-[#161820] px-3 py-1.5 text-xs"
+                  className="flex items-center gap-2 rounded-lg border border-[rgba(var(--accent-rgb),0.24)] bg-[var(--bg-surface)]/88 px-3 py-1.5 text-xs"
                 >
-                  <Crown className="h-3 w-3 text-[#D4AF6A]" />
+                  <Crown className="h-3 w-3 text-[var(--brass-accent)]" />
                   <span className="font-medium text-[#ECEFF6]">{supporter.name}</span>
                   <span className="text-[10px] text-[#9BA3B5]">• {supporter.tier}</span>
                 </div>

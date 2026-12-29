@@ -2,6 +2,16 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.4.0 (2026-12-29)
+
+### Highlights
+
+- **Sanctum lobby and official Silver Palace splash art.** Added a full-bleed crossfading Sanctum lobby with 8 official Elementa splash arts credited to `https://x.com/SilverPalace_EN`, slideshow prev/next/pause controls, live event/banner/patch countdowns, daily reset clock, 7-day check-in streak dots, 1-click Quick Loadout pills, and a Surprise Operative shuffle button.
+- **10-rank progression, Mindscape Cinema, and locked rewards.** Expanded Detective Ranks to `LV.1` through `LV.10` with retroactive XP, 10 Mindscape Cinema plates (`M1` to `M10`) with Artist Spotlight submission links and custom artist credit editing, 6 themes (including `Ashen Cinders`), 4 ambient particle styles, 10 selectable Detective Titles, and 10 Commissions. Removed the Archive preview unlock bypass so Rank 2 through Rank 10 options stay locked until earned.
+- **Half-blur default, 1-click Full Clear, and persistence fix.** Set default workspace backdrop blur to `12px` (midpoint of `0px` to `24px`) with `Full Clear (0px)`, `Half Blur (12px)`, and `Frosted (22px)` quick buttons and a lighter scrim at low blur, softened default NSFW card blur from `18px` to `12px`, and fixed `electron/services/storage.ts` so `uiStyle`, `detectiveProfile`, and `lastModdedMode` persist cleanly across reloads.
+- **Web Audio UI sound engine.** Added a zero-asset synthesizer with `Victorian Brass`, `Crystal Chime`, `Soft Tactile`, and `Silent` packs, volume slider, test button, rank-up chimes, and a title bar mute toggle.
+- **Full theme sweep and faster startup.** Unified 18 menus and modals onto dynamic theme CSS variables, switched Google Fonts to non-blocking loading, code-split Vite chunks (`index` entry reduced to `190.70 kB`) with lazy-loaded views and 3D viewer, added lazy image decoding, and deferred background watchers and Discord RPC until after first window paint.
+
 ## v2.3.2 (2026-12-28)
 
 ### Highlights

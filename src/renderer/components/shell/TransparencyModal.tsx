@@ -107,12 +107,12 @@ export function TransparencyModal() {
       onClick={() => setTransparencyOpen(false)}
     >
       <div
-        className="flex max-h-[84vh] w-full max-w-3xl flex-col overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.32)] bg-[#12141B] shadow-2xl"
+        className="flex max-h-[84vh] w-full max-w-3xl flex-col overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.32)] bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-6 py-4">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
@@ -120,7 +120,7 @@ export function TransparencyModal() {
                 <h2 className="font-display text-lg font-semibold tracking-wide text-[#ECEFF6]">
                   Silverium v{SILVERIUM_BRANDING.version}
                 </h2>
-                <span className="rounded border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-2 py-0.5 text-[10px] font-semibold text-[#D4AF6A]">
+                <span className="rounded border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-2 py-0.5 text-[10px] font-semibold text-[var(--brass-accent)]">
                   by {SILVERIUM_BRANDING.creatorName}
                 </span>
               </div>
@@ -139,20 +139,20 @@ export function TransparencyModal() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 border-b border-[rgba(215,224,242,0.07)] bg-[#0D0E12] px-6 py-2.5">
+        <div className="flex items-center gap-1.5 border-b border-[rgba(215,224,242,0.07)] bg-[var(--bg-rail)]/90 px-6 py-2.5">
           <button
             type="button"
             onClick={() => setTransparencyTab('updates')}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
               transparencyTab === 'updates'
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.04] hover:text-[#ECEFF6]'
             }`}
           >
             <CloudDownload className="h-3.5 w-3.5" />
             <span>{t('updates')}</span>
             {updateInfo?.hasUpdate && (
-              <span className="ml-0.5 h-2 w-2 rounded-full bg-[#D4AF6A]" />
+              <span className="ml-0.5 h-2 w-2 rounded-full bg-[var(--brass-accent)]" />
             )}
           </button>
 
@@ -161,7 +161,7 @@ export function TransparencyModal() {
             onClick={() => setTransparencyTab('changelog')}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
               transparencyTab === 'changelog'
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.04] hover:text-[#ECEFF6]'
             }`}
           >
@@ -174,7 +174,7 @@ export function TransparencyModal() {
             onClick={() => setTransparencyTab('transparency')}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
               transparencyTab === 'transparency'
-                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.04] hover:text-[#ECEFF6]'
             }`}
           >
@@ -186,14 +186,14 @@ export function TransparencyModal() {
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {transparencyTab === 'updates' && (
             <>
-              <div className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] p-5">
+              <div className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-[#ECEFF6]">
                         Silverium App Updates
                       </span>
-                      <span className="rounded bg-[#0D0E12] px-2 py-0.5 font-mono text-[10px] text-[#D4AF6A]">
+                      <span className="rounded bg-[var(--bg-rail)]/90 px-2 py-0.5 font-mono text-[10px] text-[var(--brass-accent)]">
                         v{SILVERIUM_BRANDING.version}
                       </span>
                       {updateInfo?.ok && !updateInfo.hasUpdate && (
@@ -203,7 +203,7 @@ export function TransparencyModal() {
                         </span>
                       )}
                       {updateInfo?.hasUpdate && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#D4AF6A]/45 bg-[#D4AF6A]/15 px-2 py-0.5 text-[10px] font-semibold text-[#f3d999]">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-bright)]">
                           <ArrowUpCircle className="h-3 w-3" />
                           <span>v{updateInfo.latestVersion} available</span>
                         </span>
@@ -219,12 +219,12 @@ export function TransparencyModal() {
                     type="button"
                     disabled={checking || installing}
                     onClick={checkUpdates}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-3 py-1.5 text-xs font-medium text-[#ECEFF6] transition hover:border-[#D4AF6A]/45 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-rail)]/90 px-3 py-1.5 text-xs font-medium text-[#ECEFF6] transition hover:border-[rgba(var(--accent-rgb),0.45)] disabled:opacity-50"
                   >
                     {checking ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF6A]" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--brass-accent)]" />
                     ) : (
-                      <RefreshCw className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                      <RefreshCw className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                     )}
                     <span>{t('checkForUpdates')}</span>
                   </button>
@@ -237,9 +237,9 @@ export function TransparencyModal() {
                 )}
 
                 {updateInfo?.hasUpdate && (
-                  <div className="mt-4 space-y-3 rounded-[10px] border border-[rgba(212,175,106,0.3)] bg-[#0D0E12] p-4">
+                  <div className="mt-4 space-y-3 rounded-[10px] border border-[rgba(var(--accent-rgb),0.3)] bg-[var(--bg-rail)]/90 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#f3d999]">
+                      <span className="font-semibold text-[var(--accent-bright)]">
                         Release v{updateInfo.latestVersion}
                       </span>
                       <span className="font-mono text-[10px] text-[#9BA3B5]">
@@ -287,7 +287,7 @@ export function TransparencyModal() {
                       <button
                         type="button"
                         onClick={() => window.silverium?.openExternal?.(updateInfo.releaseUrl)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#161820] px-3 py-2 text-xs font-medium text-[#9BA3B5] transition hover:text-[#ECEFF6]"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-surface)]/88 px-3 py-2 text-xs font-medium text-[#9BA3B5] transition hover:text-[#ECEFF6]"
                       >
                         <span>GitHub Release</span>
                         <ExternalLink className="h-3 w-3" />
@@ -300,9 +300,9 @@ export function TransparencyModal() {
                   <div className="mt-4 space-y-1.5">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-[#ECEFF6]">{progress.message}</span>
-                      <span className="font-mono text-[#D4AF6A]">{progress.percent}%</span>
+                      <span className="font-mono text-[var(--brass-accent)]">{progress.percent}%</span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-[#0D0E12]">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-rail)]/90">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-[#C49B52] to-[#f3d999] transition-all duration-200"
                         style={{ width: `${Math.min(100, Math.max(0, progress.percent))}%` }}
@@ -312,7 +312,7 @@ export function TransparencyModal() {
                 )}
               </div>
 
-              <div className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] p-5">
+              <div className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="text-sm font-semibold text-[#ECEFF6]">
@@ -327,7 +327,7 @@ export function TransparencyModal() {
                     type="button"
                     disabled={syncingDb}
                     onClick={handleCloudSync}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-3.5 py-2 text-xs font-semibold text-[#f3d999] transition hover:bg-[#D4AF6A]/20 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-bright)] transition hover:bg-[rgba(var(--accent-rgb),0.2)] disabled:opacity-50"
                   >
                     {syncingDb ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -345,11 +345,11 @@ export function TransparencyModal() {
             SILVERIUM_CHANGELOG.map((rel) => (
               <div
                 key={rel.version}
-                className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] p-5"
+                className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="rounded border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-2 py-0.5 font-mono text-xs font-semibold text-[#D4AF6A]">
+                    <span className="rounded border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--brass-accent)]">
                       v{rel.version}
                     </span>
                     <h3 className="text-sm font-semibold tracking-wide text-[#ECEFF6]">
@@ -365,7 +365,7 @@ export function TransparencyModal() {
                       key={idx}
                       className="flex items-start gap-2.5 text-xs leading-relaxed text-[#9BA3B5]"
                     >
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brass-accent)]" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -396,10 +396,10 @@ export function TransparencyModal() {
               {CODE_TRANSPARENCY_SECTIONS.map((sec) => (
                 <div
                   key={sec.id}
-                  className="overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820]"
+                  className="overflow-hidden rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(215,224,242,0.07)] bg-[#0D0E12] px-4 py-3">
-                    <h3 className="text-xs font-semibold tracking-wide text-[#D4AF6A]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(215,224,242,0.07)] bg-[var(--bg-rail)]/90 px-4 py-3">
+                    <h3 className="text-xs font-semibold tracking-wide text-[var(--brass-accent)]">
                       {sec.title}
                     </h3>
                     <span className="rounded border border-[rgba(215,224,242,0.1)] bg-[#12141B] px-2 py-0.5 font-mono text-[10px] text-[#9BA3B5]">
@@ -408,7 +408,7 @@ export function TransparencyModal() {
                   </div>
                   <div className="p-4">
                     <p className="text-xs leading-relaxed text-[#9BA3B5]">{sec.summary}</p>
-                    <pre className="mt-3 overflow-x-auto rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12] p-3 font-mono text-[11px] leading-relaxed text-[#ECEFF6]">
+                    <pre className="mt-3 overflow-x-auto rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 p-3 font-mono text-[11px] leading-relaxed text-[#ECEFF6]">
                       <code>{sec.code}</code>
                     </pre>
                   </div>
@@ -418,11 +418,11 @@ export function TransparencyModal() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-6 py-3">
+        <div className="flex items-center justify-between border-t border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 px-6 py-3">
           <button
             type="button"
             onClick={() => window.silverium?.openExternal?.(SILVERIUM_BRANDING.githubReleasesUrl)}
-            className="inline-flex items-center gap-1.5 text-xs text-[#D4AF6A] hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs text-[var(--brass-accent)] hover:underline"
           >
             <span>Official Releases on GitHub</span>
             <ExternalLink className="h-3.5 w-3.5" />
@@ -430,7 +430,7 @@ export function TransparencyModal() {
           <button
             type="button"
             onClick={() => setTransparencyOpen(false)}
-            className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[#161820] px-4 py-1.5 text-xs font-semibold text-[#ECEFF6] transition hover:border-[#D4AF6A]/45"
+            className="rounded-lg border border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)]/88 px-4 py-1.5 text-xs font-semibold text-[#ECEFF6] transition hover:border-[rgba(var(--accent-rgb),0.45)]"
           >
             Close
           </button>

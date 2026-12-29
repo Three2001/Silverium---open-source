@@ -823,6 +823,9 @@ export function detectSilverPalacePaths(
     overlayOpacity: typeof existing?.overlayOpacity === 'number' ? existing.overlayOpacity : 0.9,
     ...(existing?.overlayBounds ? { overlayBounds: existing.overlayBounds } : {}),
     moddingMode: existing?.moddingMode || 'hybrid',
+    ...(existing?.lastModdedMode ? { lastModdedMode: existing.lastModdedMode } : {}),
+    ...(existing?.uiStyle ? { uiStyle: existing.uiStyle } : {}),
+    ...(existing?.detectiveProfile ? { detectiveProfile: existing.detectiveProfile } : {}),
     pakDeployFolder: 'SilveriumMods',
     ...(detectedEpicAppName ? { epicAppName: detectedEpicAppName } : {}),
     ...(IS_LINUX

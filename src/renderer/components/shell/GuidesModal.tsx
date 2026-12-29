@@ -46,12 +46,12 @@ export function GuidesModal() {
       onClick={() => setGuidesOpen(false)}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.3)] bg-[#12141B] shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.3)] bg-[#12141B] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[#161820] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]">
               <BookOpen className="h-4 w-4" />
             </div>
             <div>
@@ -78,9 +78,9 @@ export function GuidesModal() {
             return (
               <div
                 key={sec.title}
-                className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[#161820] p-4"
+                className="rounded-[12px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 p-4"
               >
-                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#D4AF6A]">
+                <div className="flex items-center gap-2.5 text-sm font-semibold text-[var(--brass-accent)]">
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{sec.title}</span>
                 </div>
@@ -90,7 +90,7 @@ export function GuidesModal() {
           })}
         </div>
 
-        <div className="flex items-center justify-end border-t border-[rgba(215,224,242,0.08)] bg-[#0D0E12] px-6 py-3">
+        <div className="flex items-center justify-end border-t border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 px-6 py-3">
           <button
             type="button"
             onClick={() => setGuidesOpen(false)}

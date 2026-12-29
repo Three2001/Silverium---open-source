@@ -1,4 +1,58 @@
-export type NavTab = 'library' | 'discover' | 'live' | 'settings';
+export type NavTab = 'home' | 'library' | 'discover' | 'live' | 'archive' | 'settings';
+
+export type UiThemeId =
+  | 'silvernia-noir'
+  | 'house-flora'
+  | 'house-luna'
+  | 'miss-emerald'
+  | 'sovereign-amethyst'
+  | 'ashen-cinders';
+
+export type UiFrameStyle = 'victorian' | 'chamfered' | 'minimal';
+
+export type UiSoundPackId = 'victorian-brass' | 'crystal-chime' | 'soft-tactile' | 'silent';
+
+export type UiParticleStyle = 'motes' | 'petals' | 'snow' | 'none';
+
+export interface UiCustomizationConfig {
+  themeId: UiThemeId;
+  frameStyle: UiFrameStyle;
+  backdropId: string;
+  customBackdropUrl?: string;
+  backdropOpacity: number;
+  backdropBlur: number;
+  kenBurnsEnabled: boolean;
+  ambientMotesEnabled: boolean;
+  particleStyle?: UiParticleStyle;
+  soundEnabled?: boolean;
+  soundPack?: UiSoundPackId;
+  soundVolume?: number;
+  cardTiltEnabled?: boolean;
+  customAccentHex?: string;
+  sandboxUnlockAll?: boolean;
+}
+
+export interface CustomGalleryMeta {
+  title?: string;
+  artistName?: string;
+  artistUrl?: string;
+}
+
+export interface DetectiveProfileConfig {
+  xp: number;
+  lastCheckInDate?: string;
+  checkInStreak: number;
+  claimedCommissions: string[];
+  equippedTitleId?: string;
+  stats: {
+    launches: number;
+    installs: number;
+    liveSwaps: number;
+    modUpdates: number;
+  };
+  customGalleryArt: Record<string, string>;
+  customGalleryMeta?: Record<string, CustomGalleryMeta>;
+}
 
 export type AppLanguage = 'en' | 'zh' | 'ja' | 'ko' | 'ru';
 
@@ -290,6 +344,8 @@ export interface SilveriumConfig {
   graphics?: GraphicsEnhancerConfig;
   linuxRunner?: LinuxRunnerConfig;
   epicAppName?: string;
+  uiStyle?: UiCustomizationConfig;
+  detectiveProfile?: DetectiveProfileConfig;
 }
 
 export type PakLoaderDiagnosticCode =
@@ -809,6 +865,11 @@ export interface SilveriumAPI {
     ok: boolean;
     importedFile?: string;
     status: GraphicsEnhancerStatus;
+    error?: string;
+  }>;
+  importCustomArt(slotId: string): Promise<{
+    ok: boolean;
+    mediaUrl?: string;
     error?: string;
   }>;
   importDlss5Model(): Promise<{

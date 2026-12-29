@@ -31,7 +31,9 @@ import { ModCard } from './ModCard';
 import { ModIniDrawer } from './ModIniDrawer';
 import { PresetsModal } from './PresetsModal';
 import { ClashModal } from './ClashModal';
-import { ModViewerModal } from '../viewer/ModViewerModal';
+const ModViewerModal = React.lazy(() =>
+  import('../viewer/ModViewerModal').then((m) => ({ default: m.ModViewerModal }))
+);
 
 const SUB_TABS: Array<{ id: ModCategoryTab; labelKey: TranslationKeys }> = [
   { id: 'characters', labelKey: 'catCharacters' },
@@ -50,6 +52,8 @@ export function LibraryView() {
     config,
     gameStatus,
     setActiveTab,
+    wardrobeFilterCharId,
+    setWardrobeFilterCharId,
     viewerMod,
     setViewerMod,
     checkingModUpdates,
@@ -64,6 +68,15 @@ export function LibraryView() {
 
   const [category, setCategory] = useState<ModCategoryTab>('characters');
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>('all');
+
+  useEffect(() => {
+    if (wardrobeFilterCharId) {
+      setCategory('characters');
+      setSelectedCharacterId(wardrobeFilterCharId);
+      setUpdatesOnly(false);
+      setWardrobeFilterCharId(null);
+    }
+  }, [wardrobeFilterCharId, setWardrobeFilterCharId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [attributeFilter, setAttributeFilter] = useState<ReactorAttribute | 'All'>('All');
   const [factionFilter, setFactionFilter] = useState<string>('All');
@@ -368,7 +381,7 @@ export function LibraryView() {
       onDrop={handleDrop}
     >
       {/* Bar 2: Single Unified Category + Search + Filter + Tools Header */}
-      <div className="flex h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/90 px-4">
+      <div className="flex h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.08)] bg-[#11131a]/72 px-4 backdrop-blur-md">
         {/* Category Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto">
           {SUB_TABS.map((tab) => {
@@ -380,7 +393,7 @@ export function LibraryView() {
                 onClick={() => handleCategoryChange(tab.id)}
                 className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                   isAct
-                    ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                    ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                     : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.03] hover:text-[#ECEFF6]'
                 }`}
               >
@@ -399,11 +412,11 @@ export function LibraryView() {
                 onClick={() => setUpdatesOnly((v) => !v)}
                 className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition ${
                   updatesOnly
-                    ? 'border-[#D4AF6A] bg-[#D4AF6A]/22 text-[#f3d999]'
-                    : 'border-[#D4AF6A]/45 bg-[#D4AF6A]/12 text-[#f3d999] hover:bg-[#D4AF6A]/20'
+                    ? 'border-[var(--brass-accent)] bg-[rgba(var(--accent-rgb),0.22)] text-[var(--accent-bright)]'
+                    : 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.2)]'
                 }`}
               >
-                <ArrowUpCircle className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                <ArrowUpCircle className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                 <span className="hidden lg:inline">{t('updateAvailable')}</span>
                 <span className="font-mono text-[10px]">({updatesAvailableCount})</span>
               </button>
@@ -430,7 +443,7 @@ export function LibraryView() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('searchModsPlaceholder')}
-              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.09)] bg-[#0D0E12] pl-8 pr-7 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]/55"
+              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.09)] bg-[var(--bg-rail)]/90 pl-8 pr-7 text-xs text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[rgba(var(--accent-rgb),0.55)]"
             />
             {searchQuery && (
               <button
@@ -450,21 +463,21 @@ export function LibraryView() {
               onClick={() => setFilterMenuOpen((v) => !v)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                 activeFilterCount > 0
-                  ? 'border-[#D4AF6A]/50 bg-[#D4AF6A]/15 text-[#f3d999]'
-                  : 'border-[rgba(215,224,242,0.09)] bg-[#161820] text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
+                  ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
+                  : 'border-[rgba(215,224,242,0.09)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
               <span>{t('filter')}</span>
               {activeFilterCount > 0 && (
-                <span className="rounded-full bg-[#D4AF6A] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
+                <span className="rounded-full bg-[var(--brass-accent)] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
                   {activeFilterCount}
                 </span>
               )}
             </button>
 
             {filterMenuOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3 rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#161820] p-3.5 shadow-2xl">
+              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3 rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[var(--bg-surface)]/88 p-3.5 shadow-2xl">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
                     {t('vaultFilters')}
@@ -473,7 +486,7 @@ export function LibraryView() {
                     <button
                       type="button"
                       onClick={clearFilters}
-                      className="text-[11px] text-[#D4AF6A] hover:underline"
+                      className="text-[11px] text-[var(--brass-accent)] hover:underline"
                     >
                       {t('resetAll')}
                     </button>
@@ -514,7 +527,7 @@ export function LibraryView() {
                     <select
                       value={attributeFilter}
                       onChange={(e) => setAttributeFilter(e.target.value as ReactorAttribute | 'All')}
-                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
                     >
                       <option value="All">{t('allAttributes')}</option>
                       {(Object.keys(ATTRIBUTE_META) as ReactorAttribute[]).map((attr) => (
@@ -530,7 +543,7 @@ export function LibraryView() {
                     <select
                       value={factionFilter}
                       onChange={(e) => setFactionFilter(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
                     >
                       <option value="All">{t('allFactions')}</option>
                       {factionOptions.map((faction) => (
@@ -550,7 +563,7 @@ export function LibraryView() {
                           e.target.value === 'All' ? 'All' : (Number(e.target.value) as 5 | 4)
                         )
                       }
-                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                      className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
                     >
                       <option value="All">{t('allRarities')}</option>
                       <option value={5}>5★ Sovereign</option>
@@ -568,7 +581,7 @@ export function LibraryView() {
             onClick={() => setPresetsOpen(true)}
             className="btn-obsidian hidden sm:inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
-            <Layers className="h-3.5 w-3.5 text-[#D4AF6A]" />
+            <Layers className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
             <span>{t('loadouts')}</span>
           </button>
 
@@ -580,13 +593,13 @@ export function LibraryView() {
               onClick={() => setToolsMenuOpen((v) => !v)}
               className="btn-obsidian inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
             >
-              <Wrench className="h-3.5 w-3.5 text-[#D4AF6A]" />
+              <Wrench className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
               <span>{t('tools')}</span>
               <ChevronDown className="h-3 w-3 text-[#5E6576]" />
             </button>
 
             {toolsMenuOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-[12px] border border-[rgba(212,175,106,0.32)] bg-[#161820] py-1.5 shadow-2xl">
+              <div className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[var(--bg-surface)]/88 py-1.5 shadow-2xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -595,7 +608,7 @@ export function LibraryView() {
                   }}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04]"
                 >
-                  <Layers className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <Layers className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                   <span>{t('savedLoadouts')}</span>
                 </button>
 
@@ -626,14 +639,14 @@ export function LibraryView() {
                 >
                   <span className="flex items-center gap-2.5">
                     <ArrowUpCircle
-                      className={`h-3.5 w-3.5 text-[#D4AF6A] ${
+                      className={`h-3.5 w-3.5 text-[var(--brass-accent)] ${
                         checkingModUpdates ? 'animate-spin' : ''
                       }`}
                     />
                     <span>{t('checkModUpdates')}</span>
                   </span>
                   {updatesAvailableCount > 0 && (
-                    <span className="rounded-full bg-[#D4AF6A] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
+                    <span className="rounded-full bg-[var(--brass-accent)] px-1.5 font-mono text-[10px] font-bold text-[#0D0E12]">
                       {updatesAvailableCount}
                     </span>
                   )}
@@ -647,17 +660,17 @@ export function LibraryView() {
                       setToolsMenuOpen(false);
                       void handleUpdateAllMods();
                     }}
-                    className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs font-medium text-[#f3d999] hover:bg-[#D4AF6A]/12 disabled:opacity-50"
+                    className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs font-medium text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.12)] disabled:opacity-50"
                   >
                     <span className="flex items-center gap-2.5">
                       {updatingAllMods ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF6A]" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--brass-accent)]" />
                       ) : (
-                        <ArrowUpCircle className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                        <ArrowUpCircle className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                       )}
                       <span>{updatingAllMods ? t('updatingAllMods') : t('updateAllMods')}</span>
                     </span>
-                    <span className="rounded-full bg-[#D4AF6A]/20 px-1.5 font-mono text-[10px] font-semibold text-[#f3d999]">
+                    <span className="rounded-full bg-[rgba(var(--accent-rgb),0.2)] px-1.5 font-mono text-[10px] font-semibold text-[var(--accent-bright)]">
                       {updatesAvailableCount}
                     </span>
                   </button>
@@ -668,7 +681,7 @@ export function LibraryView() {
                   onClick={handleAutoSort}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#ECEFF6] hover:bg-white/[0.04]"
                 >
-                  <Wand2 className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                  <Wand2 className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                   <span>{t('autoSort')}</span>
                 </button>
 
@@ -766,13 +779,13 @@ export function LibraryView() {
             gameStatus.pakLoader &&
             gameStatus.pakLoader.pakModsEnabled > 0 &&
             !gameStatus.pakLoader.canLoadUnsignedPaks && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#D4AF6A]/40 bg-[#161820] px-4 py-3 text-xs">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[rgba(var(--accent-rgb),0.4)] bg-[var(--bg-surface)]/88 px-4 py-3 text-xs">
                 <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF6A]" />
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brass-accent)]" />
                   <div className="min-w-0">
                     <div className="text-[#ECEFF6]">
                       <strong>{t('pakLoaderTitle')}:</strong> {gameStatus.pakLoader.pakModsEnabled}{' '}
-                      <code className="text-[#D4AF6A]">.pak</code>
+                      <code className="text-[var(--brass-accent)]">.pak</code>
                     </div>
                     {gameStatus.pakLoader.advice && (
                       <p className="mt-0.5 text-[11px] leading-snug text-[#9BA3B5]">
@@ -811,7 +824,7 @@ export function LibraryView() {
               const meta = ATTRIBUTE_META[activeChar.attribute] ?? ATTRIBUTE_META.Neutral;
               const loc = localizeChar(activeChar);
               return (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[#161820] px-4 py-3">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[rgba(215,224,242,0.07)] bg-[var(--bg-surface)]/88 px-4 py-3">
                   <div className="flex items-center gap-3.5">
                     <div
                       className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border font-display text-sm font-bold"
@@ -869,11 +882,11 @@ export function LibraryView() {
 
           {/* Mod Cards Gallery */}
           {mods.length === 0 ? (
-            <div className="mx-auto mt-8 flex max-w-xl flex-col items-center rounded-[14px] border border-[rgba(215,224,242,0.08)] bg-[#161820] px-8 py-12 text-center">
+            <div className="mx-auto mt-8 flex max-w-xl flex-col items-center rounded-[14px] border border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-8 py-12 text-center">
               <img
                 src="./icon.png"
                 alt="Silverium"
-                className="h-12 w-12 rounded-full border border-[#D4AF6A]/45 object-cover"
+                className="h-12 w-12 rounded-full border border-[rgba(var(--accent-rgb),0.45)] object-cover"
               />
               <h3 className="mt-4 font-display text-base font-semibold text-[#ECEFF6]">
                 {t('vaultEmptyTitle')}
@@ -898,7 +911,7 @@ export function LibraryView() {
                   disabled={busyAction !== null}
                   className="btn-obsidian flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-medium"
                 >
-                  <Archive className="h-4 w-4 text-[#D4AF6A]" />
+                  <Archive className="h-4 w-4 text-[var(--brass-accent)]" />
                   <span>{t('addArchive')}</span>
                 </button>
 
@@ -952,8 +965,8 @@ export function LibraryView() {
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
         >
-          <div className="flex flex-col items-center rounded-[14px] border-2 border-dashed border-[#D4AF6A]/65 bg-[#161820] px-12 py-10 text-center shadow-2xl">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#D4AF6A]/40 bg-[#D4AF6A]/15 text-[#D4AF6A]">
+          <div className="flex flex-col items-center rounded-[14px] border-2 border-dashed border-[rgba(var(--accent-rgb),0.65)] bg-[var(--bg-surface)]/88 px-12 py-10 text-center shadow-2xl">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--brass-accent)]">
               <Upload className="h-6 w-6" />
             </div>
             <h3 className="mt-4 font-display text-base font-semibold text-[#ECEFF6]">
@@ -977,7 +990,11 @@ export function LibraryView() {
         onClose={() => setInspectedModId(null)}
       />
       <ClashModal mod={clashMod} clashes={clashes} onClose={() => setClashMod(null)} />
-      <ModViewerModal mod={viewerMod} onClose={() => setViewerMod(null)} />
+      {viewerMod && (
+        <React.Suspense fallback={null}>
+          <ModViewerModal mod={viewerMod} onClose={() => setViewerMod(null)} />
+        </React.Suspense>
+      )}
 
       {/* Repair Report Modal */}
       {fixReport && (
@@ -986,12 +1003,12 @@ export function LibraryView() {
           onClick={() => setFixReport(null)}
         >
           <div
-            className="w-full max-w-lg overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.35)] bg-[#161820] shadow-2xl"
+            className="w-full max-w-lg overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[rgba(215,224,242,0.07)] bg-[#111318] px-5 py-3.5">
               <div className="flex items-center gap-2.5">
-                <Wrench className="h-4 w-4 text-[#D4AF6A]" />
+                <Wrench className="h-4 w-4 text-[var(--brass-accent)]" />
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[#ECEFF6]">
                     {t('repairAllMods')}

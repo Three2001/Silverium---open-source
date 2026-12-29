@@ -20,9 +20,11 @@ import {
   detectSilverPalacePaths,
   ensureDirSync,
   fromMediaUrl,
+  getSilveriumRoot,
   loadConfig,
   locateGameRoot,
   saveConfig,
+  toMediaUrl,
 } from './services/storage';
 import {
   applyPreset,
@@ -639,6 +641,35 @@ function registerIpcHandlers(): void {
     sendToRenderer('game:status', getCachedGameStatus());
     return res;
   });
+  ipcMain.handle('ui:importCustomArt', async (_e, slotId: string) => {
+    const result = await dialog.showOpenDialog(mainWindow || undefined!, {
+      title: 'Select Custom Fanart or Wallpaper',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { ok: false };
+    }
+    try {
+      const src = result.filePaths[0];
+      const ext = path.extname(src).toLowerCase() || '.png';
+      const safeSlot = String(slotId || 'custom')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 40);
+      const customDir = path.join(getSilveriumRoot(), 'CustomArt');
+      ensureDirSync(customDir);
+      const dest = path.join(customDir, `${safeSlot}-${Date.now()}${ext}`);
+      fs.copyFileSync(src, dest);
+      return { ok: true, mediaUrl: toMediaUrl(dest) };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
   ipcMain.handle('graphics:importDlss5Model', async () => {
     const result = await dialog.showOpenDialog(mainWindow || undefined!, {
       title: 'Select NVIDIA DLSS 5 Model (nvngx_dlssnr.dll)',
@@ -855,54 +886,68 @@ if (shouldBootMainApp) {
 
     createMainWindow();
 
-    // Yield one tick so the window frame paints before disk/watcher initialization
-    await new Promise((resolve) => setImmediate(resolve));
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    // Defer disk scans, watchers, polling, and Discord RPC until after first window paint
+    let deferredStarted = false;
+    const runDeferredStartupServices = () => {
+      if (deferredStarted || !mainWindow || mainWindow.isDestroyed()) return;
+      deferredStarted = true;
 
-    const cfg = loadConfig();
-    const initialLib = getLibrary();
-    generateCharacterFolders();
-    void migrateLegacyPakDeployments();
-    ensureDirSync(cfg.managedLibraryPath);
+      const cfg = loadConfig();
+      const initialLib = getLibrary();
+      ensureDirSync(cfg.managedLibraryPath);
+      generateCharacterFolders();
+      void migrateLegacyPakDeployments();
 
-    if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
-      startLibraryWatcher();
-      let wasGameRunning = false;
-      startGameStatusPolling((status: GameLiveStatus) => {
-        if (wasGameRunning && !status.running) {
-          void sweepOrphanedPakFolders();
-          if ((loadConfig().moddingMode || 'hybrid') !== 'hybrid') {
-            void withdrawBundledPakRuntime();
+      if (!process.env.SILVERIUM_SCREENSHOT_DIR) {
+        startLibraryWatcher();
+        let wasGameRunning = false;
+        startGameStatusPolling((status: GameLiveStatus) => {
+          if (wasGameRunning && !status.running) {
+            void sweepOrphanedPakFolders();
+            if ((loadConfig().moddingMode || 'hybrid') !== 'hybrid') {
+              void withdrawBundledPakRuntime();
+            }
           }
-        }
-        wasGameRunning = status.running;
-        sendToRenderer('game:status', status);
-        refreshDiscordRpc();
-      }, 4000);
-      registerOverlayShortcuts(() => {
-        sendToRenderer('game:status', getCachedGameStatus());
-      });
-      syncCustomModToggleShortcuts(initialLib.mods, (originalKey) => {
-        void pulseGameKey(originalKey);
-      });
-      setTimeout(() => {
-        void checkForAppUpdate();
-      }, 4000);
-      startDiscordRpc(
-        () => {
-          const lib = getLibrary();
-          const st = getCachedGameStatus();
-          return {
-            activeModCount: lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length,
-            totalModCount: lib.mods.length,
-            gameRunning: st.running,
-          };
-        },
-        () => {
+          wasGameRunning = status.running;
+          sendToRenderer('game:status', status);
+          refreshDiscordRpc();
+        }, 4000);
+        registerOverlayShortcuts(() => {
           sendToRenderer('game:status', getCachedGameStatus());
-        }
-      );
+        });
+        syncCustomModToggleShortcuts(initialLib.mods, (originalKey) => {
+          void pulseGameKey(originalKey);
+        });
+        setTimeout(() => {
+          void checkForAppUpdate();
+        }, 4000);
+        setTimeout(() => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          startDiscordRpc(
+            () => {
+              const lib = getLibrary();
+              const st = getCachedGameStatus();
+              return {
+                activeModCount: lib.mods.filter((m) => m.enabled && !m.suspendedByMode).length,
+                totalModCount: lib.mods.length,
+                gameRunning: st.running,
+              };
+            },
+            () => {
+              sendToRenderer('game:status', getCachedGameStatus());
+            }
+          );
+        }, 1500);
+      }
+    };
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.once('ready-to-show', () => {
+        setImmediate(runDeferredStartupServices);
+      });
     }
+    const fallbackTimer = setTimeout(runDeferredStartupServices, 600);
+    fallbackTimer.unref();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
