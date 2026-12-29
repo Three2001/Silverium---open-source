@@ -347,7 +347,7 @@ export function TitleBar() {
           </button>
 
           {langMenuOpen && (
-            <div className="absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 py-1 shadow-2xl">
+            <div className="absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/98 py-1 shadow-2xl backdrop-blur-xl">
               {LANGUAGE_OPTIONS.map((opt) => {
                 const selected = opt.id === lang;
                 return (
@@ -416,7 +416,7 @@ export function TitleBar() {
           </button>
 
           {launchMenuOpen && (
-            <div className="absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/88 py-1.5 shadow-2xl">
+            <div className="absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-[10px] border border-[rgba(var(--accent-rgb),0.35)] bg-[var(--bg-surface)]/98 py-1.5 shadow-2xl backdrop-blur-xl">
               <button
                 type="button"
                 onClick={() => handleLaunch('auto', true)}

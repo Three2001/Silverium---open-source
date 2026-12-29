@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.4.0',
+  version: '2.4.1',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.4.1',
+    date: '2026-12-29',
+    title: 'Dropdown Fix, Accurate Splash Art Credits, Crisp Circular Icons & Clearer Labels',
+    highlights: [
+      'Fixed Mods & Discover Dropdowns: Added proper stacking order (relative z-30) on the Mods and Discover headers and z-50 frosted panels on the Tools, Filter, Options, Language, and Launch dropdowns so menus always render cleanly above mod cards.',
+      'Fixed Splash Art Labels: Updated the meadow splash art credit from Alf & Tinsley to Alf & Cynthia II, updated the study splash art to Tinsley\'s Study, and updated the grand staircase caption to include Munin, Hugin, Alf, Cynthia II, and Red Rose.',
+      'Crisp Circular Character Portraits: Switched the Home portrait dock to clean rounded-full circles, replaced the upscaled rectangular portrait on the Featured Character card with a sharp circular medallion, and added a cache-buster (?v=241) on all 22 character icon URLs so updated portraits always load immediately.',
+      'Clearer, Simpler Wording: Renamed tabs and labels to plain English (Home, Mods, Discover, Graphics, Rewards, Settings, Art Gallery, Customize, Quests, Presets, Random Character, and Mod Loader Ready/Standby) and simplified daily quest and milestone descriptions.',
+    ],
+  },
   {
     version: '2.4.0',
     date: '2026-12-29',

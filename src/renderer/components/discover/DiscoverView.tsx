@@ -463,7 +463,7 @@ export function DiscoverView() {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Bar 2: Single Unified Discover Header */}
-      <div className="flex h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.07)] bg-[#14161E]/90 px-4">
+      <div className="relative z-30 flex h-[48px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 px-4 backdrop-blur-md">
         <div className="flex items-center gap-1 overflow-x-auto">
           {feedPills.map((pill) => {
             const active = activePill === pill.id;
@@ -544,7 +544,7 @@ export function DiscoverView() {
             </button>
 
             {filterOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[var(--bg-surface)]/88 p-4 shadow-2xl">
+              <div className="absolute right-0 top-full z-50 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[var(--bg-surface)]/98 p-4 shadow-2xl backdrop-blur-xl">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
                     {t('feedPrefs')}

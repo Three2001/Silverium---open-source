@@ -98,7 +98,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['cinderella', 'ashley', 'cindy', 'vengeful ant'],
     category: 'characters',
     accentColor: '#f06a5a',
-    avatarUrl: './characters/cinderella.png',
+    avatarUrl: './characters/cinderella.png?v=241',
   },
   {
     id: 'red-rose',
@@ -111,7 +111,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['red rose', 'redrose', 'rose', 'house flora'],
     category: 'characters',
     accentColor: '#e05263',
-    avatarUrl: './characters/red-rose.png',
+    avatarUrl: './characters/red-rose.png?v=241',
   },
   {
     id: 'alf',
@@ -124,7 +124,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['alf'],
     category: 'characters',
     accentColor: '#ec7c54',
-    avatarUrl: './characters/alf.png',
+    avatarUrl: './characters/alf.png?v=241',
   },
   {
     id: 'cordelia',
@@ -137,7 +137,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['cordelia', 'cordy'],
     category: 'characters',
     accentColor: '#e86862',
-    avatarUrl: './characters/cordelia.png',
+    avatarUrl: './characters/cordelia.png?v=241',
   },
 
   // ===================== GLACIES =====================
@@ -152,7 +152,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['gratia', 'grace'],
     category: 'characters',
     accentColor: '#6ec8f5',
-    avatarUrl: './characters/gratia.png',
+    avatarUrl: './characters/gratia.png?v=241',
   },
   {
     id: 'argos',
@@ -165,7 +165,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['argos', 'argus'],
     category: 'characters',
     accentColor: '#58b4e6',
-    avatarUrl: './characters/argos.png',
+    avatarUrl: './characters/argos.png?v=241',
   },
   {
     id: 'bentham',
@@ -178,7 +178,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['bentham', 'miss bentham'],
     category: 'characters',
     accentColor: '#7fd1f7',
-    avatarUrl: './characters/bentham.png',
+    avatarUrl: './characters/bentham.png?v=241',
   },
 
   // ===================== RADIATIO =====================
@@ -193,7 +193,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['firtho', 'doctor firtho'],
     category: 'characters',
     accentColor: '#f2c15a',
-    avatarUrl: './characters/firtho.png',
+    avatarUrl: './characters/firtho.png?v=241',
   },
   {
     id: 'captain-kaboom',
@@ -206,7 +206,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['captain kaboom', 'kaboom', 'capt kaboom', 'captain_kaboom'],
     category: 'characters',
     accentColor: '#f0b14b',
-    avatarUrl: './characters/captain-kaboom.png',
+    avatarUrl: './characters/captain-kaboom.png?v=241',
   },
   {
     id: 'skink',
@@ -219,7 +219,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['skink'],
     category: 'characters',
     accentColor: '#e5c17b',
-    avatarUrl: './characters/skink.png',
+    avatarUrl: './characters/skink.png?v=241',
   },
 
   // ===================== ALBA =====================
@@ -234,7 +234,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['cynthia ii', 'cynthia 2', 'cynthia', 'cynthia_ii', 'goldbud'],
     category: 'characters',
     accentColor: '#dce8ff',
-    avatarUrl: './characters/cynthia-ii.png',
+    avatarUrl: './characters/cynthia-ii.png?v=241',
   },
   {
     id: 'tinsley',
@@ -247,7 +247,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['tinsley', 'tins'],
     category: 'characters',
     accentColor: '#cbdcf7',
-    avatarUrl: './characters/tinsley.png',
+    avatarUrl: './characters/tinsley.png?v=241',
   },
   {
     id: 'gucia',
@@ -260,7 +260,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['gucia'],
     category: 'characters',
     accentColor: '#e4ecfc',
-    avatarUrl: './characters/gucia.png',
+    avatarUrl: './characters/gucia.png?v=241',
   },
 
   // ===================== GRAVITAS =====================
@@ -285,7 +285,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     ],
     category: 'characters',
     accentColor: '#a884f3',
-    avatarUrl: './characters/detective-female.png',
+    avatarUrl: './characters/detective-female.png?v=241',
   },
   {
     id: 'detective-male',
@@ -308,7 +308,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     ],
     category: 'characters',
     accentColor: '#9472e6',
-    avatarUrl: './characters/detective-male.png',
+    avatarUrl: './characters/detective-male.png?v=241',
   },
   {
     id: 'feys',
@@ -321,7 +321,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['feys', 'fey'],
     category: 'characters',
     accentColor: '#8d6ce0',
-    avatarUrl: './characters/feys.png',
+    avatarUrl: './characters/feys.png?v=241',
   },
   {
     id: 'susan',
@@ -334,7 +334,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['susan', 'suzie'],
     category: 'characters',
     accentColor: '#9c7ae8',
-    avatarUrl: './characters/susan.png',
+    avatarUrl: './characters/susan.png?v=241',
   },
   {
     id: 'bunsen',
@@ -347,7 +347,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['bunsen'],
     category: 'characters',
     accentColor: '#b594f6',
-    avatarUrl: './characters/bunsen.png',
+    avatarUrl: './characters/bunsen.png?v=241',
   },
 
   // ===================== FULMEN =====================
@@ -362,7 +362,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['rex', 'superintendent rex'],
     category: 'characters',
     accentColor: '#6ce2d6',
-    avatarUrl: './characters/rex.png',
+    avatarUrl: './characters/rex.png?v=241',
   },
   {
     id: 'lorin',
@@ -375,7 +375,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['lorin', 'inspector lorin'],
     category: 'characters',
     accentColor: '#56d1c5',
-    avatarUrl: './characters/lorin.png',
+    avatarUrl: './characters/lorin.png?v=241',
   },
   {
     id: 'grimm',
@@ -388,7 +388,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['grimm', 'grim'],
     category: 'characters',
     accentColor: '#7be8de',
-    avatarUrl: './characters/grimm.png',
+    avatarUrl: './characters/grimm.png?v=241',
   },
 
   // ===================== FERRUGO =====================
@@ -403,7 +403,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     aliases: ['morgane', 'morgana', 'mind witch'],
     category: 'characters',
     accentColor: '#c9885b',
-    avatarUrl: './characters/morgane.png',
+    avatarUrl: './characters/morgane.png?v=241',
   },
 
   // ===================== NPCS =====================

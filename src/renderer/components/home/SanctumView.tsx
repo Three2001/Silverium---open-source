@@ -345,14 +345,14 @@ export function SanctumView() {
               <span className="inline-flex items-center gap-1.5 rounded-sm border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.14)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-bright)]">
                 <Sparkles className="h-3 w-3" />
                 {activeMode === 'safe'
-                  ? 'VANILLA SAFE'
+                  ? 'Vanilla'
                   : activeMode === 'xxmi-only'
-                    ? 'XXMI ONLY'
-                    : 'MODDED HYBRID'}
+                    ? 'XXMI Only'
+                    : 'Modded'}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-sm border border-white/12 bg-black/40 px-2.5 py-0.5 font-mono text-[10px] text-[#DCE3F2] backdrop-blur-sm">
                 <ShieldCheck className="h-3 w-3 text-[#5CC48A]" />
-                {pakReady ? 'PAK LOADER READY' : 'PAK LOADER STANDBY'}
+                {pakReady ? 'Mod Loader Ready' : 'Mod Loader Standby'}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-sm border border-white/10 bg-black/35 px-2.5 py-0.5 font-mono text-[10px] text-[#9BA3B5]">
                 <CalendarClock className="h-3 w-3 text-[var(--brass-accent)]" />
@@ -503,43 +503,51 @@ export function SanctumView() {
         <div className="flex justify-end lg:col-span-5">
           <div
             key={hero.id}
-            className="silvernia-glass silvernia-cut victorian-frame silvernia-tilt animate-enter relative w-full max-w-[376px] overflow-hidden"
+            className="silvernia-glass silvernia-cut victorian-frame silvernia-tilt animate-enter relative w-full max-w-[368px] overflow-hidden"
             style={{
               borderColor: `${hero.accentColor}58`,
               boxShadow: `0 24px 64px -22px rgba(0,0,0,0.92), 0 0 42px -18px ${hero.accentColor}90`,
             }}
           >
-            <div className="relative h-[348px] w-full sm:h-[378px]">
-              <img
-                src={hero.avatarUrl}
-                alt={locHero.name}
-                decoding="async"
-                className="h-full w-full object-cover object-top"
-              />
-              <div
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background: `linear-gradient(180deg, rgba(10,12,18,0.1) 0%, rgba(10,12,18,0.38) 50%, rgba(10,12,18,0.97) 100%)`,
-                }}
-              />
-
-              <div className="absolute left-3.5 right-3.5 top-3.5 flex items-center justify-between">
+            {/* Atmospheric header glow + crisp circular 160x160 portrait medallion */}
+            <div
+              className="relative flex flex-col items-center px-6 pb-5 pt-6 text-center"
+              style={{
+                background: `radial-gradient(ellipse 90% 65% at 50% 0%, ${hero.accentColor}38 0%, rgba(12,14,20,0.45) 68%, rgba(10,12,18,0.92) 100%)`,
+              }}
+            >
+              <div className="mb-4 flex w-full items-center justify-between">
                 <span
-                  className="rounded-sm px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#0D0E12]"
+                  className="rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#0D0E12]"
                   style={{ backgroundColor: heroAttr.color }}
                 >
                   {heroAttr.label}
                 </span>
-                <span className="rounded-sm bg-[#0D0E12]/78 px-2 py-0.5 font-mono text-[10px] text-[#ECEFF6] backdrop-blur-md">
-                  {hero.rarity}★ • {heroModsCount} MOD{heroModsCount === 1 ? '' : 'S'}
+                <span className="rounded-full border border-white/12 bg-[#0D0E12]/72 px-2.5 py-0.5 font-mono text-[10px] text-[#ECEFF6] backdrop-blur-md">
+                  {hero.rarity}★ • {heroModsCount} mod{heroModsCount === 1 ? '' : 's'}
                 </span>
               </div>
 
-              <div className="absolute inset-x-0 bottom-0 p-4">
-                <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9BA3B5]">
+              <div
+                className="relative h-32 w-32 shrink-0 rounded-full p-1"
+                style={{
+                  background: `linear-gradient(135deg, ${hero.accentColor}, rgba(255,255,255,0.22))`,
+                  boxShadow: `0 0 36px -8px ${hero.accentColor}bb`,
+                }}
+              >
+                <img
+                  src={hero.avatarUrl}
+                  alt={locHero.name}
+                  decoding="async"
+                  className="h-full w-full rounded-full bg-[#0b0e17] object-cover object-center"
+                />
+              </div>
+
+              <div className="mt-4 w-full">
+                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA3B5]">
                   {hero.faction}
                 </div>
-                <h2 className="font-display text-2xl font-bold leading-tight text-[#ECEFF6]">
+                <h2 className="mt-0.5 font-display text-2xl font-bold leading-tight text-[#ECEFF6]">
                   {locHero.name}
                 </h2>
                 <div className="mt-0.5 text-xs italic text-[var(--accent-bright)]/90">
@@ -547,7 +555,7 @@ export function SanctumView() {
                 </div>
                 <p className="mt-1 text-[11px] text-[#9BA3B5]">{hero.role}</p>
 
-                <div className="mt-3.5 flex items-center gap-2">
+                <div className="mt-4 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => openWardrobeForCharacter(hero.id)}
@@ -583,7 +591,7 @@ export function SanctumView() {
             type="button"
             onClick={handleSurpriseOperative}
             title={t('surpriseOperative')}
-            className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.1)] text-[var(--brass-accent)] transition hover:scale-105 hover:bg-[rgba(var(--accent-rgb),0.2)]"
+            className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)] transition hover:scale-105 hover:bg-[rgba(var(--accent-rgb),0.22)]"
           >
             <Shuffle className="h-4 w-4" />
           </button>
@@ -599,13 +607,14 @@ export function SanctumView() {
                   setSelectedHeroId(ch.id);
                 }}
                 title={`${cName} (${ch.attribute})`}
-                className={`group relative h-[50px] w-[50px] shrink-0 overflow-hidden rounded-lg border-2 transition-all duration-150 ${
+                className={`group relative h-[50px] w-[50px] shrink-0 overflow-hidden rounded-full border-2 bg-[#0b0e17] transition-all duration-150 ${
                   active
                     ? 'scale-105 shadow-lg'
-                    : 'border-white/10 opacity-75 hover:scale-[1.03] hover:opacity-100'
+                    : 'border-white/12 opacity-80 hover:scale-[1.04] hover:opacity-100'
                 }`}
                 style={{
                   borderColor: active ? ch.accentColor : undefined,
+                  boxShadow: active ? `0 0 18px -4px ${ch.accentColor}` : undefined,
                 }}
               >
                 <img
@@ -613,14 +622,8 @@ export function SanctumView() {
                   alt={cName}
                   loading="lazy"
                   decoding="async"
-                  className="h-full w-full object-cover object-top"
+                  className="h-full w-full scale-[1.08] object-cover object-center"
                 />
-                {active && (
-                  <span
-                    className="absolute inset-x-0 bottom-0 h-1"
-                    style={{ backgroundColor: ch.accentColor }}
-                  />
-                )}
               </button>
             );
           })}

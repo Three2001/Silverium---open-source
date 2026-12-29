@@ -23,6 +23,7 @@ function loadTsModule(relPath, extraPlugins = []) {
 
 const events = loadTsModule('src/shared/gameEvents.ts');
 const prog = loadTsModule('src/shared/progression.ts');
+const roster = loadTsModule('src/shared/roster.ts');
 
 test('computeCountdown and computeDailyResetCountdown calculate exact parts and reached state', () => {
   const now = Date.parse('2026-12-29T00:00:00Z');
@@ -146,6 +147,21 @@ test('All official sp-*.jpg art, links (@SilverPalace_EN), hero slides, backdrop
   for (const png of charPngs) {
     assert.ok(fs.statSync(path.join(charDir, png)).size > 5_000, `Character icon too small: ${png}`);
   }
+
+  for (const ch of roster.SILVER_PALACE_ROSTER.filter((c) => c.category === 'characters')) {
+    assert.ok(ch.avatarUrl, `Missing avatarUrl for ${ch.id}`);
+    const rel = ch.avatarUrl.replace(/^\.\//, '').replace(/\?.*$/, '');
+    assert.equal(fs.existsSync(path.join(publicDir, rel)), true, `Missing roster icon: ${rel}`);
+  }
+
+  // Verify corrected splash art labels (Alf & Cynthia II, Tinsley's Study)
+  for (const slide of events.HERO_SLIDES) {
+    assert.equal(/alf\s*(&|and)\s*tinsley/i.test(slide.caption), false, `Incorrect caption on ${slide.id}`);
+  }
+  assert.equal(events.HERO_SLIDES.find((s) => s.id === 'sp-alf-tinsley').caption, 'Alf and Cynthia II in the flower field');
+  assert.equal(events.HERO_SLIDES.find((s) => s.id === 'sp-scholar-study').caption, 'Tinsley reading beneath the astrolabe');
+  assert.equal(prog.MINDSCAPE_TIERS.find((t) => t.id === 'm3').title, 'Alf & Cynthia II');
+  assert.equal(prog.MINDSCAPE_TIERS.find((t) => t.id === 'm6').title, "Tinsley's Study");
 
   for (const slide of events.HERO_SLIDES) {
     const abs = path.join(publicDir, slide.imageUrl.replace(/^\.\//, ''));

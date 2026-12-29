@@ -2,6 +2,15 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.4.1 (2026-12-29)
+
+### Highlights
+
+- **Fixed Mods and Discover dropdown stacking.** Added `relative z-30` to the **Mods** and **Discover** header bars and elevated the Tools, Filter, Options, Language, and Launch dropdowns to `z-50` frosted glass so they never render behind mod cards.
+- **Fixed splash art credits.** Updated the meadow splash art label from Alf & Tinsley to **Alf & Cynthia II**, updated the study art to **Tinsley's Study**, and refreshed the grand staircase caption.
+- **Crisp circular portraits and icon cache-busting.** Switched the **Home** bottom dock and Featured Character card to clean circular portraits and appended `?v=241` to all 22 roster avatar URLs so updated official 2D icons display immediately after upgrades.
+- **Clearer, simpler UI wording.** Renamed navigation tabs and labels to plain English (**Home**, **Mods**, **Discover**, **Graphics**, **Rewards**, **Settings**, **Art Gallery**, **Customize**, **Quests**, **Presets**, **Random Character**, **Mod Loader Ready/Standby**) and shortened quest and milestone copy.
+
 ## v2.4.0 (2026-12-29)
 
 ### Highlights

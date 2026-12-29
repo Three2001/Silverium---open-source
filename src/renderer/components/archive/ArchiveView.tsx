@@ -37,9 +37,9 @@ import { useApp } from '../../state/AppContext';
 type ArchiveSubTab = 'cinema' | 'atelier' | 'commissions';
 
 const FRAME_STYLES: Array<{ id: UiFrameStyle; label: string; desc: string }> = [
-  { id: 'victorian', label: 'Victorian Filigree', desc: 'Ornate brass corner ticks & soft glass.' },
-  { id: 'chamfered', label: 'Chamfered Noir', desc: 'Angled high-contrast tactical dossier cuts.' },
-  { id: 'minimal', label: 'Minimal Glass', desc: 'Pure clean translucent slate panels.' },
+  { id: 'victorian', label: 'Classic', desc: 'Corner accents and soft glass.' },
+  { id: 'chamfered', label: 'Angled', desc: 'Sharp cut corners.' },
+  { id: 'minimal', label: 'Clean', desc: 'Simple rounded cards.' },
 ];
 
 export function ArchiveView() {
