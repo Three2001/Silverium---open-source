@@ -296,6 +296,12 @@ test('matchCharacterFromLivePieces resolves on-screen Alf and Feys meshes cleanl
   );
   assert.equal(feysInternal?.id, 'feys');
 
+  const rosy = roster.matchCharacterFromLivePieces('BP_Char_C_2', ['SK_RosyDefault_C_Body01'], []);
+  assert.equal(rosy?.id, 'red-rose');
+
+  const guna = roster.matchCharacterFromLivePieces('BP_Char_C_3', ['SK_GunaDefault_C_Body01'], []);
+  assert.equal(guna?.id, 'gucia');
+
   const unknown = roster.matchCharacterFromLivePieces('BP_Npc_Shopkeeper_C_0', ['SK_Barrel_01'], ['MI_Wood']);
   assert.equal(unknown, undefined);
 });

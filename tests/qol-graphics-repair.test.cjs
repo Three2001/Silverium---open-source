@@ -513,19 +513,34 @@ test('SHADER_PACK_SOURCES includes iMMERSE, Prod80, Glamarye, Fubax and keeps co
 });
 
 test('buildReshadeIni emits UE5 DX12 depth anti-flicker keys when enabled', () => {
-  const ini = gfx.buildReshadeIni(
+  const noirIni = gfx.buildReshadeIni(
     {
       ...gfx.DEFAULT_GRAPHICS_CONFIG,
       reshadeEnabled: true,
+      activePresetFile: 'Noir.ini',
       reshadeDepthAntiFlicker: true,
       reshadePerformanceMode: true,
     },
     ''
   );
-  assert.match(ini, /RESHADE_DEPTH_INPUT_IS_REVERSED=1/);
-  assert.match(ini, /^\[DEPTH\]$/m);
-  assert.match(ini, /^DepthCopyBeforeClears=0$/m);
-  assert.match(ini, /^PerformanceMode=1$/m);
+  assert.match(noirIni, /RESHADE_DEPTH_INPUT_IS_REVERSED=1/);
+  assert.match(noirIni, /^\[DEPTH\]$/m);
+  assert.match(noirIni, /^DepthCopyBeforeClears=0$/m);
+  assert.match(noirIni, /^PerformanceMode=1$/m);
+  assert.match(noirIni, /^DisabledAddons=Generic Depth$/m);
+
+  const immersiveIni = gfx.buildReshadeIni(
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      reshadeEnabled: true,
+      activePresetFile: 'Immersive.ini',
+      reshadeDepthAntiFlicker: true,
+      reshadePerformanceMode: true,
+    },
+    noirIni
+  );
+  assert.match(immersiveIni, /^DepthCopyBeforeClears=0$/m);
+  assert.match(immersiveIni, /^DisabledAddons=$/m);
 });
 
 test('buildOptiScalerIni writes RegionMask and dlss5-nvfp4 multipass keys', () => {

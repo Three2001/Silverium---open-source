@@ -39,6 +39,7 @@ import {
 import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
+import { ensureLiveReshadeIniSafe } from './graphicsEnhancer';
 import {
   buildEpicLaunchUri,
   discoverWindowsEpicSilverPalace,
@@ -2693,6 +2694,14 @@ export async function launchGame(target?: LaunchTarget): Promise<{
           ualRes.error ||
           'Could not deploy winmm.dll to Binaries\\Win64. Verify your game folder in Settings.',
       };
+    }
+  }
+
+  if (mode !== 'safe' && cfg.graphics?.reshadeEnabled) {
+    try {
+      await ensureLiveReshadeIniSafe(cfg);
+    } catch {
+      // non-fatal
     }
   }
 

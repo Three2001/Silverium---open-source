@@ -1225,7 +1225,7 @@ export function InGameOverlayApp({
               ) : livePiecesData && !livePiecesData.ok ? (
                 <div className="rounded-lg border border-[#E26D6D]/30 bg-[#E26D6D]/10 px-2.5 py-2 text-[10px] text-[#fda4af]">
                   {/unknown command/i.test(livePiecesData.error || '')
-                    ? 'Update SilveriumRuntime.asi to v2.3.2-studio to enable active-character outfit piece toggles.'
+                    ? 'Update SilveriumRuntime.asi to v2.4.0-studio to enable active-character outfit piece toggles.'
                     : livePiecesData.error || 'Could not scan active character pieces.'}
                 </div>
               ) : scanningPieces && !livePiecesData?.components?.length ? (

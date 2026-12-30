@@ -34,7 +34,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.3.2-studio";
+constexpr const char* kRuntimeVersion = "2.4.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
@@ -2143,6 +2143,8 @@ struct LiveRefreshEngine {
   uintptr_t ufnGetAttachParentActor = 0;
   uintptr_t ufnGetOwner = 0;
   uintptr_t ufnWasRecentlyRendered = 0;
+  uintptr_t ufnGetAnimInstance = 0;
+  uintptr_t ufnGetPostProcessInstance = 0;
 
   FnUObjectRename fnRename = nullptr;
   FnLoadPackage fnLoadPackage = nullptr;
@@ -2166,6 +2168,15 @@ std::map<uintptr_t, std::set<int32_t>> g_hiddenPieceSlots;
 std::set<uintptr_t> g_hiddenPieceComps;
 std::set<uintptr_t> g_lastScannedComps;
 uintptr_t g_cachedLocalPc = 0;
+
+FnProcessEvent g_origProcessEvent = nullptr;
+std::atomic<bool> g_processEventHooked{false};
+std::atomic<bool> g_hasActivePieceOverrides{false};
+std::mutex g_pieceOverrideMutex;
+constexpr size_t kMaxWatchedAnimInsts = 16;
+std::atomic<uintptr_t> g_watchedAnimInsts[kMaxWatchedAnimInsts]{};
+std::atomic<uintptr_t> g_watchedAnimComps[kMaxWatchedAnimInsts]{};
+thread_local bool t_inSilveriumPieceEnforce = false;
 std::map<uintptr_t, VanillaMeshMemo> g_compVanillaMesh;
 std::map<uintptr_t, uintptr_t> g_lateCheckComps;
 int g_lateCheckTicksLeft = 0;
@@ -2660,6 +2671,12 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
     g_liveEngine.ufnWasRecentlyRendered = findUFunction(
         L"/Script/Engine.PrimitiveComponent:WasRecentlyRendered",
         L"/Script/Engine.PrimitiveComponent.WasRecentlyRendered");
+    g_liveEngine.ufnGetAnimInstance = findUFunction(
+        L"/Script/Engine.SkeletalMeshComponent:GetAnimInstance",
+        L"/Script/Engine.SkeletalMeshComponent.GetAnimInstance");
+    g_liveEngine.ufnGetPostProcessInstance = findUFunction(
+        L"/Script/Engine.SkeletalMeshComponent:GetPostProcessInstance",
+        L"/Script/Engine.SkeletalMeshComponent.GetPostProcessInstance");
   }
 
   bool missingCoreObjs =
@@ -2719,6 +2736,9 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
             else if (objName == "SetSkinnedAssetAndUpdate" && !g_liveEngine.ufnSetSkinnedAssetAndUpdate) g_liveEngine.ufnSetSkinnedAssetAndUpdate = obj;
             else if (objName == "ShowMaterialSection" && !g_liveEngine.ufnShowMaterialSection) g_liveEngine.ufnShowMaterialSection = obj;
             else if (objName == "ShowAllMaterialSections" && !g_liveEngine.ufnShowAllMaterialSections) g_liveEngine.ufnShowAllMaterialSections = obj;
+          } else if (outerName == "SkeletalMeshComponent") {
+            if (objName == "GetAnimInstance" && !g_liveEngine.ufnGetAnimInstance) g_liveEngine.ufnGetAnimInstance = obj;
+            else if (objName == "GetPostProcessInstance" && !g_liveEngine.ufnGetPostProcessInstance) g_liveEngine.ufnGetPostProcessInstance = obj;
           } else if (outerName == "SceneComponent") {
             if (objName == "SetVisibility" && !g_liveEngine.ufnSetVisibility) g_liveEngine.ufnSetVisibility = obj;
             else if (objName == "IsVisible" && !g_liveEngine.ufnIsVisible) g_liveEngine.ufnIsVisible = obj;
@@ -2840,6 +2860,46 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
     outErr = oss.str();
     LogLine("[LiveRefresh] " + outErr);
     return false;
+  }
+
+  // Hook ProcessEvent so PostProcessAnimBlueprints (e.g. Alf_animbp_C) cannot undo user piece toggles.
+  if (!g_processEventHooked.load()) {
+    void ReapplyHiddenOverridesForComp(uintptr_t comp);
+    (void)MH_Initialize();
+    auto detour = +[](void* obj, void* ufunc, void* parms) -> void {
+      if (!g_origProcessEvent) return;
+      g_origProcessEvent(obj, ufunc, parms);
+      if (t_inSilveriumPieceEnforce ||
+          !g_hasActivePieceOverrides.load(std::memory_order_relaxed)) {
+        return;
+      }
+      const uintptr_t objPtr = reinterpret_cast<uintptr_t>(obj);
+      uintptr_t matchedComp = 0;
+      for (size_t i = 0; i < kMaxWatchedAnimInsts; ++i) {
+        const uintptr_t watched = g_watchedAnimInsts[i].load(std::memory_order_relaxed);
+        if (watched == 0) break;
+        if (watched == objPtr) {
+          matchedComp = g_watchedAnimComps[i].load(std::memory_order_relaxed);
+          break;
+        }
+      }
+      if (matchedComp != 0) {
+        t_inSilveriumPieceEnforce = true;
+        ReapplyHiddenOverridesForComp(matchedComp);
+        t_inSilveriumPieceEnforce = false;
+      }
+    };
+    if (MH_CreateHook(
+            reinterpret_cast<LPVOID>(pe),
+            reinterpret_cast<LPVOID>(detour),
+            reinterpret_cast<LPVOID*>(&g_origProcessEvent)) == MH_OK &&
+        MH_EnableHook(reinterpret_cast<LPVOID>(pe)) == MH_OK) {
+      g_processEventHooked.store(true);
+      LogLine("[PieceEnforcer] Hooked UObject::ProcessEvent for AnimBP override persistence.");
+    } else {
+      g_origProcessEvent = nullptr;
+      LogLine("[PieceEnforcer] Could not hook ProcessEvent (non-fatal).");
+    }
   }
 
   // Only use a direct setter for the verified layout. Other builds (including Epic)
@@ -3293,19 +3353,29 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       ++it;
     }
   }
-  for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
-    if (liveSkinnedSet.count(it->first) == 0) {
-      it = g_hiddenPieceSlots.erase(it);
-    } else {
-      ++it;
+  {
+    std::lock_guard<std::mutex> pLock(g_pieceOverrideMutex);
+    for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
+      if (liveSkinnedSet.count(it->first) == 0) {
+        it = g_hiddenPieceSlots.erase(it);
+      } else {
+        ++it;
+      }
     }
-  }
-  for (auto it = g_hiddenPieceComps.begin(); it != g_hiddenPieceComps.end();) {
-    if (liveSkinnedSet.count(*it) == 0) {
-      it = g_hiddenPieceComps.erase(it);
-    } else {
-      ++it;
+    for (auto it = g_hiddenPieceComps.begin(); it != g_hiddenPieceComps.end();) {
+      if (liveSkinnedSet.count(*it) == 0) {
+        it = g_hiddenPieceComps.erase(it);
+      } else {
+        ++it;
+      }
     }
+    for (size_t i = 0; i < kMaxWatchedAnimInsts; ++i) {
+      g_watchedAnimInsts[i].store(0, std::memory_order_relaxed);
+      g_watchedAnimComps[i].store(0, std::memory_order_relaxed);
+    }
+    g_hasActivePieceOverrides.store(
+        !g_hiddenPieceSlots.empty() || !g_hiddenPieceComps.empty(),
+        std::memory_order_release);
   }
   g_lastScannedComps.clear();
   g_cachedLocalPc = 0;
@@ -4063,9 +4133,9 @@ std::string FormatPieceLabel(const std::string& rawMatName) {
     if (low.size() > 7 && low.compare(low.size() - 7, 7, "default") == 0) return true;
     static const char* kChars[] = {
         "alf", "faessy", "feys", "fey", "ashley", "cinderella", "munin", "hugin",
-        "gratia", "tinsley", "firtho", "susan", "cynthia", "redrose", "cordelia",
-        "argos", "bentham", "kaboom", "skink", "gucia", "bunsen", "rex", "lorin",
-        "grimm", "morgane",
+        "gratia", "tinsley", "firtho", "susan", "cynthia", "redrose", "rosy",
+        "cordelia", "argos", "bentham", "kaboom", "skink", "gucia", "guna",
+        "bunsen", "rex", "rexhero", "lorin", "grimm", "morgane",
     };
     for (const char* name : kChars) {
       if (low == name) return true;
@@ -4170,16 +4240,148 @@ static bool IsNonOutfitMeshName(const std::string& lowerName) {
 
 static bool IsPlayableCharacterHint(const std::string& lowerText) {
   static const char* kHints[] = {
-      "alf", "cinderella", "ashley", "redrose", "red_rose", "cordelia",
+      "alf", "cinderella", "ashley", "redrose", "red_rose", "rosy", "cordelia",
       "gratia", "argos", "bentham", "firtho", "kaboom", "skink", "cynthia",
-      "tinsley", "gucia", "munin", "hugin", "faessy", "feys", "fey", "susan",
-      "bunsen", "rex", "lorin", "grimm", "morgane", "bp_char", "player",
-      "hero", "playable",
+      "tinsley", "gucia", "guna", "munin", "hugin", "faessy", "feys", "fey",
+      "susan", "bunsen", "rex", "rexhero", "lorin", "grimm", "morgane",
+      "bp_char", "player", "hero", "playable",
   };
   for (const char* h : kHints) {
     if (lowerText.find(h) != std::string::npos) return true;
   }
   return false;
+}
+
+static bool GetSkeletalMeshSlotName(
+    uintptr_t meshObj,
+    int32_t slot,
+    std::string& outName,
+    ProbeRegionCache* cache) {
+  outName.clear();
+  if (!g_liveEngine.verifiedSp54Profile || meshObj < 0x10000 || slot < 0) return false;
+  uintptr_t arrData = 0;
+  int32_t arrNum = 0, arrMax = 0;
+  if (!SafeCopyBytes(&arrData, meshObj + kSp54SkeletalMeshMaterialsOffset, sizeof(arrData), cache) ||
+      !SafeCopyBytes(&arrNum, meshObj + kSp54SkeletalMeshMaterialsOffset + 8, sizeof(arrNum), cache) ||
+      !SafeCopyBytes(&arrMax, meshObj + kSp54SkeletalMeshMaterialsOffset + 12, sizeof(arrMax), cache)) {
+    return false;
+  }
+  if (arrNum <= 0 || slot >= arrNum || arrNum > arrMax || arrMax > 256 ||
+      arrData < 0x10000 || (arrData & 7) != 0) {
+    return false;
+  }
+  uint32_t compIdx = 0;
+  if (!SafeCopyBytes(&compIdx, arrData + static_cast<size_t>(slot) * kSp54SkeletalMaterialStride + 0x08,
+                     sizeof(compIdx), cache)) {
+    return false;
+  }
+  char slotBuf[128]{};
+  if (!ResolveFNameFromPool(g_liveEngine.fnamePoolAddr, compIdx, slotBuf, sizeof(slotBuf), cache)) {
+    return false;
+  }
+  if (!slotBuf[0] || _stricmp(slotBuf, "None") == 0) return false;
+  outName = slotBuf;
+  return true;
+}
+
+void ReapplyHiddenOverridesForComp(uintptr_t comp) {
+  FnProcessEvent callFn = g_origProcessEvent;
+  if (!callFn || comp < 0x10000) return;
+
+  bool hideWhole = false;
+  std::vector<int32_t> slots;
+  {
+    std::unique_lock<std::mutex> lk(g_pieceOverrideMutex, std::try_to_lock);
+    if (!lk.owns_lock()) return;
+    hideWhole = g_hiddenPieceComps.count(comp) > 0;
+    auto it = g_hiddenPieceSlots.find(comp);
+    if (it != g_hiddenPieceSlots.end()) {
+      slots.assign(it->second.begin(), it->second.end());
+    }
+  }
+  if (!hideWhole && slots.empty()) return;
+
+  if (hideWhole && g_liveEngine.ufnSetVisibility) {
+    struct SetVisibilityParms {
+      uint8_t bNewVisibility = 0;
+      uint8_t bPropagateToChildren = 0;
+    } vp{0, 0};
+    uint32_t seh = 0;
+    SafeCallProcessEventSeh(callFn, reinterpret_cast<void*>(comp),
+                            reinterpret_cast<void*>(g_liveEngine.ufnSetVisibility), &vp, &seh);
+  }
+
+  if (!slots.empty() && g_liveEngine.ufnShowMaterialSection) {
+    struct ShowMaterialSectionParms {
+      int32_t materialId = 0;
+      int32_t sectionIndex = 0;
+      uint8_t bShow = 0;
+      uint8_t pad[3]{};
+      int32_t lodIndex = 0;
+    };
+    for (int32_t slot : slots) {
+      for (int32_t lod = 0; lod < 4; ++lod) {
+        ShowMaterialSectionParms spAll{slot, -1, 0, {0, 0, 0}, lod};
+        uint32_t seh = 0;
+        SafeCallProcessEventSeh(callFn, reinterpret_cast<void*>(comp),
+                                reinterpret_cast<void*>(g_liveEngine.ufnShowMaterialSection),
+                                &spAll, &seh);
+        ShowMaterialSectionParms spExact{slot, slot, 0, {0, 0, 0}, lod};
+        seh = 0;
+        SafeCallProcessEventSeh(callFn, reinterpret_cast<void*>(comp),
+                                reinterpret_cast<void*>(g_liveEngine.ufnShowMaterialSection),
+                                &spExact, &seh);
+      }
+    }
+  }
+}
+
+static void RefreshWatchedAnimInstancesLocked(ProbeRegionCache* cache) {
+  std::set<uintptr_t> activeComps;
+  for (const auto& kv : g_hiddenPieceSlots) activeComps.insert(kv.first);
+  for (uintptr_t c : g_hiddenPieceComps) activeComps.insert(c);
+
+  uintptr_t nextInsts[kMaxWatchedAnimInsts]{};
+  uintptr_t nextComps[kMaxWatchedAnimInsts]{};
+  size_t writeIdx = 0;
+
+  auto addWatch = [&](uintptr_t watched, uintptr_t comp) {
+    if (watched < 0x10000 || writeIdx >= kMaxWatchedAnimInsts) return;
+    for (size_t k = 0; k < writeIdx; ++k) {
+      if (nextInsts[k] == watched && nextComps[k] == comp) return;
+    }
+    nextInsts[writeIdx] = watched;
+    nextComps[writeIdx] = comp;
+    ++writeIdx;
+  };
+
+  auto CallReturnPtrFnLocal = [&](uintptr_t obj, uintptr_t ufn) -> uintptr_t {
+    if (!obj || !ufn) return 0;
+    FnProcessEvent pe = g_origProcessEvent ? g_origProcessEvent : GetObjectProcessEventFn(obj, cache);
+    if (!pe) return 0;
+    struct ReturnPtrParms { void* returnValue = nullptr; } parms{};
+    uint32_t seh = 0;
+    SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(obj),
+                            reinterpret_cast<void*>(ufn), &parms, &seh);
+    return (seh == 0) ? reinterpret_cast<uintptr_t>(parms.returnValue) : 0;
+  };
+
+  for (uintptr_t comp : activeComps) {
+    if (writeIdx >= kMaxWatchedAnimInsts) break;
+    uintptr_t ppInst = CallReturnPtrFnLocal(comp, g_liveEngine.ufnGetPostProcessInstance);
+    uintptr_t animInst = CallReturnPtrFnLocal(comp, g_liveEngine.ufnGetAnimInstance);
+    uintptr_t owner = CallReturnPtrFnLocal(comp, g_liveEngine.ufnGetOwner);
+    if (owner < 0x10000) SafeCopyBytes(&owner, comp + 0x20, sizeof(owner), cache);
+    addWatch(ppInst, comp);
+    addWatch(animInst, comp);
+    addWatch(owner, comp);
+  }
+
+  for (size_t i = 0; i < kMaxWatchedAnimInsts; ++i) {
+    g_watchedAnimInsts[i].store(nextInsts[i], std::memory_order_relaxed);
+    g_watchedAnimComps[i].store(nextComps[i], std::memory_order_relaxed);
+  }
+  g_hasActivePieceOverrides.store(!activeComps.empty(), std::memory_order_release);
 }
 
 static uintptr_t CallReturnPtrFn(uintptr_t obj, uintptr_t ufn, ProbeRegionCache* cache) {
@@ -4363,13 +4565,26 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
   g_cachedLocalPc = localPc;
 
   std::set<uintptr_t> liveSet(comps.begin(), comps.end());
-  for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
-    if (liveSet.count(it->first) == 0) it = g_hiddenPieceSlots.erase(it);
-    else ++it;
-  }
-  for (auto it = g_hiddenPieceComps.begin(); it != g_hiddenPieceComps.end();) {
-    if (liveSet.count(*it) == 0) it = g_hiddenPieceComps.erase(it);
-    else ++it;
+  {
+    std::lock_guard<std::mutex> pLock(g_pieceOverrideMutex);
+    bool changed = false;
+    for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
+      if (liveSet.count(it->first) == 0) {
+        it = g_hiddenPieceSlots.erase(it);
+        changed = true;
+      } else {
+        ++it;
+      }
+    }
+    for (auto it = g_hiddenPieceComps.begin(); it != g_hiddenPieceComps.end();) {
+      if (liveSet.count(*it) == 0) {
+        it = g_hiddenPieceComps.erase(it);
+        changed = true;
+      } else {
+        ++it;
+      }
+    }
+    if (changed) RefreshWatchedAnimInstancesLocked(&cache);
   }
 
   struct GetSkinnedAssetParms { void* returnValue = nullptr; };
@@ -4378,6 +4593,7 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
 
   struct CompInfo {
     uintptr_t comp = 0;
+    uintptr_t meshPtr = 0;
     uintptr_t ownerActor = 0;
     uintptr_t rootActor = 0;
     std::string compName;
@@ -4438,7 +4654,7 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
     const bool isPrimary = IsPrimaryCharacterMeshComp(comp, &cache);
 
     allInfos.push_back({
-        comp, ownerActor, rootActor, std::move(compName), std::move(meshName),
+        comp, meshPtr, ownerActor, rootActor, std::move(compName), std::move(meshName),
         std::move(actorName), nm.returnValue, isUserHidden, isVisible, recentlyRendered, isPrimary,
     });
   }
@@ -4551,10 +4767,15 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
       }
       const bool visible =
           hiddenIt == g_hiddenPieceSlots.end() || hiddenIt->second.count(slot) == 0;
+      std::string slotName;
+      std::string displayLabel =
+          GetSkeletalMeshSlotName(info.meshPtr, slot, slotName, &cache)
+              ? FormatPieceLabel(slotName)
+              : FormatPieceLabel(matName);
       piecesArr.push_back({
           {"slotIndex", slot},
           {"materialName", matName},
-          {"label", FormatPieceLabel(matName)},
+          {"label", displayLabel},
           {"visible", visible},
       });
     }
@@ -4661,8 +4882,12 @@ void ExecuteSetPieceDirect(PakOpRequest* req) {
       req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
       return;
     }
-    if (visible) g_hiddenPieceComps.erase(targetComp);
-    else g_hiddenPieceComps.insert(targetComp);
+    {
+      std::lock_guard<std::mutex> pLock(g_pieceOverrideMutex);
+      if (visible) g_hiddenPieceComps.erase(targetComp);
+      else g_hiddenPieceComps.insert(targetComp);
+      RefreshWatchedAnimInstancesLocked(&cache);
+    }
     req->ok = true;
     req->jsonResponse = json{{"ok", true}, {"visible", visible}}.dump();
     return;
@@ -4726,14 +4951,18 @@ void ExecuteSetPieceDirect(PakOpRequest* req) {
     return;
   }
 
-  if (visible) {
-    auto it = g_hiddenPieceSlots.find(targetComp);
-    if (it != g_hiddenPieceSlots.end()) {
-      it->second.erase(slotIndex);
-      if (it->second.empty()) g_hiddenPieceSlots.erase(it);
+  {
+    std::lock_guard<std::mutex> pLock(g_pieceOverrideMutex);
+    if (visible) {
+      auto it = g_hiddenPieceSlots.find(targetComp);
+      if (it != g_hiddenPieceSlots.end()) {
+        it->second.erase(slotIndex);
+        if (it->second.empty()) g_hiddenPieceSlots.erase(it);
+      }
+    } else {
+      g_hiddenPieceSlots[targetComp].insert(slotIndex);
     }
-  } else {
-    g_hiddenPieceSlots[targetComp].insert(slotIndex);
+    RefreshWatchedAnimInstancesLocked(&cache);
   }
 
   req->ok = true;
@@ -4799,12 +5028,15 @@ void ExecuteResetPiecesDirect(PakOpRequest* req) {
       }
     }
   }
-  g_hiddenPieceSlots.clear();
-
   if (g_liveEngine.ufnSetVisibility) {
-    for (uintptr_t comp : g_hiddenPieceComps) {
+    std::vector<uintptr_t> hiddenCompsCopy;
+    {
+      std::lock_guard<std::mutex> pLock(g_pieceOverrideMutex);
+      hiddenCompsCopy.assign(g_hiddenPieceComps.begin(), g_hiddenPieceComps.end());
+    }
+    for (uintptr_t comp : hiddenCompsCopy) {
       if (liveSet.count(comp) == 0) continue;
-      FnProcessEvent pe = GetObjectProcessEventFn(comp, &cache);
+      FnProcessEvent pe = g_origProcessEvent ? g_origProcessEvent : GetObjectProcessEventFn(comp, &cache);
       if (!pe) continue;
       SetVisibilityParms vp{1, 0};
       uint32_t seh = 0;
@@ -4813,7 +5045,13 @@ void ExecuteResetPiecesDirect(PakOpRequest* req) {
       if (seh == 0) ++restored;
     }
   }
-  g_hiddenPieceComps.clear();
+
+  {
+    std::lock_guard<std::mutex> pLock(g_pieceOverrideMutex);
+    g_hiddenPieceSlots.clear();
+    g_hiddenPieceComps.clear();
+    RefreshWatchedAnimInstancesLocked(&cache);
+  }
 
   req->ok = true;
   req->jsonResponse = json{{"ok", true}, {"restored", restored}}.dump();

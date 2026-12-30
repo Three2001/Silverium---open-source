@@ -28,6 +28,7 @@ import {
   removePathWithElevation,
   runElevatedPowerShell,
   saveConfig,
+  writeFileWithElevation,
 } from './storage';
 import {
   ensureUalLoaderDeployed,
@@ -1348,6 +1349,33 @@ export function buildOptiScalerIni(
 export interface BuildReshadeIniOptions {
   writePresetPath?: boolean;
   writeToggleKey?: boolean;
+  presetRequiresDepth?: boolean;
+}
+
+const DEPTH_TECHNIQUE_REGEX =
+  /(MXAO|SOLARIS|LAUNCHPAD|CinematicDOF|Depth|RTGI|Glamarye|DisplayDepth|SSR|Fog)/i;
+
+export function presetUsesDepthShaders(presetFileName: string, presetsDir?: string): boolean {
+  if (!presetFileName) return false;
+  const builtIn = BUILTIN_RESHADE_PRESETS.find(
+    (p) => p.fileName.toLowerCase() === presetFileName.toLowerCase()
+  );
+  if (builtIn) {
+    const techLine = builtIn.iniBody
+      .split(/\r?\n/)
+      .find((l) => /^\s*Techniques\s*=/i.test(l));
+    return Boolean(techLine && DEPTH_TECHNIQUE_REGEX.test(techLine));
+  }
+  try {
+    const dir = presetsDir || getPresetsVaultDir();
+    const p = path.join(dir, presetFileName);
+    if (!fs.existsSync(p)) return false;
+    const body = fs.readFileSync(p, 'utf-8');
+    const techLine = body.split(/\r?\n/).find((l) => /^\s*Techniques\s*=/i.test(l));
+    return Boolean(techLine && DEPTH_TECHNIQUE_REGEX.test(techLine));
+  } catch {
+    return false;
+  }
 }
 
 function readIniKeyValue(rawIni: string, sectionName: string, keyName: string): string | undefined {
@@ -1384,6 +1412,11 @@ export function buildReshadeIni(
         : '117';
   const antiFlicker = settings.reshadeDepthAntiFlicker !== false;
   const perfMode = settings.reshadePerformanceMode !== false;
+  const requiresDepth =
+    options?.presetRequiresDepth !== undefined
+      ? options.presetRequiresDepth
+      : presetUsesDepthShaders(settings.activePresetFile);
+  const disabledAddons = antiFlicker && !requiresDepth ? 'Generic Depth' : '';
   const ue5DepthDefs =
     'RESHADE_DEPTH_INPUT_IS_UPSIDE_DOWN=0,RESHADE_DEPTH_INPUT_IS_REVERSED=1,RESHADE_DEPTH_INPUT_IS_LOGARITHMIC=0';
 
@@ -1391,6 +1424,7 @@ export function buildReshadeIni(
     return [
       '[ADDON]',
       'AddonPath=.\\reshade-shaders\\Addons',
+      `DisabledAddons=${disabledAddons}`,
       '',
       '[GENERAL]',
       'EffectSearchPaths=.\\reshade-shaders\\Shaders\\**',
@@ -1450,6 +1484,7 @@ export function buildReshadeIni(
   const patches: Record<string, Record<string, string>> = {
     ADDON: {
       AddonPath: '.\\reshade-shaders\\Addons',
+      ...(antiFlicker ? { DisabledAddons: disabledAddons } : {}),
     },
     GENERAL: generalPatch,
     OVERLAY: {
@@ -2931,6 +2966,56 @@ function persistLiveGraphicsInisToVaultSync(
     persistLiveReshadeFilesSync(win64Dir, getPresetsVaultDir(), getReshadeVaultDir());
   } catch {
     // non-fatal best-effort settings persist-back
+  }
+}
+
+export async function ensureLiveReshadeIniSafe(
+  cfgInput?: SilveriumConfig
+): Promise<void> {
+  const cfg = cfgInput || loadConfig();
+  if ((cfg.moddingMode || 'hybrid') === 'safe' || !cfg.graphics?.reshadeEnabled) {
+    return;
+  }
+  const settings: GraphicsEnhancerConfig = {
+    ...DEFAULT_GRAPHICS_CONFIG,
+    ...(cfg.graphics || {}),
+  };
+  const wantsDisabled =
+    settings.reshadeDepthAntiFlicker !== false &&
+    !presetUsesDepthShaders(settings.activePresetFile)
+      ? 'Generic Depth'
+      : '';
+
+  const needsHeal = (raw: string): boolean => {
+    const dcbc = readIniKeyValue(raw, 'DEPTH', 'DepthCopyBeforeClears');
+    const disabled = readIniKeyValue(raw, 'ADDON', 'DisabledAddons') ?? '';
+    return dcbc === '1' || disabled.trim().toLowerCase() !== wantsDisabled.toLowerCase();
+  };
+
+  try {
+    const vaultIni = path.join(getReshadeVaultDir(), 'ReShade.ini');
+    if (fs.existsSync(vaultIni)) {
+      const raw = fs.readFileSync(vaultIni, 'utf-8');
+      if (needsHeal(raw)) {
+        fs.writeFileSync(vaultIni, buildReshadeIni(settings, raw), 'utf-8');
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+
+  try {
+    if (cfg.win64PluginsPath) {
+      const liveIni = path.join(cfg.win64PluginsPath, 'ReShade.ini');
+      if (fs.existsSync(liveIni)) {
+        const raw = fs.readFileSync(liveIni, 'utf-8');
+        if (needsHeal(raw)) {
+          await writeFileWithElevation(liveIni, buildReshadeIni(settings, raw));
+        }
+      }
+    }
+  } catch {
+    // non-fatal
   }
 }
 
