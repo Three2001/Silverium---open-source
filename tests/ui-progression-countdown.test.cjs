@@ -280,3 +280,12 @@ test('GitHub art submission template exists and ARTIST_SUBMISSION_URL links to i
   const yaml = fs.readFileSync(templatePath, 'utf-8');
   assert.ok(yaml.includes('art-submission'));
 });
+
+test('matchCharacterFromLivePieces resolves on-screen Alf and Feys meshes cleanly', () => {
+  const alf = roster.matchCharacterFromLivePieces('BP_PlayerChar_C_0', ['SK_AlfDefault_C_Body01'], ['MI_Alf_Dress_01']);
+  assert.equal(alf?.id, 'alf');
+  const feys = roster.matchCharacterFromLivePieces('BP_Char_Feys_C_1', ['SK_Feys_Body'], ['MI_Fey_Coat']);
+  assert.equal(feys?.id, 'feys');
+  const unknown = roster.matchCharacterFromLivePieces('BP_Npc_Shopkeeper_C_0', ['SK_Barrel_01'], ['MI_Wood']);
+  assert.equal(unknown, undefined);
+});

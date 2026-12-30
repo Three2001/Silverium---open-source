@@ -267,14 +267,20 @@ export interface LivePieceInfo {
 
 export interface LiveCharacterComponentPieces {
   compId: string;
+  compName?: string;
   meshName: string;
   actorName: string;
+  visible?: boolean;
   pieces: LivePieceInfo[];
 }
 
 export interface LiveCharacterPiecesResult {
   ok: boolean;
+  runtimeVersion?: string;
   canToggleSections?: boolean;
+  canToggleMeshes?: boolean;
+  activeActorName?: string;
+  detectionSource?: string;
   components: LiveCharacterComponentPieces[];
   error?: string;
 }

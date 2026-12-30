@@ -24,7 +24,7 @@ import type {
   ModItem,
   ModToggleAction,
 } from '../../../shared/types';
-import { ATTRIBUTE_META } from '../../../shared/roster';
+import { ATTRIBUTE_META, matchCharacterFromLivePieces } from '../../../shared/roster';
 import { useApp } from '../../state/AppContext';
 
 interface InGameOverlayAppProps {
@@ -112,28 +112,59 @@ export function InGameOverlayApp({
   const [scanningPieces, setScanningPieces] = useState(false);
   const [busyPieceKey, setBusyPieceKey] = useState<string | null>(null);
 
-  const scanLivePieces = async () => {
+  const scanLivePieces = async (options?: { silent?: boolean }) => {
     if (!window.silverium?.listLiveCharacterPieces) return;
-    setScanningPieces(true);
+    if (!options?.silent) setScanningPieces(true);
     try {
       const res = await window.silverium.listLiveCharacterPieces();
       setLivePiecesData(res);
     } catch (err) {
-      setLivePiecesData({
-        ok: false,
-        components: [],
-        error: err instanceof Error ? err.message : String(err),
-      });
+      if (!options?.silent) {
+        setLivePiecesData({
+          ok: false,
+          components: [],
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     } finally {
-      setScanningPieces(false);
+      if (!options?.silent) setScanningPieces(false);
     }
   };
 
   useEffect(() => {
-    if (tab === 'toggles' && gameStatus.running) {
-      void scanLivePieces();
-    }
-  }, [tab, gameStatus.running]);
+    if (tab !== 'toggles' || !gameStatus.running) return;
+    void scanLivePieces();
+    const id = window.setInterval(() => {
+      if (busyPieceKey === null) {
+        void scanLivePieces({ silent: true });
+      }
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [tab, gameStatus.running, busyPieceKey]);
+
+  const activeLiveChar = useMemo(() => {
+    if (!livePiecesData?.ok || !livePiecesData.components?.length) return undefined;
+    const meshNames = livePiecesData.components.map((c) => c.meshName);
+    const matNames = livePiecesData.components.flatMap((c) =>
+      c.pieces.map((p) => p.materialName)
+    );
+    return matchCharacterFromLivePieces(
+      livePiecesData.activeActorName,
+      meshNames,
+      matNames,
+      characters
+    );
+  }, [livePiecesData, characters]);
+
+  const formatMeshDisplayName = (rawMeshName: string) => {
+    const cleaned = rawMeshName
+      .replace(/^SK_/i, '')
+      .replace(/Default_C_/i, ' ')
+      .replace(/_/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned || rawMeshName;
+  };
 
   const handleToggleLivePiece = async (compId: string, slotIndex: number, nextVisible: boolean) => {
     const key = `${compId}:${slotIndex}`;
@@ -146,12 +177,14 @@ export function InGameOverlayApp({
             components: curr.components.map((c) =>
               c.compId !== compId
                 ? c
-                : {
-                    ...c,
-                    pieces: c.pieces.map((p) =>
-                      p.slotIndex === slotIndex ? { ...p, visible: nextVisible } : p
-                    ),
-                  }
+                : slotIndex === -1
+                  ? { ...c, visible: nextVisible }
+                  : {
+                      ...c,
+                      pieces: c.pieces.map((p) =>
+                        p.slotIndex === slotIndex ? { ...p, visible: nextVisible } : p
+                      ),
+                    }
             ),
           }
         : curr
@@ -1121,18 +1154,37 @@ export function InGameOverlayApp({
           )
         ) : (
           <>
-            {/* Universal Live Outfit Pieces (Runtime ShowMaterialSection) */}
+            {/* Universal Live Outfit Pieces (Scoped to Active On-Screen Playable Character) */}
             <div className="space-y-2.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.34)] bg-[var(--bg-surface)]/96 p-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  {activeLiveChar ? (
+                    renderCharAvatar(activeLiveChar, 'h-7 w-7')
+                  ) : (
                     <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--brass-accent)]" />
-                    <span className="truncate text-[12px] font-semibold text-[#ECEFF6]">
-                      Live Outfit Pieces (Universal)
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-[#9BA3B5]">
-                    Toggle character material pieces directly without creator hotkeys.
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[12px] font-semibold text-[#ECEFF6]">
+                        {activeLiveChar
+                          ? `${localizeChar(activeLiveChar).name} • On Screen`
+                          : 'On-Screen Outfit Pieces'}
+                      </span>
+                      {activeLiveChar && (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor:
+                              ATTRIBUTE_META[activeLiveChar.attribute]?.color || 'var(--brass-accent)',
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-[#9BA3B5]">
+                      {livePiecesData?.ok && livePiecesData.components.length > 0
+                        ? `Auto-tracks your active character (${livePiecesData.components.length} mesh${livePiecesData.components.length === 1 ? '' : 'es'})`
+                        : 'Only shows the playable character currently on screen and their mod meshes.'}
+                    </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -1143,13 +1195,13 @@ export function InGameOverlayApp({
                     className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12] px-2 py-1 text-[10px] font-medium text-[#DCE3F2] transition hover:border-[rgba(var(--accent-rgb),0.5)] hover:text-[var(--accent-bright)] disabled:opacity-45"
                   >
                     <RefreshCw className={`h-2.5 w-2.5 ${scanningPieces ? 'animate-spin text-[var(--brass-accent)]' : ''}`} />
-                    <span>Scan Pieces</span>
+                    <span>Scan</span>
                   </button>
                   <button
                     type="button"
                     disabled={busyPieceKey !== null || !gameStatus.running}
                     onClick={() => void handleResetLivePieces()}
-                    title="Show all hidden outfit pieces"
+                    title="Show all hidden outfit pieces and meshes"
                     className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12] px-2 py-1 text-[10px] font-medium text-[#9BA3B5] transition hover:border-[#5CC48A]/50 hover:text-[#9ef0c0] disabled:opacity-45"
                   >
                     <RotateCcw className="h-2.5 w-2.5" />
@@ -1160,68 +1212,90 @@ export function InGameOverlayApp({
 
               {!gameStatus.running ? (
                 <div className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/70 px-2.5 py-2 text-[10px] text-[#9BA3B5]">
-                  Launch Silver Palace to scan live character outfit pieces.
+                  Launch Silver Palace to auto-detect your active character's outfit pieces.
                 </div>
               ) : livePiecesData && !livePiecesData.ok ? (
                 <div className="rounded-lg border border-[#E26D6D]/30 bg-[#E26D6D]/10 px-2.5 py-2 text-[10px] text-[#fda4af]">
                   {/unknown command/i.test(livePiecesData.error || '')
-                    ? 'Update SilveriumRuntime.asi to v2.3.0-studio to enable universal outfit piece toggles.'
-                    : livePiecesData.error || 'Could not scan live character pieces.'}
+                    ? 'Update SilveriumRuntime.asi to v2.3.1-studio to enable active-character outfit piece toggles.'
+                    : livePiecesData.error || 'Could not scan active character pieces.'}
                 </div>
               ) : scanningPieces && !livePiecesData?.components?.length ? (
                 <div className="flex items-center gap-2 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/70 px-2.5 py-2 text-[10px] text-[#9BA3B5]">
                   <Loader2 className="h-3 w-3 animate-spin text-[var(--brass-accent)]" />
-                  <span>Scanning active character meshes...</span>
+                  <span>Detecting on-screen character...</span>
                 </div>
               ) : (livePiecesData?.components?.length ?? 0) === 0 ? (
                 <div className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/70 px-2.5 py-2 text-[10px] text-[#9BA3B5]">
-                  No character mesh pieces loaded yet. Click <span className="text-[var(--brass-accent)]">Scan Pieces</span> while in-game.
+                  No active character meshes found yet. Enter gameplay or the character screen and click <span className="text-[var(--brass-accent)]">Scan</span>.
                 </div>
               ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
-                  {livePiecesData!.components!.map((comp) => (
-                    <div
-                      key={comp.compId}
-                      className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/65 p-2 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[10px]">
-                        <span className="truncate font-semibold text-[#DCE3F2]">
-                          {comp.meshName}
-                        </span>
-                        <span className="shrink-0 truncate max-w-[120px] font-mono text-[9px] text-[#9BA3B5]">
-                          {comp.actorName}
-                        </span>
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                  {livePiecesData!.components!.map((comp) => {
+                    const meshVisible = comp.visible !== false;
+                    const meshKey = `${comp.compId}:-1`;
+                    const isBusyMesh = busyPieceKey === meshKey || busyPieceKey === 'reset';
+                    return (
+                      <div
+                        key={comp.compId}
+                        className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/65 p-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span
+                            title={`${comp.meshName}${comp.compName ? ` • ${comp.compName}` : ''}`}
+                            className={`truncate font-semibold ${
+                              meshVisible ? 'text-[#DCE3F2]' : 'text-[#7D8598] line-through'
+                            }`}
+                          >
+                            {formatMeshDisplayName(comp.meshName)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isBusyMesh}
+                            onClick={() =>
+                              void handleToggleLivePiece(comp.compId, -1, !meshVisible)
+                            }
+                            title={meshVisible ? 'Hide entire mesh' : 'Show entire mesh'}
+                            className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold transition disabled:opacity-50 ${
+                              meshVisible
+                                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.22)]'
+                                : 'border-[rgba(215,224,242,0.16)] bg-[#14161E] text-[#7D8598] hover:text-[#ECEFF6]'
+                            }`}
+                          >
+                            {meshVisible ? 'Shown' : 'Hidden'}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {comp.pieces.map((piece) => {
+                            const pKey = `${comp.compId}:${piece.slotIndex}`;
+                            const isBusyPiece = busyPieceKey === pKey || busyPieceKey === 'reset';
+                            return (
+                              <button
+                                key={pKey}
+                                type="button"
+                                disabled={isBusyPiece || !meshVisible}
+                                title={`${piece.materialName} (slot ${piece.slotIndex})`}
+                                onClick={() =>
+                                  void handleToggleLivePiece(
+                                    comp.compId,
+                                    piece.slotIndex,
+                                    !piece.visible
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition disabled:opacity-45 ${
+                                  piece.visible
+                                    ? 'border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.24)]'
+                                    : 'border-[rgba(215,224,242,0.12)] bg-[#14161E] text-[#7D8598] line-through hover:border-[rgba(215,224,242,0.28)] hover:text-[#ECEFF6]'
+                                }`}
+                              >
+                                <span>{piece.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {comp.pieces.map((piece) => {
-                          const pKey = `${comp.compId}:${piece.slotIndex}`;
-                          const isBusyPiece = busyPieceKey === pKey || busyPieceKey === 'reset';
-                          return (
-                            <button
-                              key={pKey}
-                              type="button"
-                              disabled={isBusyPiece}
-                              title={`${piece.materialName} (slot ${piece.slotIndex})`}
-                              onClick={() =>
-                                void handleToggleLivePiece(
-                                  comp.compId,
-                                  piece.slotIndex,
-                                  !piece.visible
-                                )
-                              }
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition disabled:opacity-50 ${
-                                piece.visible
-                                  ? 'border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.24)]'
-                                  : 'border-[rgba(215,224,242,0.12)] bg-[#14161E] text-[#7D8598] line-through hover:border-[rgba(215,224,242,0.28)] hover:text-[#ECEFF6]'
-                              }`}
-                            >
-                              <span>{piece.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

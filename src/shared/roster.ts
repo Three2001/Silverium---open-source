@@ -572,3 +572,44 @@ export function getFullRoster(customCharacters: CharacterDef[] = []): CharacterD
   }
   return merged;
 }
+
+export function matchCharacterFromLivePieces(
+  activeActorName: string | undefined,
+  meshNames: string[],
+  materialNames: string[] = [],
+  roster: CharacterDef[] = SILVER_PALACE_ROSTER
+): CharacterDef | undefined {
+  const haystack = [activeActorName || '', ...meshNames, ...materialNames]
+    .join(' ')
+    .toLowerCase();
+  if (!haystack.trim()) return undefined;
+
+  const playable = roster.filter((c) => c.category === 'characters');
+  let bestChar: CharacterDef | undefined;
+  let bestScore = 0;
+
+  for (const ch of playable) {
+    const tokens = new Set<string>([
+      ch.id.replace(/-/g, ''),
+      ch.id.replace(/-/g, '_'),
+      ...ch.aliases.map((a) => a.toLowerCase().trim()),
+    ]);
+    let score = 0;
+    for (const tok of tokens) {
+      if (!tok || tok.length < 3) continue;
+      // Match whole token or UE camelCase / underscore boundary (e.g. SK_AlfDefault_C_Body01)
+      const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`(^|[^a-z])${escaped}($|[^a-z]|default)`, 'i').test(haystack)) {
+        score = Math.max(score, tok.length + 10);
+      } else if (haystack.includes(tok)) {
+        score = Math.max(score, tok.length);
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestChar = ch;
+    }
+  }
+
+  return bestScore > 0 ? bestChar : undefined;
+}
