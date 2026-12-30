@@ -2177,6 +2177,7 @@ constexpr size_t kMaxWatchedAnimInsts = 16;
 std::atomic<uintptr_t> g_watchedAnimInsts[kMaxWatchedAnimInsts]{};
 std::atomic<uintptr_t> g_watchedAnimComps[kMaxWatchedAnimInsts]{};
 thread_local bool t_inSilveriumPieceEnforce = false;
+void ReapplyHiddenOverridesForComp(uintptr_t comp);
 std::map<uintptr_t, VanillaMeshMemo> g_compVanillaMesh;
 std::map<uintptr_t, uintptr_t> g_lateCheckComps;
 int g_lateCheckTicksLeft = 0;
@@ -2864,7 +2865,6 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
 
   // Hook ProcessEvent so PostProcessAnimBlueprints (e.g. Alf_animbp_C) cannot undo user piece toggles.
   if (!g_processEventHooked.load()) {
-    void ReapplyHiddenOverridesForComp(uintptr_t comp);
     (void)MH_Initialize();
     auto detour = +[](void* obj, void* ufunc, void* parms) -> void {
       if (!g_origProcessEvent) return;
