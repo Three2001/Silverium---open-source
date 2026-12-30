@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  LiveCharacterPiecesResult,
   ModdingMode,
   ModInspectionData,
   ModItem,
@@ -58,7 +59,7 @@ function getFormatLabel(format: ModItem['format']): { label: string; cls: string
     case 'ue5-pak':
       return { label: 'PAK', cls: 'border-[#6ec8f5]/35 bg-[#6ec8f5]/10 text-[#93ddfd]' };
     case 'xxmi':
-      return { label: 'XXMI', cls: 'border-[#D4AF6A]/35 bg-[#D4AF6A]/10 text-[#f3d999]' };
+      return { label: 'XXMI', cls: 'border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.1)] text-[var(--accent-bright)]' };
     case 'win64-asi':
       return { label: 'ASI', cls: 'border-[#E26D6D]/35 bg-[#E26D6D]/10 text-[#fda4af]' };
     default:
@@ -107,6 +108,88 @@ export function InGameOverlayApp({
   const [draftLabel, setDraftLabel] = useState('');
   const [draftKey, setDraftKey] = useState('');
   const [editingOverride, setEditingOverride] = useState<string | null>(null);
+  const [livePiecesData, setLivePiecesData] = useState<LiveCharacterPiecesResult | null>(null);
+  const [scanningPieces, setScanningPieces] = useState(false);
+  const [busyPieceKey, setBusyPieceKey] = useState<string | null>(null);
+
+  const scanLivePieces = async () => {
+    if (!window.silverium?.listLiveCharacterPieces) return;
+    setScanningPieces(true);
+    try {
+      const res = await window.silverium.listLiveCharacterPieces();
+      setLivePiecesData(res);
+    } catch (err) {
+      setLivePiecesData({
+        ok: false,
+        components: [],
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setScanningPieces(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'toggles' && gameStatus.running) {
+      void scanLivePieces();
+    }
+  }, [tab, gameStatus.running]);
+
+  const handleToggleLivePiece = async (compId: string, slotIndex: number, nextVisible: boolean) => {
+    const key = `${compId}:${slotIndex}`;
+    setBusyPieceKey(key);
+    const prev = livePiecesData;
+    setLivePiecesData((curr) =>
+      curr?.components
+        ? {
+            ...curr,
+            components: curr.components.map((c) =>
+              c.compId !== compId
+                ? c
+                : {
+                    ...c,
+                    pieces: c.pieces.map((p) =>
+                      p.slotIndex === slotIndex ? { ...p, visible: nextVisible } : p
+                    ),
+                  }
+            ),
+          }
+        : curr
+    );
+    try {
+      const res = await window.silverium.setLiveCharacterPiece({
+        compId,
+        slotIndex,
+        visible: nextVisible,
+      });
+      if (!res?.ok) {
+        setLivePiecesData(prev);
+        notify(res?.error || 'Could not toggle outfit piece.', 'warning');
+      }
+    } catch (err) {
+      setLivePiecesData(prev);
+      notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusyPieceKey(null);
+    }
+  };
+
+  const handleResetLivePieces = async () => {
+    setBusyPieceKey('reset');
+    try {
+      const res = await window.silverium.resetLiveCharacterPieces();
+      if (!res?.ok) {
+        notify(res?.error || 'Could not restore pieces.', 'warning');
+      } else {
+        notify(`Restored ${res.restored ?? 0} piece(s).`, 'success');
+      }
+      await scanLivePieces();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusyPieceKey(null);
+    }
+  };
 
   const charDropdownRef = useRef<HTMLDivElement>(null);
   const opacityPopoverRef = useRef<HTMLDivElement>(null);
@@ -423,7 +506,7 @@ export function InGameOverlayApp({
     if (!char) {
       return (
         <span
-          className={`flex ${size} shrink-0 items-center justify-center rounded-full border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 text-[#D4AF6A]`}
+          className={`flex ${size} shrink-0 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--brass-accent)]`}
         >
           <Layers className="h-3 w-3" />
         </span>
@@ -460,7 +543,7 @@ export function InGameOverlayApp({
 
   const hudCard = (
     <div
-      className="victorian-frame flex h-full w-full flex-col overflow-hidden rounded-[14px] border border-[rgba(212,175,106,0.34)] text-[#ECEFF6] shadow-[0_24px_56px_-14px_rgba(0,0,0,0.92)] backdrop-blur-xl"
+      className="victorian-frame flex h-full w-full flex-col overflow-hidden rounded-[14px] border border-[rgba(var(--accent-rgb),0.34)] text-[#ECEFF6] shadow-[0_24px_56px_-14px_rgba(0,0,0,0.92)] backdrop-blur-xl"
       style={{
         backgroundColor: `rgba(13, 14, 18, ${opacity.toFixed(2)})`,
       }}
@@ -468,7 +551,7 @@ export function InGameOverlayApp({
       {/* Header matching TitleBar.tsx */}
       <div className="drag-region flex items-center justify-between gap-2 border-b border-[rgba(215,224,242,0.08)] bg-[#111318]/92 px-3.5 py-2.5 select-none">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#D4AF6A]/45 bg-[#161820]">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb),0.45)] bg-[var(--bg-surface)]">
             <img
               src="./icon.png"
               alt="Silverium"
@@ -480,7 +563,7 @@ export function InGameOverlayApp({
               <span className="truncate font-display text-[12px] font-semibold tracking-[0.12em] text-[#ECEFF6]">
                 SILVERIUM
               </span>
-              <span className="rounded border border-[rgba(212,175,106,0.35)] bg-[#D4AF6A]/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#D4AF6A]">
+              <span className="rounded border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.12)] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[var(--brass-accent)]">
                 {hotkeyLabel}
               </span>
             </div>
@@ -511,7 +594,7 @@ export function InGameOverlayApp({
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-45 ${
               activeMode === 'safe'
                 ? 'border-[#5CC48A]/55 bg-[#5CC48A]/18 text-[#9ef0c0] hover:bg-[#5CC48A]/26'
-                : 'border-[rgba(215,224,242,0.12)] bg-[#161820] text-[#9BA3B5] hover:border-[#5CC48A]/45 hover:text-[#9ef0c0]'
+                : 'border-[rgba(215,224,242,0.12)] bg-[var(--bg-surface)] text-[#9BA3B5] hover:border-[#5CC48A]/45 hover:text-[#9ef0c0]'
             }`}
           >
             {busyShield ? (
@@ -535,17 +618,17 @@ export function InGameOverlayApp({
               title="Overlay Opacity"
               className={`rounded-lg border p-1.5 transition ${
                 opacityOpen
-                  ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/15 text-[#f3d999]'
+                  ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                   : 'border-transparent text-[#9BA3B5] hover:bg-white/[0.06] hover:text-[#ECEFF6]'
               }`}
             >
               <Sliders className="h-3.5 w-3.5" />
             </button>
             {opacityOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-44 rounded-[10px] border border-[rgba(212,175,106,0.34)] bg-[#161820] p-3 shadow-2xl">
+              <div className="absolute right-0 top-full z-40 mt-2 w-44 rounded-[10px] border border-[rgba(var(--accent-rgb),0.34)] bg-[var(--bg-surface)] p-3 shadow-2xl">
                 <div className="mb-1.5 flex items-center justify-between text-[10px]">
                   <span className="font-semibold text-[#9BA3B5]">Opacity</span>
-                  <span className="font-mono text-[#D4AF6A]">{Math.round(opacity * 100)}%</span>
+                  <span className="font-mono text-[var(--brass-accent)]">{Math.round(opacity * 100)}%</span>
                 </div>
                 <input
                   type="range"
@@ -556,7 +639,7 @@ export function InGameOverlayApp({
                   onChange={(e) => setOpacity(parseFloat(e.target.value))}
                   onMouseUp={() => void updateConfig({ overlayOpacity: opacity })}
                   onTouchEnd={() => void updateConfig({ overlayOpacity: opacity })}
-                  className="h-1 w-full cursor-pointer accent-[#D4AF6A]"
+                  className="h-1 w-full cursor-pointer accent-[var(--brass-accent)]"
                 />
               </div>
             )}
@@ -598,7 +681,7 @@ export function InGameOverlayApp({
             onClick={() => setTab('mods')}
             className={`rounded-[8px] border py-1.5 text-[11px] font-semibold transition ${
               tab === 'mods'
-                ? 'border-[#D4AF6A]/40 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:text-[#ECEFF6]'
             }`}
           >
@@ -609,7 +692,7 @@ export function InGameOverlayApp({
             onClick={() => setTab('toggles')}
             className={`rounded-[8px] border py-1.5 text-[11px] font-semibold transition ${
               tab === 'toggles'
-                ? 'border-[#D4AF6A]/40 bg-[#D4AF6A]/15 text-[#f3d999]'
+                ? 'border-[rgba(var(--accent-rgb),0.4)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                 : 'border-transparent text-[#9BA3B5] hover:text-[#ECEFF6]'
             }`}
           >
@@ -625,7 +708,7 @@ export function InGameOverlayApp({
               onClick={() => setCharMenuOpen((v) => !v)}
               className={`flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-[#0D0E12] px-2.5 text-xs transition ${
                 charMenuOpen
-                  ? 'border-[#D4AF6A]/55 text-[#ECEFF6]'
+                  ? 'border-[rgba(var(--accent-rgb),0.55)] text-[#ECEFF6]'
                   : 'border-[rgba(215,224,242,0.1)] text-[#ECEFF6] hover:border-[rgba(215,224,242,0.2)]'
               }`}
             >
@@ -647,14 +730,14 @@ export function InGameOverlayApp({
                 </span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 text-[#9BA3B5] transition-transform ${
-                    charMenuOpen ? 'rotate-180 text-[#D4AF6A]' : ''
+                    charMenuOpen ? 'rotate-180 text-[var(--brass-accent)]' : ''
                   }`}
                 />
               </span>
             </button>
 
             {charMenuOpen && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-[12px] border border-[rgba(212,175,106,0.34)] bg-[#161820] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.88)]">
+              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-[12px] border border-[rgba(var(--accent-rgb),0.34)] bg-[var(--bg-surface)] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.88)]">
                 <button
                   type="button"
                   onClick={() => {
@@ -663,7 +746,7 @@ export function InGameOverlayApp({
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
                     selectedCharId === 'all'
-                      ? 'bg-[#D4AF6A]/15 text-[#f3d999]'
+                      ? 'bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                       : 'text-[#ECEFF6] hover:bg-white/[0.05]'
                   }`}
                 >
@@ -675,7 +758,7 @@ export function InGameOverlayApp({
                     <span className="font-mono text-[10px] text-[#9BA3B5]">
                       {activeCount}/{mods.length}
                     </span>
-                    {selectedCharId === 'all' && <Check className="h-3.5 w-3.5 text-[#D4AF6A]" />}
+                    {selectedCharId === 'all' && <Check className="h-3.5 w-3.5 text-[var(--brass-accent)]" />}
                   </span>
                 </button>
 
@@ -688,7 +771,7 @@ export function InGameOverlayApp({
                     }}
                     className={`mt-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
                       selectedCharId === 'unassigned'
-                        ? 'bg-[#D4AF6A]/15 text-[#f3d999]'
+                        ? 'bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                         : 'text-[#ECEFF6] hover:bg-white/[0.05]'
                     }`}
                   >
@@ -703,7 +786,7 @@ export function InGameOverlayApp({
                         {unassignedStats.active}/{unassignedStats.total}
                       </span>
                       {selectedCharId === 'unassigned' && (
-                        <Check className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                        <Check className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                       )}
                     </span>
                   </button>
@@ -726,7 +809,7 @@ export function InGameOverlayApp({
                       }}
                       className={`mt-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
                         isSel
-                          ? 'bg-[#D4AF6A]/15 text-[#f3d999]'
+                          ? 'bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
                           : 'text-[#ECEFF6] hover:bg-white/[0.05]'
                       }`}
                     >
@@ -741,7 +824,7 @@ export function InGameOverlayApp({
                         <span className="font-mono text-[10px] text-[#9BA3B5]">
                           {st.active}/{st.total}
                         </span>
-                        {isSel && <Check className="h-3.5 w-3.5 text-[#D4AF6A]" />}
+                        {isSel && <Check className="h-3.5 w-3.5 text-[var(--brass-accent)]" />}
                       </span>
                     </button>
                   );
@@ -757,7 +840,7 @@ export function InGameOverlayApp({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search..."
-              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] pl-6 pr-6 text-[11px] text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[#D4AF6A]/55"
+              className="h-8 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] pl-6 pr-6 text-[11px] text-[#ECEFF6] outline-none placeholder:text-[#5E6576] focus:border-[rgba(var(--accent-rgb),0.55)]"
             />
             {searchQuery && (
               <button
@@ -776,8 +859,8 @@ export function InGameOverlayApp({
       <div className="flex-1 space-y-2 overflow-y-auto bg-[#0D0E12]/35 p-3">
         {tab === 'mods' ? (
           filteredMods.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[rgba(212,175,106,0.28)] bg-[#14161E]/70 px-4 py-12 text-center">
-              <Sparkles className="h-6 w-6 text-[#D4AF6A]/70" />
+            <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[rgba(var(--accent-rgb),0.28)] bg-[#14161E]/70 px-4 py-12 text-center">
+              <Sparkles className="h-6 w-6 text-[rgba(var(--accent-rgb),0.7)]" />
               <div className="mt-2 text-xs font-semibold text-[#ECEFF6]">No Matching Mods</div>
               <p className="mt-1 text-[11px] text-[#9BA3B5]">
                 Clear your search or choose another character above.
@@ -818,9 +901,9 @@ export function InGameOverlayApp({
                   key={mod.id}
                   className={`overflow-hidden rounded-[12px] border transition ${
                     isActive
-                      ? 'border-[rgba(212,175,106,0.38)] bg-[#161820]/96 shadow-[0_8px_22px_-12px_rgba(0,0,0,0.85)]'
+                      ? 'border-[rgba(var(--accent-rgb),0.38)] bg-[var(--bg-surface)]/96 shadow-[0_8px_22px_-12px_rgba(0,0,0,0.85)]'
                       : isPaused
-                        ? 'border-[#5CC48A]/28 bg-[#161820]/85'
+                        ? 'border-[#5CC48A]/28 bg-[var(--bg-surface)]/85'
                         : 'border-[rgba(215,224,242,0.07)] bg-[#12141B]/90 hover:border-[rgba(215,224,242,0.16)]'
                   }`}
                 >
@@ -848,7 +931,7 @@ export function InGameOverlayApp({
                             } ${shouldBlur ? 'nsfw-blur scale-110' : ''}`}
                           />
                           {shouldBlur && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-[#0D0E12]/50 text-[#f3d999]">
+                            <span className="absolute inset-0 flex items-center justify-center bg-[#0D0E12]/50 text-[var(--accent-bright)]">
                               <Eye className="h-3.5 w-3.5" />
                             </span>
                           )}
@@ -889,7 +972,7 @@ export function InGameOverlayApp({
                           </span>
                           <span className="truncate">{char ? locChar.name : t('unsorted')}</span>
                           {activeSibling && (
-                            <span className="text-[#D4AF6A]">• Swaps active</span>
+                            <span className="text-[var(--brass-accent)]">• Swaps active</span>
                           )}
                           {isPaused && (
                             <span className="text-[#86efac]">• Paused</span>
@@ -897,7 +980,7 @@ export function InGameOverlayApp({
                         </div>
                       </div>
                       {isExpanded ? (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" />
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--brass-accent)]" />
                       ) : (
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#5E6576]" />
                       )}
@@ -906,7 +989,7 @@ export function InGameOverlayApp({
                     {/* Burnished-Gold Pill Toggle Switch matching ModCard */}
                     <div className="flex shrink-0 items-center pl-1">
                       {isSwapping ? (
-                        <span className="flex h-5 w-9 items-center justify-center rounded-full border border-[#D4AF6A]/45 bg-[#D4AF6A]/18 text-[#D4AF6A]">
+                        <span className="flex h-5 w-9 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.18)] text-[var(--brass-accent)]">
                           <Loader2 className="h-3 w-3 animate-spin" />
                         </span>
                       ) : (
@@ -919,7 +1002,7 @@ export function InGameOverlayApp({
                           title={isPaused ? 'Paused in Vanilla' : isActive ? t('turnOff') : t('turnOn')}
                           className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
                             isActive
-                              ? 'bg-[#D4AF6A]'
+                              ? 'bg-[var(--brass-accent)]'
                               : isPaused
                                 ? 'bg-[#5E6576]'
                                 : 'bg-[#252834] hover:bg-[#2F3444]'
@@ -948,10 +1031,10 @@ export function InGameOverlayApp({
                                 type="button"
                                 disabled={busyKey === rowId}
                                 onClick={() => void handleTriggerKey(mod, action)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(212,175,106,0.3)] bg-[#161820] px-2 py-1 text-[10px] font-medium text-[#ECEFF6] transition hover:border-[#D4AF6A]/60 hover:text-[#f3d999]"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(var(--accent-rgb),0.3)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-medium text-[#ECEFF6] transition hover:border-[rgba(var(--accent-rgb),0.6)] hover:text-[var(--accent-bright)]"
                               >
                                 <span className="max-w-[140px] truncate">{action.label}</span>
-                                <span className="rounded bg-[#0D0E12] px-1 py-0.5 font-mono text-[9px] font-bold text-[#D4AF6A]">
+                                <span className="rounded bg-[#0D0E12] px-1 py-0.5 font-mono text-[9px] font-bold text-[var(--brass-accent)]">
                                   {action.originalKey}
                                 </span>
                               </button>
@@ -972,11 +1055,11 @@ export function InGameOverlayApp({
                                   key: kb.key,
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#111318] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#ECEFF6]"
+                              className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#111318] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[#ECEFF6]"
                             >
-                              <Keyboard className="h-2.5 w-2.5 text-[#D4AF6A]" />
+                              <Keyboard className="h-2.5 w-2.5 text-[var(--brass-accent)]" />
                               <span>{kb.section.replace(/^Key_?/i, '') || kb.section}</span>
-                              <span className="font-mono text-[#D4AF6A]">{kb.key}</span>
+                              <span className="font-mono text-[var(--brass-accent)]">{kb.key}</span>
                             </button>
                           ))}
                         </div>
@@ -1003,7 +1086,7 @@ export function InGameOverlayApp({
                                       }
                                       className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition ${
                                         c.currentValue === opt
-                                          ? 'border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#f3d999]'
+                                          ? 'border-[var(--brass-accent)] bg-[rgba(var(--accent-rgb),0.2)] text-[var(--accent-bright)]'
                                           : 'border-[rgba(215,224,242,0.12)] bg-[#111318] text-[#9BA3B5]'
                                       }`}
                                     >
@@ -1023,7 +1106,7 @@ export function InGameOverlayApp({
                           <button
                             type="button"
                             onClick={() => setTab('toggles')}
-                            className="text-[#D4AF6A] hover:underline"
+                            className="text-[var(--brass-accent)] hover:underline"
                           >
                             {t('keyTogglesTab')}
                           </button>{' '}
@@ -1036,16 +1119,129 @@ export function InGameOverlayApp({
               );
             })
           )
-        ) : activeToggleMods.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[rgba(212,175,106,0.28)] bg-[#14161E]/70 px-4 py-12 text-center">
-            <Keyboard className="h-6 w-6 text-[#D4AF6A]/70" />
-            <div className="mt-2 text-xs font-semibold text-[#ECEFF6]">No Active Mods</div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#9BA3B5]">
-              Switch to {t('outfitsTab')} to turn on an outfit, then trigger or bind its hotkeys here.
-            </p>
-          </div>
         ) : (
-          activeToggleMods.map((mod) => {
+          <>
+            {/* Universal Live Outfit Pieces (Runtime ShowMaterialSection) */}
+            <div className="space-y-2.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.34)] bg-[var(--bg-surface)]/96 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--brass-accent)]" />
+                    <span className="truncate text-[12px] font-semibold text-[#ECEFF6]">
+                      Live Outfit Pieces (Universal)
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-[#9BA3B5]">
+                    Toggle character material pieces directly without creator hotkeys.
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={scanningPieces || !gameStatus.running}
+                    onClick={() => void scanLivePieces()}
+                    className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12] px-2 py-1 text-[10px] font-medium text-[#DCE3F2] transition hover:border-[rgba(var(--accent-rgb),0.5)] hover:text-[var(--accent-bright)] disabled:opacity-45"
+                  >
+                    <RefreshCw className={`h-2.5 w-2.5 ${scanningPieces ? 'animate-spin text-[var(--brass-accent)]' : ''}`} />
+                    <span>Scan Pieces</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyPieceKey !== null || !gameStatus.running}
+                    onClick={() => void handleResetLivePieces()}
+                    title="Show all hidden outfit pieces"
+                    className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.14)] bg-[#0D0E12] px-2 py-1 text-[10px] font-medium text-[#9BA3B5] transition hover:border-[#5CC48A]/50 hover:text-[#9ef0c0] disabled:opacity-45"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                    <span>Show All</span>
+                  </button>
+                </div>
+              </div>
+
+              {!gameStatus.running ? (
+                <div className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/70 px-2.5 py-2 text-[10px] text-[#9BA3B5]">
+                  Launch Silver Palace to scan live character outfit pieces.
+                </div>
+              ) : livePiecesData && !livePiecesData.ok ? (
+                <div className="rounded-lg border border-[#E26D6D]/30 bg-[#E26D6D]/10 px-2.5 py-2 text-[10px] text-[#fda4af]">
+                  {/unknown command/i.test(livePiecesData.error || '')
+                    ? 'Update SilveriumRuntime.asi to v2.3.0-studio to enable universal outfit piece toggles.'
+                    : livePiecesData.error || 'Could not scan live character pieces.'}
+                </div>
+              ) : scanningPieces && !livePiecesData?.components?.length ? (
+                <div className="flex items-center gap-2 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/70 px-2.5 py-2 text-[10px] text-[#9BA3B5]">
+                  <Loader2 className="h-3 w-3 animate-spin text-[var(--brass-accent)]" />
+                  <span>Scanning active character meshes...</span>
+                </div>
+              ) : (livePiecesData?.components?.length ?? 0) === 0 ? (
+                <div className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/70 px-2.5 py-2 text-[10px] text-[#9BA3B5]">
+                  No character mesh pieces loaded yet. Click <span className="text-[var(--brass-accent)]">Scan Pieces</span> while in-game.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                  {livePiecesData!.components!.map((comp) => (
+                    <div
+                      key={comp.compId}
+                      className="rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/65 p-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="truncate font-semibold text-[#DCE3F2]">
+                          {comp.meshName}
+                        </span>
+                        <span className="shrink-0 truncate max-w-[120px] font-mono text-[9px] text-[#9BA3B5]">
+                          {comp.actorName}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {comp.pieces.map((piece) => {
+                          const pKey = `${comp.compId}:${piece.slotIndex}`;
+                          const isBusyPiece = busyPieceKey === pKey || busyPieceKey === 'reset';
+                          return (
+                            <button
+                              key={pKey}
+                              type="button"
+                              disabled={isBusyPiece}
+                              title={`${piece.materialName} (slot ${piece.slotIndex})`}
+                              onClick={() =>
+                                void handleToggleLivePiece(
+                                  comp.compId,
+                                  piece.slotIndex,
+                                  !piece.visible
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition disabled:opacity-50 ${
+                                piece.visible
+                                  ? 'border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.24)]'
+                                  : 'border-[rgba(215,224,242,0.12)] bg-[#14161E] text-[#7D8598] line-through hover:border-[rgba(215,224,242,0.28)] hover:text-[#ECEFF6]'
+                              }`}
+                            >
+                              <span>{piece.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {activeToggleMods.length > 0 && (
+              <div className="px-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
+                Creator Hotkeys
+              </div>
+            )}
+
+            {activeToggleMods.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[rgba(var(--accent-rgb),0.28)] bg-[#14161E]/70 px-4 py-6 text-center">
+                <Keyboard className="h-5 w-5 text-[rgba(var(--accent-rgb),0.7)]" />
+                <div className="mt-1.5 text-xs font-semibold text-[#ECEFF6]">No Active Creator Hotkeys</div>
+                <p className="mt-1 text-[10px] leading-relaxed text-[#9BA3B5]">
+                  Switch to {t('outfitsTab')} to enable an outfit mod with creator hotkeys.
+                </p>
+              </div>
+            ) : (
+              activeToggleMods.map((mod) => {
             const char = characterMap[mod.characterId];
             const locChar = localizeChar(char);
             const toggles = mod.pakToggles || [];
@@ -1056,7 +1252,7 @@ export function InGameOverlayApp({
             return (
               <div
                 key={mod.id}
-                className="space-y-2.5 rounded-[12px] border border-[rgba(212,175,106,0.3)] bg-[#161820]/96 p-3"
+                className="space-y-2.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.3)] bg-[var(--bg-surface)]/96 p-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -1081,7 +1277,7 @@ export function InGameOverlayApp({
                         type="button"
                         onClick={() => void handleSyncFromGb(mod)}
                         title={t('syncGbControls')}
-                        className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]"
+                        className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[var(--brass-accent)]"
                       >
                         <RefreshCw className="h-3 w-3" />
                       </button>
@@ -1094,12 +1290,12 @@ export function InGameOverlayApp({
                         setDraftKey('');
                       }}
                       title={t('addToggleKey')}
-                      className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#D4AF6A]"
+                      className="rounded-md border border-[rgba(215,224,242,0.1)] bg-[#0D0E12] p-1 text-[#9BA3B5] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[var(--brass-accent)]"
                     >
                       <Plus className="h-3 w-3" />
                     </button>
                     {isSwapping ? (
-                      <span className="flex h-5 w-9 items-center justify-center rounded-full border border-[#D4AF6A]/45 bg-[#D4AF6A]/18 text-[#D4AF6A]">
+                      <span className="flex h-5 w-9 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.18)] text-[var(--brass-accent)]">
                         <Loader2 className="h-3 w-3 animate-spin" />
                       </span>
                     ) : (
@@ -1110,7 +1306,7 @@ export function InGameOverlayApp({
                         disabled={swappingModId !== null || busyShield}
                         onClick={() => void onSwapMod(mod, false)}
                         title={t('turnOff')}
-                        className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-[#D4AF6A] transition-colors hover:brightness-105 disabled:opacity-50"
+                        className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-[var(--brass-accent)] transition-colors hover:brightness-105 disabled:opacity-50"
                       >
                         <span className="inline-block h-3.5 w-3.5 translate-x-[18px] transform rounded-full bg-[#0D0E12]" />
                       </button>
@@ -1133,12 +1329,12 @@ export function InGameOverlayApp({
                             onClick={() => void handleTriggerKey(mod, action)}
                             className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                               isMenu
-                                ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/14 text-[#f3d999] hover:bg-[#D4AF6A]/22'
-                                : 'border-[rgba(215,224,242,0.1)] bg-[#111318] text-[#ECEFF6] hover:border-[#D4AF6A]/40'
+                                ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-bright)] hover:bg-[rgba(var(--accent-rgb),0.22)]'
+                                : 'border-[rgba(215,224,242,0.1)] bg-[#111318] text-[#ECEFF6] hover:border-[rgba(var(--accent-rgb),0.4)]'
                             }`}
                           >
                             <span className="truncate">{action.label}</span>
-                            <span className="shrink-0 rounded bg-[#0D0E12]/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#D4AF6A]">
+                            <span className="shrink-0 rounded bg-[#0D0E12]/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--brass-accent)]">
                               {action.originalKey}
                             </span>
                           </button>
@@ -1157,7 +1353,7 @@ export function InGameOverlayApp({
                                 if (captured === null) return;
                                 void handleSaveOverride(mod, action.id, captured);
                               }}
-                              className="w-20 rounded-md border border-[#D4AF6A] bg-[#0D0E12] px-1.5 py-1 text-center font-mono text-[10px] text-[#f3d999] outline-none"
+                              className="w-20 rounded-md border border-[var(--brass-accent)] bg-[#0D0E12] px-1.5 py-1 text-center font-mono text-[10px] text-[var(--accent-bright)] outline-none"
                             />
                           ) : (
                             <button
@@ -1167,7 +1363,7 @@ export function InGameOverlayApp({
                               className={`shrink-0 rounded-md border px-1.5 py-1 font-mono text-[9px] transition ${
                                 action.customKey
                                   ? 'border-[#5CC48A]/45 bg-[#5CC48A]/14 text-[#86efac]'
-                                  : 'border-[rgba(215,224,242,0.09)] bg-[#0D0E12] text-[#5E6576] hover:text-[#D4AF6A]'
+                                  : 'border-[rgba(215,224,242,0.09)] bg-[#0D0E12] text-[#5E6576] hover:text-[var(--brass-accent)]'
                               }`}
                             >
                               {action.customKey || 'Bind'}
@@ -1201,11 +1397,11 @@ export function InGameOverlayApp({
                             key: kb.key,
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#111318] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:border-[#D4AF6A]/45 hover:text-[#ECEFF6]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[rgba(215,224,242,0.1)] bg-[#111318] px-2 py-0.5 text-[10px] text-[#9BA3B5] hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-[#ECEFF6]"
                       >
-                        <Keyboard className="h-2.5 w-2.5 text-[#D4AF6A]" />
+                        <Keyboard className="h-2.5 w-2.5 text-[var(--brass-accent)]" />
                         <span>{kb.section.replace(/^Key_?/i, '') || kb.section}</span>
-                        <span className="font-mono text-[#D4AF6A]">{kb.key}</span>
+                        <span className="font-mono text-[var(--brass-accent)]">{kb.key}</span>
                       </button>
                     ))}
                   </div>
@@ -1213,7 +1409,7 @@ export function InGameOverlayApp({
 
                 {toggles.length === 0 && iniKbs.length === 0 && !isAdding && (
                   <div className="rounded-lg border border-[rgba(215,224,242,0.06)] bg-[#111318] px-2.5 py-2 text-[10px] text-[#9BA3B5]">
-                    No hotkeys detected yet. Click <span className="text-[#D4AF6A]">+</span> to add
+                    No hotkeys detected yet. Click <span className="text-[var(--brass-accent)]">+</span> to add
                     one{mod.gbModId ? ' or sync from GameBanana.' : '.'}
                   </div>
                 )}
@@ -1225,14 +1421,14 @@ export function InGameOverlayApp({
                       value={draftLabel}
                       onChange={(e) => setDraftLabel(e.target.value)}
                       placeholder="Label (e.g. Menu)"
-                      className="min-w-0 flex-1 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 text-[10px] text-[#ECEFF6] outline-none focus:border-[#D4AF6A]"
+                      className="min-w-0 flex-1 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 text-[10px] text-[#ECEFF6] outline-none focus:border-[var(--brass-accent)]"
                     />
                     <input
                       type="text"
                       value={draftKey}
                       onChange={(e) => setDraftKey(e.target.value)}
                       placeholder="F7"
-                      className="w-14 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 text-center font-mono text-[10px] text-[#f3d999] outline-none focus:border-[#D4AF6A]"
+                      className="w-14 rounded-md border border-[rgba(215,224,242,0.12)] bg-[#0D0E12] px-2 py-1 text-center font-mono text-[10px] text-[var(--accent-bright)] outline-none focus:border-[var(--brass-accent)]"
                     />
                     <button
                       type="button"
@@ -1246,6 +1442,8 @@ export function InGameOverlayApp({
               </div>
             );
           })
+            )}
+          </>
         )}
       </div>
 
@@ -1257,7 +1455,7 @@ export function InGameOverlayApp({
           disabled={busySync || busyShield || swappingModId !== null}
           onClick={() => void onSmartSync()}
           title={hasActiveXxmi ? 'Sync active .pak mods and pulse F10' : 'Sync active .pak mods'}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#D4AF6A] transition hover:bg-[#D4AF6A]/15 disabled:opacity-45"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--brass-accent)] transition hover:bg-[rgba(var(--accent-rgb),0.15)] disabled:opacity-45"
         >
           <RefreshCw className={`h-2.5 w-2.5 ${busySync ? 'animate-spin' : ''}`} />
           <span>{hasActiveXxmi ? t('f10Reload') : t('liveSync')}</span>

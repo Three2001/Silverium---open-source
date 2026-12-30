@@ -48,5 +48,6 @@ jobs:
             Write-Host "No binary changes to commit."
           } else {
             git commit -m "chore(runtime): build SilveriumRuntime.asi [skip ci]"
+            git pull --rebase origin HEAD
             git push
           }

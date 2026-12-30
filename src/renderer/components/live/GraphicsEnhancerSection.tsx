@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import type {
   AppLanguage,
+  Dlss5Nvfp4Preset,
   Dlss5PreSrPreset,
+  Dlss5RegionMask,
   Dlss5Style,
   GraphicsEnhancerConfig,
   GraphicsEnhancerStatus,
@@ -268,6 +270,28 @@ const PRESET_I18N: Record<
       bestFor: 'Скриншоты',
     },
   },
+  immersive: {
+    zh: {
+      name: '沉浸',
+      desc: 'iMMERSE MXAO 环境光遮蔽搭配 Solaris 光照与 CAS 锐化，增强立体感与景深层次。',
+      bestFor: '立体光影与截图',
+    },
+    ja: {
+      name: 'イマーシブ',
+      desc: 'iMMERSE MXAO と Solaris、CAS シャープ化で奥行きと陰影の立体感を際立たせます。',
+      bestFor: '立体ライティング',
+    },
+    ko: {
+      name: '이머시브',
+      desc: 'iMMERSE MXAO, Solaris, CAS 샤프닝으로 깊이감 있는 입체 광원을 구현합니다.',
+      bestFor: '입체 광원·스크린샷',
+    },
+    ru: {
+      name: 'Иммерсив',
+      desc: 'iMMERSE MXAO, Solaris и CAS-резкость для глубокого объёмного затенения в UE5.',
+      bestFor: 'Объёмный свет и скрины',
+    },
+  },
 };
 
 const UPSCALER_I18N: Record<
@@ -414,14 +438,18 @@ function PreviewCanvas({
   portraitUrl?: string;
   filterCss?: string;
   upscaleCrisp: boolean;
-  neuralMode?: 'off' | 'standard' | 'dlss5-presr';
+  neuralMode?: 'off' | 'standard' | 'dlss5-presr' | 'dlss5-nvfp4';
 }) {
   const [portraitBroken, setPortraitBroken] = useState(false);
 
   const combinedFilter = useMemo(() => {
     const parts: string[] = [];
-    if (neuralMode === 'dlss5-presr') {
-      parts.push('contrast(1.15) saturate(1.16) brightness(1.03)');
+    if (neuralMode === 'dlss5-presr' || neuralMode === 'dlss5-nvfp4') {
+      parts.push(
+        neuralMode === 'dlss5-nvfp4'
+          ? 'contrast(1.18) saturate(1.18) brightness(1.04)'
+          : 'contrast(1.15) saturate(1.16) brightness(1.03)'
+      );
     } else if (neuralMode === 'standard') {
       parts.push('contrast(1.05) saturate(1.03)');
     } else if (!upscaleCrisp) {
@@ -436,7 +464,7 @@ function PreviewCanvas({
   }, [filterCss, upscaleCrisp, neuralMode]);
 
   const neuralOverlay =
-    neuralMode === 'dlss5-presr' ? (
+    neuralMode === 'dlss5-presr' || neuralMode === 'dlss5-nvfp4' ? (
       <div
         className="pointer-events-none absolute inset-0"
         style={{
@@ -717,16 +745,20 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
     }
   };
 
-  const handleInstall = async (target: 'optiscaler' | 'dlss5' | 'reshade' | 'both') => {
+  const handleInstall = async (
+    target: 'optiscaler' | 'dlss5' | 'dlss5-nvfp4' | 'reshade' | 'both'
+  ) => {
     setBusy(true);
     try {
       const res = await window.silverium.installOrUpdateGraphics(target);
       setStatus(res.status);
       if (res.ok) {
         notify(
-          target === 'dlss5'
-            ? `DLSS 5 Pre-SR ${res.status.dlss5Version || ''} ${t('ready')}`
-            : `${t('ready')} (${res.status.shaderCount || 100}+ .FX)`,
+          target === 'dlss5-nvfp4'
+            ? `DLSS 5 NVFP4 ${res.status.nvfp4Version || ''} ${t('ready')}`
+            : target === 'dlss5'
+              ? `DLSS 5 Pre-SR ${res.status.dlss5Version || ''} ${t('ready')}`
+              : `${t('ready')} (${res.status.shaderCount || 100}+ .FX)`,
           'success'
         );
       } else {
@@ -734,6 +766,27 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Download failed.', 'error');
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
+  const handleDownloadDlss5Model = async (variant: 'rtx50-signed' | 'rtx20-50-compat') => {
+    setBusy(true);
+    try {
+      const res = await window.silverium.downloadDlss5Model(variant);
+      setStatus(res.status);
+      if (res.ok) {
+        notify(
+          `${t('dlss5ModelReadyLabel')}${res.modelVariant ? ` (${res.modelVariant})` : ''}`,
+          'success'
+        );
+      } else if (res.error) {
+        notify(res.error, 'error');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Model download failed.', 'error');
     } finally {
       setBusy(false);
       setProgress(null);
@@ -845,11 +898,18 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
   if (mode === 'upscaler') {
     const activeVariant: OptiScalerVariant = settings?.optiscalerVariant || 'standard';
     const previewVariant: OptiScalerVariant = hoveredVariant || activeVariant;
-    const isDlss5Selected = activeVariant === 'dlss5-presr';
-    const isDlss5Previewed = previewVariant === 'dlss5-presr';
+    const isNvfp4Selected = activeVariant === 'dlss5-nvfp4';
+    const isDlss5Selected = activeVariant === 'dlss5-presr' || isNvfp4Selected;
+    const isDlss5Previewed =
+      previewVariant === 'dlss5-presr' || previewVariant === 'dlss5-nvfp4';
     const leftNeuralLabel =
       upscalerLeftCompare === 'standard' ? t('optiModeStandard') : t('original');
-    const rightNeuralLabel = isDlss5Previewed ? t('optiModeDlss5') : t('optiModeStandard');
+    const rightNeuralLabel =
+      previewVariant === 'dlss5-nvfp4'
+        ? 'DLSS 5 NVFP4'
+        : previewVariant === 'dlss5-presr'
+          ? t('optiModeDlss5')
+          : t('optiModeStandard');
 
     const updateUpscalerSplit = (clientX: number) => {
       const el = upscalerStageRef.current;
@@ -908,11 +968,13 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   >
                     {settings?.optiscalerEnabled
                       ? `${t('statusActive')}${
-                          isDlss5Selected
-                            ? ` • DLSS 5${status?.dlss5Version ? ` ${status.dlss5Version}` : ''}`
-                            : status?.optiscalerVersion
-                              ? ` • ${status.optiscalerVersion}`
-                              : ''
+                          isNvfp4Selected
+                            ? ` • NVFP4${status?.nvfp4Version ? ` ${status.nvfp4Version}` : ''}`
+                            : isDlss5Selected
+                              ? ` • DLSS 5${status?.dlss5Version ? ` ${status.dlss5Version}` : ''}`
+                              : status?.optiscalerVersion
+                                ? ` • ${status.optiscalerVersion}`
+                                : ''
                         }`
                       : t('statusDisabled')}
                   </span>
@@ -925,7 +987,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleInstall(isDlss5Selected ? 'dlss5' : 'optiscaler')}
+                onClick={() =>
+                  handleInstall(
+                    isNvfp4Selected ? 'dlss5-nvfp4' : isDlss5Selected ? 'dlss5' : 'optiscaler'
+                  )
+                }
                 className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium"
               >
                 {busy ? (
@@ -934,13 +1000,17 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   <Download className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
                 )}
                 <span>
-                  {isDlss5Selected
-                    ? status?.dlss5Downloaded
-                      ? `${t('updateUpscaler')} (DLSS 5)`
-                      : `${t('downloadUpscaler')} (DLSS 5)`
-                    : status?.optiscalerDownloaded
-                      ? t('updateUpscaler')
-                      : t('downloadUpscaler')}
+                  {isNvfp4Selected
+                    ? status?.nvfp4Downloaded
+                      ? `${t('updateUpscaler')} (NVFP4)`
+                      : `${t('downloadUpscaler')} (NVFP4)`
+                    : isDlss5Selected
+                      ? status?.dlss5Downloaded
+                        ? `${t('updateUpscaler')} (DLSS 5)`
+                        : `${t('downloadUpscaler')} (DLSS 5)`
+                      : status?.optiscalerDownloaded
+                        ? t('updateUpscaler')
+                        : t('downloadUpscaler')}
                 </span>
               </button>
 
@@ -953,9 +1023,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   updateSetting(
                     { optiscalerEnabled: !settings?.optiscalerEnabled },
                     !settings?.optiscalerEnabled
-                      ? isDlss5Selected
-                        ? 'DLSS 5 Pre-SR ON (Insert)'
-                        : 'OptiScaler ON (Insert)'
+                      ? isNvfp4Selected
+                        ? 'DLSS 5 NVFP4 ON (Insert)'
+                        : isDlss5Selected
+                          ? 'DLSS 5 Pre-SR ON (Insert)'
+                          : 'OptiScaler ON (Insert)'
                       : 'Upscaler OFF'
                   )
                 }
@@ -972,8 +1044,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             </div>
           </div>
 
-          {/* Engine Mode Toggle: Standard OptiScaler vs DLSS 5 Pre-SR Neural */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Engine Mode Toggle: Standard OptiScaler vs DLSS 5 Pre-SR vs DLSS 5 NVFP4 Multipass */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {(
               [
                 {
@@ -985,8 +1057,14 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                 {
                   id: 'dlss5-presr' as const,
                   title: t('optiModeDlss5'),
-                  badge: 'Pre-SR • Low Cost • RTX',
+                  badge: 'Skynizz v1.3.0 • Face-Safe Mask',
                   desc: t('optiModeDlss5Desc'),
+                },
+                {
+                  id: 'dlss5-nvfp4' as const,
+                  title: 'DLSS 5 NVFP4',
+                  badge: 'wilsjo2 • 1–3 Passes • NVFP4/INT8',
+                  desc: 'Pre-SR multipass neural rendering with bundled NVFP4 kernels for RTX 50 and INT8 support on RTX 30/40/50.',
                 },
               ]
             ).map((opt) => {
@@ -1003,7 +1081,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                       {
                         optiscalerVariant: opt.id,
                         optiscalerEnabled: true,
-                        ...(opt.id === 'dlss5-presr' ? { upscalerBackend: 'dlss' } : {}),
+                        ...(opt.id !== 'standard' ? { upscalerBackend: 'dlss' } : {}),
                       },
                       opt.title
                     )
@@ -1018,9 +1096,11 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
-                          opt.id === 'dlss5-presr'
-                            ? 'bg-[#5CC48A]/15 text-[#86efac]'
-                            : 'bg-[var(--bg-elevated)]/90 text-[var(--brass-accent)]'
+                          opt.id === 'dlss5-nvfp4'
+                            ? 'bg-[#6ec8f5]/15 text-[#93ddfd]'
+                            : opt.id === 'dlss5-presr'
+                              ? 'bg-[#5CC48A]/15 text-[#86efac]'
+                              : 'bg-[var(--bg-elevated)]/90 text-[var(--brass-accent)]'
                         }`}
                       >
                         {opt.badge}
@@ -1102,7 +1182,13 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                   customImage={customImage}
                   portraitUrl={fallbackPortraitUrl}
                   upscaleCrisp={true}
-                  neuralMode={isDlss5Previewed ? 'dlss5-presr' : 'standard'}
+                  neuralMode={
+                    previewVariant === 'dlss5-nvfp4'
+                      ? 'dlss5-nvfp4'
+                      : isDlss5Previewed
+                        ? 'dlss5-presr'
+                        : 'standard'
+                  }
                 />
               </div>
 
@@ -1140,59 +1226,207 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             </div>
           </div>
 
-          {/* DLSS 5 Pre-SR Controls Strip */}
+          {/* DLSS 5 Pre-SR & NVFP4 Controls Strip */}
           {isDlss5Previewed && (
-            <div className="rounded-[12px] border border-[#5CC48A]/25 bg-[#111318] p-4 space-y-3">
+            <div className="rounded-[12px] border border-[#5CC48A]/25 bg-[#111318] p-4 space-y-3.5">
               {isDlss5Selected && !status?.dlss5ModelReady && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[rgba(var(--accent-rgb),0.55)] bg-[rgba(var(--accent-rgb),0.12)] px-3.5 py-2.5 text-xs text-[var(--accent-bright)]">
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brass-accent)]" />
                     <span className="leading-relaxed">{t('dlss5MissingBanner')}</span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleImportDlss5Model}
-                    className="btn-chamfer-gold inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{t('dlss5ModelMissingLabel')}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleDownloadDlss5Model('rtx50-signed')}
+                      className="btn-chamfer-gold inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>RTX 50 Signed (310.9.16)</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleDownloadDlss5Model('rtx20-50-compat')}
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#93ddfd]" />
+                      <span>RTX 20–50 Compat</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleImportDlss5Model}
+                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
+                      <span>Import DLL</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#ECEFF6]">
-                    <span>{t('dlss5PresetLabel')}</span>
-                    <span className="rounded bg-[#5CC48A]/15 px-1.5 py-0.5 text-[10px] font-mono text-[#86efac]">
-                      Pre-SR
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ['quality', 'Quality (1x)'],
-                        ['performance', 'Performance (2x)'],
-                        ['x8', 'Ultra FPS (x8)'],
-                      ] as Array<[Dlss5PreSrPreset, string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                {previewVariant === 'dlss5-nvfp4' ? (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#ECEFF6]">
+                        <span>Multipass Passes</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-mono ${
+                            status?.nvfp4FolderReady
+                              ? 'bg-[#6ec8f5]/15 text-[#93ddfd]'
+                              : 'bg-white/[0.06] text-[#9BA3B5]'
+                          }`}
+                        >
+                          {status?.nvfp4FolderReady ? 'OptiScaler/nvfp4 Ready' : 'NVFP4 Pending'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([1, 2, 3] as const).map((passes) => (
+                          <button
+                            key={passes}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => updateSetting({ dlss5Passes: passes })}
+                            className={`rounded-md border px-3 py-1 text-[11px] font-medium transition ${
+                              (settings?.dlss5Passes || 1) === passes
+                                ? 'border-[#6ec8f5]/60 bg-[#6ec8f5]/15 text-[#93ddfd]'
+                                : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            }`}
+                          >
+                            {passes}x {passes === 1 ? 'Pass' : 'Passes'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="min-w-[180px] space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#ECEFF6]">Working Scale</span>
+                        <span className="font-mono text-[#93ddfd]">
+                          {Math.round((settings?.dlss5WorkingScale ?? 1.0) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={1}
+                        step={0.05}
+                        value={settings?.dlss5WorkingScale ?? 1.0}
                         disabled={busy}
-                        onClick={() => updateSetting({ dlss5Preset: id })}
-                        className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
-                          (settings?.dlss5Preset || 'quality') === id
-                            ? 'border-[rgba(var(--accent-rgb),0.6)] bg-[rgba(var(--accent-rgb),0.18)] text-[var(--accent-bright)]'
-                            : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        onChange={(e) =>
+                          void updateSetting({
+                            dlss5WorkingScale: Number.parseFloat(e.target.value),
+                          })
+                        }
+                        className="w-full cursor-pointer accent-[#6ec8f5]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold text-[#ECEFF6]">Model Precision</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ['auto', 'Auto'],
+                            ['4', 'NVFP4 (RTX 50)'],
+                            ['21', 'NVFP4 2x'],
+                            ['25', 'INT8 (RTX 30-50)'],
+                          ] as Array<[Dlss5Nvfp4Preset, string]>
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => updateSetting({ dlss5Nvfp4Preset: id })}
+                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                              (settings?.dlss5Nvfp4Preset || 'auto') === id
+                                ? 'border-[#6ec8f5]/60 bg-[#6ec8f5]/15 text-[#93ddfd]'
+                                : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-surface)]/80 px-3 py-1.5 text-xs text-[#ECEFF6]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings?.dlss5Rtx40Mfg)}
+                        disabled={busy}
+                        onChange={(e) => updateSetting({ dlss5Rtx40Mfg: e.target.checked })}
+                        className="accent-[#6ec8f5]"
+                      />
+                      <span>RTX 40 MFG Build</span>
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#ECEFF6]">
+                        <span>{t('dlss5PresetLabel')}</span>
+                        <span className="rounded bg-[#5CC48A]/15 px-1.5 py-0.5 text-[10px] font-mono text-[#86efac]">
+                          Pre-SR
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ['quality', 'Quality (1x)'],
+                            ['balanced', 'Balanced (Post-SR)'],
+                            ['performance', 'Performance (2x)'],
+                            ['x8', 'Ultra FPS (x8)'],
+                          ] as Array<[Dlss5PreSrPreset, string]>
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => updateSetting({ dlss5Preset: id })}
+                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                              (settings?.dlss5Preset || 'quality') === id
+                                ? 'border-[rgba(var(--accent-rgb),0.6)] bg-[rgba(var(--accent-rgb),0.18)] text-[var(--accent-bright)]'
+                                : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold text-[#ECEFF6]">Region Mode</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            [0, 'Whole Frame'],
+                            [1, 'World Only (Keep Faces)'],
+                            [2, 'Character Only'],
+                          ] as Array<[Dlss5RegionMask, string]>
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => updateSetting({ dlss5RegionMask: id })}
+                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                              (settings?.dlss5RegionMask ?? 0) === id
+                                ? 'border-[#5CC48A]/60 bg-[#5CC48A]/15 text-[#9ef0c0]'
+                                : 'border-[rgba(215,224,242,0.08)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 <div className="space-y-1">
                   <div className="text-xs font-semibold text-[#ECEFF6]">{t('dlss5StyleLabel')}</div>
@@ -1220,8 +1454,28 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                     ))}
                   </div>
                 </div>
+              </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[rgba(215,224,242,0.06)] pt-3">
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleDownloadDlss5Model('rtx50-signed')}
+                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#5CC48A]" />
+                    <span>Download RTX 50 Signed (310.9.16)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleDownloadDlss5Model('rtx20-50-compat')}
+                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#93ddfd]" />
+                    <span>Download RTX 20–50 Compat</span>
+                  </button>
                   <button
                     type="button"
                     disabled={busy}
@@ -1240,23 +1494,23 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                               ? ` (${status.dlss5ModelVariant})`
                               : ''
                           }`
-                        : t('dlss5ModelMissingLabel')}
+                        : 'Import DLL'}
                     </span>
                   </button>
-
-                  {config?.win64PluginsPath && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.silverium.openPath(`${config.win64PluginsPath}\\OptiScaler.ini`)
-                      }
-                      className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
-                      <span>{t('openOptiIniBtn')}</span>
-                    </button>
-                  )}
                 </div>
+
+                {config?.win64PluginsPath && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.silverium.openPath(`${config.win64PluginsPath}\\OptiScaler.ini`)
+                    }
+                    className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
+                    <span>{t('openOptiIniBtn')}</span>
+                  </button>
+                )}
               </div>
               <p className="text-[11px] text-[#9BA3B5]">
                 {t('dlss5ModelHint')} Compare:{' '}
@@ -1474,6 +1728,64 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
             </span>
           </button>
         </div>
+      </div>
+
+      {/* Silver Palace UE5 Depth & Anti-Flicker Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[rgba(215,224,242,0.08)] bg-[#111318] px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[#ECEFF6]">
+            <input
+              type="checkbox"
+              checked={settings?.reshadeDepthAntiFlicker !== false}
+              disabled={busy}
+              onChange={(e) =>
+                updateSetting(
+                  { reshadeDepthAntiFlicker: e.target.checked },
+                  e.target.checked ? 'UE5 Depth Anti-Flicker ON' : 'UE5 Depth Anti-Flicker OFF'
+                )
+              }
+              className="accent-[var(--brass-accent)]"
+            />
+            <span className="font-medium">UE5 Depth Anti-Flicker</span>
+          </label>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[#ECEFF6]">
+            <input
+              type="checkbox"
+              checked={settings?.reshadeAddonBuild !== false}
+              disabled={busy}
+              onChange={(e) =>
+                updateSetting(
+                  { reshadeAddonBuild: e.target.checked },
+                  e.target.checked
+                    ? 'Switching to Depth-Safe Add-on ReShade'
+                    : 'Switching to Standard ReShade'
+                )
+              }
+              className="accent-[var(--brass-accent)]"
+            />
+            <span className="font-medium">Depth-Safe Add-on Build</span>
+            {status?.reshadeBuildType && (
+              <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#93ddfd]">
+                {status.reshadeBuildType}
+              </span>
+            )}
+          </label>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[#ECEFF6]">
+            <input
+              type="checkbox"
+              checked={settings?.reshadePerformanceMode !== false}
+              disabled={busy}
+              onChange={(e) => updateSetting({ reshadePerformanceMode: e.target.checked })}
+              className="accent-[var(--brass-accent)]"
+            />
+            <span className="font-medium">Performance Mode</span>
+          </label>
+        </div>
+        <span className="text-[10px] text-[#9BA3B5]">
+          Fixes flickering in iMMERSE MXAO & depth shaders on DX12
+        </span>
       </div>
 
       {/* Left Base vs Right Stack Controls */}

@@ -41,6 +41,10 @@ const execFileAsync = promisify(execFile);
 const OPTISCALER_NIGHTLY_REPO = 'optiscaler/OptiScaler-nightly';
 const OPTISCALER_STABLE_REPO = 'optiscaler/OptiScaler';
 const OPTISCALER_DLSS5_REPO = 'Skynizz/optiscaler-dlss5';
+const OPTISCALER_NVFP4_REPO = 'wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass';
+const RHI_REPO = 'RankFTW/rhi-repo';
+const DLSS5_MODEL_SIGNED_TAG = 'dlssnr-310.9.16-nvidia';
+const DLSS5_MODEL_COMPAT_TAG = 'dlssnr-310.8.SF-v2';
 const OPTISCALER_STABLE_FALLBACK = {
   url: 'https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z',
   name: 'Optiscaler_0.9.5-final.20261116.7z',
@@ -53,13 +57,16 @@ const OPTISCALER_DLSS5_FALLBACK = {
 };
 const RESHADE_HOMEPAGE_URL = 'https://reshade.me';
 const RESHADE_FALLBACK_URL = 'https://reshade.me/downloads/ReShade_Setup_6.9.0.exe';
+const RESHADE_ADDON_FALLBACK_URL = 'https://reshade.me/downloads/ReShade_Setup_6.9.1_Addon.exe';
 
-const DLSS5_RTX50_SIGNED_SHA256 =
-  'e16bcf15e16e13f527491cdf7845b2fe6521a738d8f7c9c721866a8496e1fc8e';
+const DLSS5_RTX50_SIGNED_SHA256_SET = new Set([
+  'e16bcf15e16e13f527491cdf7845b2fe6521a738d8f7c9c721866a8496e1fc8e', // 310.8
+  '2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f', // 310.9.16
+]);
 const DLSS5_COMPAT_SHA256 =
   'e67dee209320cdafe0e93e45675d7aa34323a53acc57a72b2e40a181581c989a';
 
-export const SHADER_PACK_SCHEMA = 2;
+export const SHADER_PACK_SCHEMA = 3;
 
 interface ShaderPackSource {
   id: string;
@@ -96,6 +103,30 @@ export const SHADER_PACK_SOURCES: ShaderPackSource[] = [
     subfolder: 'OtisFX',
   },
   {
+    id: 'immerse',
+    label: 'iMMERSE (Immersive AO / MXAO, Solaris, Launchpad)',
+    url: 'https://github.com/martymcmodding/iMMERSE/archive/refs/heads/main.zip',
+    subfolder: 'iMMERSE',
+  },
+  {
+    id: 'prod80',
+    label: 'Prod80 Color Grading, Contrast & Bloom',
+    url: 'https://github.com/prod80/prod80-ReShade-Repository/archive/refs/heads/master.zip',
+    subfolder: 'Prod80',
+  },
+  {
+    id: 'glamarye',
+    label: 'Glamarye Fast AO, GI & Sharpening',
+    url: 'https://github.com/rj200/Glamarye_Fast_Effects_for_ReShade/archive/refs/heads/main.zip',
+    subfolder: 'Glamarye',
+  },
+  {
+    id: 'fubax',
+    label: 'Fubax Filmic Sharpening & Bloom',
+    url: 'https://github.com/Fubaxiusz/fubax-shaders/archive/refs/heads/master.zip',
+    subfolder: 'Fubax',
+  },
+  {
     id: 'standard-legacy',
     label: 'Standard ReShade Effects (FilmicPass, AmbientLight, MagicBloom)',
     url: 'https://github.com/crosire/reshade-shaders/archive/refs/heads/legacy.zip',
@@ -116,12 +147,18 @@ export const DEFAULT_GRAPHICS_CONFIG: GraphicsEnhancerConfig = {
   dlss5Preset: 'quality',
   dlss5Style: 'natural',
   dlss5Passes: 1,
+  dlss5RegionMask: 0,
+  dlss5WorkingScale: 1.0,
+  dlss5Rtx40Mfg: false,
   upscalerBackend: 'auto',
   sharpnessOverride: true,
   sharpnessValue: 0.45,
   dxgiSpoofing: 'auto',
   fpsOverlayEnabled: false,
   reshadeEnabled: false,
+  reshadeAddonBuild: true,
+  reshadeDepthAntiFlicker: true,
+  reshadePerformanceMode: true,
   activePresetFile: 'Rose.ini',
   effectToggleKey: 'F6',
 };
@@ -457,6 +494,35 @@ export const BUILTIN_RESHADE_PRESETS: BuiltInPresetSpec[] = [
       'Vibrance=0.140000',
     ].join('\r\n'),
   },
+  {
+    id: 'immersive',
+    name: 'Immersive',
+    description:
+      'Marty McFly iMMERSE AO (MXAO) and Solaris bloom paired with anti-flicker UE5 reversed-Z depth.',
+    fileName: 'Immersive.ini',
+    previewFilterCss: 'contrast(1.15) saturate(1.14) brightness(1.02)',
+    accentHex: '#56d6c8',
+    tags: ['Realistic', 'Lighting', 'Scenery', 'Cinematic'],
+    effects: ['Launchpad', 'MXAO (Immersive AO)', 'Solaris Bloom', 'CAS Sharpen'],
+    perfCost: 3,
+    bestFor: 'Depth & Lighting',
+    iniBody: [
+      'PreprocessorDefinitions=RESHADE_DEPTH_INPUT_IS_UPSIDE_DOWN=0,RESHADE_DEPTH_INPUT_IS_REVERSED=1,RESHADE_DEPTH_INPUT_IS_LOGARITHMIC=0',
+      'Techniques=MartysMods_Launchpad@MartysMods_LAUNCHPAD.fx,MartysMods_MXAO@MartysMods_MXAO.fx,MartysMods_SOLARIS@MartysMods_SOLARIS.fx,ContrastAdaptiveSharpen@CAS.fx',
+      '',
+      '[MartysMods_MXAO.fx]',
+      'MXAO_SAMPLE_RADIUS=2.400000',
+      'MXAO_GLOBAL_RENDER_SCALE=0.800000',
+      'MXAO_SSAO_AMOUNT=1.150000',
+      '',
+      '[MartysMods_SOLARIS.fx]',
+      'BLOOM_STRENGTH=0.220000',
+      '',
+      '[CAS.fx]',
+      'Contrast=0.100000',
+      'Sharpening=0.450000',
+    ].join('\r\n'),
+  },
 ];
 
 function getGraphicsVaultRoot(): string {
@@ -473,6 +539,12 @@ function getOptiVaultDir(): string {
 
 function getDlss5VaultDir(): string {
   const dir = path.join(getGraphicsVaultRoot(), 'optiscaler-dlss5');
+  ensureDirSync(dir);
+  return dir;
+}
+
+function getNvfp4VaultDir(): string {
+  const dir = path.join(getGraphicsVaultRoot(), 'optiscaler-nvfp4');
   ensureDirSync(dir);
   return dir;
 }
@@ -533,12 +605,12 @@ function classifyDlss5ModelVariant(
         fs.closeSync(fd);
       }
       const digest = hash.digest('hex').toLowerCase();
-      if (digest === DLSS5_RTX50_SIGNED_SHA256) return 'rtx50-signed';
+      if (DLSS5_RTX50_SIGNED_SHA256_SET.has(digest)) return 'rtx50-signed';
       if (digest === DLSS5_COMPAT_SHA256) return 'rtx20-50-compat';
       return 'custom';
     }
     const digest = sha256FileLocalSync(filePath);
-    if (digest === DLSS5_RTX50_SIGNED_SHA256) return 'rtx50-signed';
+    if (digest && DLSS5_RTX50_SIGNED_SHA256_SET.has(digest)) return 'rtx50-signed';
     if (digest === DLSS5_COMPAT_SHA256) return 'rtx20-50-compat';
   } catch {
     // ignore hash errors
@@ -1058,7 +1130,39 @@ export function parseDlssNrFromIni(rawIni: string): Record<string, string> {
 export interface BuildOptiScalerIniOptions {
   writeDlss5Preset?: boolean;
   writeDlss5Style?: boolean;
+  writeDlss5Region?: boolean;
   forceDlss5Init?: boolean;
+}
+
+export function detectOptiScalerIniDialect(rawIni: string): OptiScalerVariant | null {
+  if (!rawIni || !rawIni.trim()) return null;
+  if (/^\s*\[DlssNr\]\s*$/m.test(rawIni)) {
+    if (/^\s*(RunBeforeSR|SkinProtection|FinishedPicture|Pass1Style)\s*=/m.test(rawIni)) {
+      return 'dlss5-nvfp4';
+    }
+    return 'dlss5-presr';
+  }
+  return 'standard';
+}
+
+function isSkippedOptiPackageEntry(name: string, optiDllBase: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower === optiDllBase ||
+    lower.endsWith('.bat') ||
+    lower.endsWith('.cmd') ||
+    lower.endsWith('.sh') ||
+    lower.endsWith('.md') ||
+    lower.startsWith('!!') ||
+    lower === 'version.dll' ||
+    lower === 'winmm.dll' ||
+    lower === 'dxgi.dll' ||
+    lower === 'install.py' ||
+    lower === 'tools' ||
+    lower === 'sha256sums.txt' ||
+    lower === 'readme.txt' ||
+    lower === 'licenses'
+  );
 }
 
 export function buildOptiScalerIni(
@@ -1067,14 +1171,34 @@ export function buildOptiScalerIni(
   options?: BuildOptiScalerIniOptions
 ): string {
   const variant: OptiScalerVariant = settings.optiscalerVariant || 'standard';
-  const isDlss5 = variant === 'dlss5-presr';
+  const isDlss5Presr = variant === 'dlss5-presr';
+  const isDlss5Nvfp4 = variant === 'dlss5-nvfp4';
+  const isDlss5 = isDlss5Presr || isDlss5Nvfp4;
   const effectiveBackend = isDlss5 ? 'dlss' : settings.upscalerBackend;
   // For 'dlss' (RTX Neural / DLSS Passthrough), disable dxgi spoofing so RTX hardware DLSS runs natively.
   const effectiveSpoof = effectiveBackend === 'dlss' ? 'false' : settings.dxgiSpoofing;
 
-  const cleanedTemplate = stripObsoleteIniKeys(templateIni, {
-    DlssNr: ['RunBeforeSR'],
-  });
+  const cleanedTemplate = isDlss5Presr
+    ? stripObsoleteIniKeys(templateIni, {
+        DlssNr: ['RunBeforeSR', 'SkinProtection', 'FinishedPicture', 'DeferredDLSS'],
+      })
+    : isDlss5Nvfp4
+      ? stripObsoleteIniKeys(templateIni, {
+          DlssNr: [
+            'PreSr',
+            'PreSrReduced',
+            'CacheEnabled',
+            'CacheInterval',
+            'CacheAdaptive',
+            'CacheFingerprint',
+            'CacheSurfaceFill',
+            'CacheAntiPop',
+            'RegionMask',
+            'AutoFollowsGameExposure',
+            'ScanExposure',
+          ],
+        })
+      : templateIni;
 
   const patches: Record<string, Record<string, string>> = {
     Upscalers: {
@@ -1099,7 +1223,49 @@ export function buildOptiScalerIni(
     },
   };
 
-  if (isDlss5) {
+  if (isDlss5Nvfp4) {
+    // wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass NVFP4/INT8 keys.
+    const existingDlssNr = parseDlssNrFromIni(cleanedTemplate);
+    const alreadyInitialized = (existingDlssNr.enabled || '').toLowerCase() === 'true';
+    const shouldWritePreset =
+      !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Preset);
+    const shouldWriteStyle =
+      !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Style);
+
+    patches.FrameGen = {
+      FGInput: 'auto',
+      FGOutput: 'auto',
+      FGNvngxReplacement: 'auto',
+    };
+    patches.Hotfix = {
+      CheckForUpdate: 'false',
+      DisableOverlays: 'true',
+    };
+    patches.Log = {
+      LogToFile: 'false',
+      LogLevel: '0',
+    };
+
+    const dlssNrPatch: Record<string, string> = {
+      Enabled: 'true',
+    };
+    if (shouldWritePreset) {
+      const workingScale = Math.max(0.5, Math.min(1.0, settings.dlss5WorkingScale ?? 1.0));
+      dlssNrPatch.RunBeforeSR = 'true';
+      dlssNrPatch.WorkingScale = workingScale.toFixed(2);
+      if (settings.dlss5Nvfp4Preset && settings.dlss5Nvfp4Preset !== 'auto') {
+        dlssNrPatch.Preset = settings.dlss5Nvfp4Preset;
+      }
+    }
+    if (shouldWriteStyle) {
+      const passes = Math.max(1, Math.min(3, Math.round(settings.dlss5Passes || 1)));
+      const style: Dlss5Style = settings.dlss5Style || 'natural';
+      const styleCode = style === 'default' ? '0' : style === 'cinematic' ? '2' : '1';
+      dlssNrPatch.Passes = String(passes);
+      dlssNrPatch.Style = styleCode;
+    }
+    patches.DlssNr = dlssNrPatch;
+  } else if (isDlss5Presr) {
     patches.Log = {
       LogToFile: 'true',
       LogLevel: '2',
@@ -1114,6 +1280,8 @@ export function buildOptiScalerIni(
       !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Preset);
     const shouldWriteStyle =
       !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Style);
+    const shouldWriteRegion =
+      !options || Boolean(options.forceDlss5Init) || !alreadyInitialized || Boolean(options.writeDlss5Region);
 
     const dlssNrPatch: Record<string, string> = {
       Enabled: 'true',
@@ -1130,13 +1298,14 @@ export function buildOptiScalerIni(
       const preset: Dlss5PreSrPreset = settings.dlss5Preset || 'quality';
       const isX8 = preset === 'x8';
       const isPerf = preset === 'performance';
+      const isBalanced = preset === 'balanced';
       // Exact 1:1 mapping from Skynizz/optiscaler-dlss5 OptiScaler/dlssnr/DlssNr_Menu.cpp.
       Object.assign(dlssNrPatch, {
-        PreSr: 'true',
+        PreSr: isBalanced ? 'false' : 'true',
         PreSrReduced: isX8 ? 'true' : 'false',
         CacheEnabled: 'true',
-        CacheInterval: isX8 ? '8' : isPerf ? '2' : '1',
-        CacheAdaptive: isX8 || isPerf ? 'true' : 'false',
+        CacheInterval: isX8 ? '8' : isPerf || isBalanced ? '2' : '1',
+        CacheAdaptive: isX8 || isPerf || isBalanced ? 'true' : 'false',
         WorkingScale: isX8 ? '0.50' : '0.67',
         JbuUpsample: 'true',
         CacheRefreshBlend: '1.0',
@@ -1157,6 +1326,17 @@ export function buildOptiScalerIni(
       const styleCode = style === 'default' ? '0' : style === 'cinematic' ? '2' : '1';
       dlssNrPatch.Style = styleCode;
       dlssNrPatch.Passes = String(passes);
+    }
+
+    if (shouldWriteRegion) {
+      const regionMask = settings.dlss5RegionMask ?? 0;
+      dlssNrPatch.RegionMask = String(regionMask);
+      if (regionMask !== 0) {
+        dlssNrPatch.RegionMaskDistance = '40.0';
+        dlssNrPatch.RegionMaskSoftness = '0.5';
+        dlssNrPatch.RegionMaskStrength = '1.0';
+        dlssNrPatch.RegionMaskIgnoreFloor = 'true';
+      }
     }
 
     patches.DlssNr = dlssNrPatch;
@@ -1202,6 +1382,10 @@ export function buildReshadeIni(
       : settings.effectToggleKey === 'End'
         ? '35'
         : '117';
+  const antiFlicker = settings.reshadeDepthAntiFlicker !== false;
+  const perfMode = settings.reshadePerformanceMode !== false;
+  const ue5DepthDefs =
+    'RESHADE_DEPTH_INPUT_IS_UPSIDE_DOWN=0,RESHADE_DEPTH_INPUT_IS_REVERSED=1,RESHADE_DEPTH_INPUT_IS_LOGARITHMIC=0';
 
   if (!existingIni || !existingIni.trim()) {
     return [
@@ -1212,12 +1396,24 @@ export function buildReshadeIni(
       'EffectSearchPaths=.\\reshade-shaders\\Shaders\\**',
       'TextureSearchPaths=.\\reshade-shaders\\Textures\\**',
       `PresetPath=.\\SilveriumPresets\\${settings.activePresetFile}`,
-      'PerformanceMode=0',
-      'SkipLoadingDisabledEffects=0',
+      ...(antiFlicker ? [`PreprocessorDefinitions=${ue5DepthDefs}`] : []),
+      `PerformanceMode=${perfMode ? '1' : '0'}`,
+      'NoReloadOnInit=1',
+      `SkipLoadingDisabledEffects=${perfMode ? '1' : '0'}`,
       'ShowClock=0',
       'ShowFPS=0',
       'TutorialProgress=4',
       '',
+      ...(antiFlicker
+        ? [
+            '[DEPTH]',
+            'DepthCopyBeforeClears=1',
+            'DepthCopyAtClearIndex=0',
+            'UseAspectRatioHeuristics=1',
+            'DisableINTZ=0',
+            '',
+          ]
+        : []),
       '[INPUT]',
       'ForceShortcutModifiers=1',
       'KeyOverlay=36,0,0,0',
@@ -1237,6 +1433,14 @@ export function buildReshadeIni(
     EffectSearchPaths: '.\\reshade-shaders\\Shaders\\**',
     TextureSearchPaths: '.\\reshade-shaders\\Textures\\**',
   };
+  if (antiFlicker) {
+    generalPatch.PreprocessorDefinitions = ue5DepthDefs;
+  }
+  if (settings.reshadePerformanceMode !== undefined) {
+    generalPatch.PerformanceMode = perfMode ? '1' : '0';
+    generalPatch.NoReloadOnInit = '1';
+    generalPatch.SkipLoadingDisabledEffects = perfMode ? '1' : '0';
+  }
   const shouldWritePresetPath =
     options?.writePresetPath === true || !existingPresetPath;
   if (shouldWritePresetPath) {
@@ -1252,6 +1456,15 @@ export function buildReshadeIni(
       AutoSavePreset: '1',
     },
   };
+
+  if (antiFlicker) {
+    patches.DEPTH = {
+      DepthCopyBeforeClears: '1',
+      DepthCopyAtClearIndex: '0',
+      UseAspectRatioHeuristics: '1',
+      DisableINTZ: '0',
+    };
+  }
 
   const shouldWriteToggleKey =
     options?.writeToggleKey === true || !existingKeyEffects;
@@ -1407,17 +1620,9 @@ async function downloadOptiScalerToVault(
 
     fs.copyFileSync(optiDll, path.join(filesDir, 'OptiScaler.asi'));
 
+    const optiDllBase = path.basename(optiDll).toLowerCase();
     for (const entry of fs.readdirSync(packageRoot, { withFileTypes: true })) {
-      const lower = entry.name.toLowerCase();
-      if (
-        lower === path.basename(optiDll).toLowerCase() ||
-        lower.endsWith('.bat') ||
-        lower.endsWith('.cmd') ||
-        lower.endsWith('.sh') ||
-        lower === 'version.dll' ||
-        lower === 'winmm.dll' ||
-        lower === 'dxgi.dll'
-      ) {
+      if (isSkippedOptiPackageEntry(entry.name, optiDllBase)) {
         continue;
       }
       const src = path.join(packageRoot, entry.name);
@@ -1519,16 +1724,7 @@ async function downloadDlss5OptiScalerToVault(
 
     const optiDllBase = path.basename(optiDll).toLowerCase();
     for (const entry of fs.readdirSync(packageRoot, { withFileTypes: true })) {
-      const lower = entry.name.toLowerCase();
-      if (
-        lower === optiDllBase ||
-        lower.endsWith('.bat') ||
-        lower.endsWith('.cmd') ||
-        lower.endsWith('.sh') ||
-        lower === 'version.dll' ||
-        lower === 'winmm.dll' ||
-        lower === 'dxgi.dll'
-      ) {
+      if (isSkippedOptiPackageEntry(entry.name, optiDllBase)) {
         continue;
       }
       fs.cpSync(path.join(packageRoot, entry.name), path.join(filesDir, entry.name), {
@@ -1570,7 +1766,228 @@ async function downloadDlss5OptiScalerToVault(
   }
 }
 
-async function resolveOfficialStandardReshadeUrl(): Promise<{ url: string; version: string }> {
+async function downloadNvfp4OptiScalerToVault(
+  rtx40Mfg = false,
+  onProgress?: (event: GraphicsInstallProgress) => void
+): Promise<string> {
+  onProgress?.({
+    component: 'optiscaler',
+    stage: 'Checking latest DLSS 5 NVFP4 Multipass build...',
+    percent: 5,
+  });
+
+  const assetRegex = rtx40Mfg
+    ? /^OptiScaler-NR-v.*-rtx40-mfg\.zip$/i
+    : /^OptiScaler-NR-v[\d.]+\.zip$/i;
+  const resolved = await resolveGitHubReleaseAsset(OPTISCALER_NVFP4_REPO, assetRegex);
+  if (!resolved) {
+    throw new Error('Could not resolve an OptiScaler NR NVFP4 release archive.');
+  }
+
+  const tmpDir = path.join(getTempDir(), `nvfp4-dl-${Date.now()}`);
+  ensureDirSync(tmpDir);
+  try {
+    const archivePath = path.join(tmpDir, resolved.name);
+    const buf = await fetchBufferWithProgress(resolved.url, (pct) => {
+      onProgress?.({
+        component: 'optiscaler',
+        stage: `Downloading NVFP4 Multipass (${resolved.name})...`,
+        percent: 10 + Math.round(pct * 0.7),
+      });
+    });
+    fs.writeFileSync(archivePath, buf);
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: 'Verifying SHA-256 checksum...',
+      percent: 82,
+    });
+    const sumsAsset = await resolveGitHubReleaseAsset(OPTISCALER_NVFP4_REPO, /SHA256SUMS\.txt$/i);
+    if (sumsAsset) {
+      try {
+        const sumsBuf = await fetchBufferWithProgress(sumsAsset.url);
+        const line = sumsBuf
+          .toString('utf-8')
+          .split(/\r?\n/)
+          .find((l) => l.includes(resolved.name));
+        if (line) {
+          const expected = line.trim().split(/\s+/)[0].toLowerCase();
+          const actual = sha256FileLocalSync(archivePath);
+          if (expected && actual && actual !== expected) {
+            throw new Error(`SHA-256 mismatch for ${resolved.name}`);
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('SHA-256 mismatch')) throw err;
+      }
+    }
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: 'Extracting NVFP4 model kernels & OptiScaler...',
+      percent: 88,
+    });
+    const unpackDir = path.join(tmpDir, 'unpacked');
+    await extractWith7z(archivePath, unpackDir);
+
+    const optiDll = findFileRecursive(unpackDir, (n) => /^optiscaler\.(dll|asi)$/i.test(n));
+    if (!optiDll) {
+      throw new Error('OptiScaler.dll not found inside NVFP4 Multipass archive.');
+    }
+
+    const packageRoot = path.dirname(optiDll);
+    const vaultDir = getNvfp4VaultDir();
+    const filesDir = path.join(vaultDir, 'files');
+
+    if (fs.existsSync(filesDir)) {
+      fs.rmSync(filesDir, { recursive: true, force: true });
+    }
+    ensureDirSync(filesDir);
+    fs.copyFileSync(optiDll, path.join(filesDir, 'OptiScaler.asi'));
+
+    const optiDllBase = path.basename(optiDll).toLowerCase();
+    for (const entry of fs.readdirSync(packageRoot, { withFileTypes: true })) {
+      if (isSkippedOptiPackageEntry(entry.name, optiDllBase)) {
+        continue;
+      }
+      fs.cpSync(path.join(packageRoot, entry.name), path.join(filesDir, entry.name), {
+        recursive: true,
+        force: true,
+      });
+    }
+
+    fs.writeFileSync(
+      path.join(vaultDir, 'version.json'),
+      JSON.stringify(
+        {
+          version: resolved.tag,
+          variant: 'dlss5-nvfp4',
+          rtx40Mfg,
+          updatedAt: new Date().toISOString(),
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: `DLSS 5 NVFP4 ${resolved.tag} ready`,
+      percent: 100,
+    });
+    return resolved.tag;
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function downloadDlss5ModelToVault(
+  variant: 'rtx50-signed' | 'rtx20-50-compat',
+  onProgress?: (event: GraphicsInstallProgress) => void
+): Promise<{
+  ok: boolean;
+  status: GraphicsEnhancerStatus;
+  modelVariant?: string;
+  error?: string;
+}> {
+  const cfg = loadConfig();
+  const tag = variant === 'rtx50-signed' ? DLSS5_MODEL_SIGNED_TAG : DLSS5_MODEL_COMPAT_TAG;
+  const tmpDir = path.join(getTempDir(), `dlssnr-dl-${Date.now()}`);
+  ensureDirSync(tmpDir);
+  try {
+    onProgress?.({
+      component: 'optiscaler',
+      stage: `Checking nvngx_dlssnr.dll (${variant})...`,
+      percent: 5,
+    });
+    const relRes = await fetch(`https://api.github.com/repos/${RHI_REPO}/releases/tags/${tag}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}`,
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!relRes.ok) {
+      throw new Error(`Could not fetch DLSS-NR release metadata (HTTP ${relRes.status}).`);
+    }
+    const rel = (await relRes.json()) as {
+      assets?: Array<{ name: string; browser_download_url: string }>;
+    };
+    const asset = (rel.assets || []).find((a) => a.name.toLowerCase().endsWith('.zip'));
+    if (!asset) {
+      throw new Error(`No nvngx_dlssnr archive found in tag ${tag}.`);
+    }
+
+    const zipPath = path.join(tmpDir, asset.name);
+    const buf = await fetchBufferWithProgress(asset.browser_download_url, (pct) => {
+      onProgress?.({
+        component: 'optiscaler',
+        stage: `Downloading ${asset.name}...`,
+        percent: 10 + Math.round(pct * 0.7),
+      });
+    });
+    fs.writeFileSync(zipPath, buf);
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: 'Extracting & verifying nvngx_dlssnr.dll...',
+      percent: 85,
+    });
+    const unpackDir = path.join(tmpDir, 'unpacked');
+    await extractWith7z(zipPath, unpackDir);
+    const dll = findFileRecursive(unpackDir, (n) => n.toLowerCase() === 'nvngx_dlssnr.dll');
+    if (!dll || !isPeBinarySync(dll, 1024 * 1024)) {
+      throw new Error('Valid nvngx_dlssnr.dll not found inside archive.');
+    }
+
+    const modelVariant = classifyDlss5ModelVariant(dll);
+    if (variant === 'rtx50-signed' && modelVariant !== 'rtx50-signed') {
+      throw new Error('Downloaded RTX 50 signed nvngx_dlssnr.dll failed SHA-256 verification.');
+    }
+
+    const dest = path.join(getDlss5VaultDir(), 'nvngx_dlssnr.dll');
+    fs.copyFileSync(dll, dest);
+    dlss5ModelCache.clear();
+
+    const activeMode = cfg.moddingMode || 'hybrid';
+    if (
+      activeMode !== 'safe' &&
+      cfg.graphics?.optiscalerEnabled &&
+      (cfg.graphics?.optiscalerVariant === 'dlss5-presr' ||
+        cfg.graphics?.optiscalerVariant === 'dlss5-nvfp4')
+    ) {
+      await syncGraphicsStackForMode(activeMode, cfg, onProgress);
+    }
+
+    onProgress?.({
+      component: 'optiscaler',
+      stage: `nvngx_dlssnr.dll (${variant}) ready`,
+      percent: 100,
+    });
+    return { ok: true, status: getGraphicsStatus(cfg), modelVariant };
+  } catch (err) {
+    return {
+      ok: false,
+      status: getGraphicsStatus(cfg),
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function resolveOfficialReshadeUrl(
+  useAddon: boolean
+): Promise<{ url: string; version: string; buildType: 'addon' | 'standard' }> {
   try {
     const res = await fetch(RESHADE_HOMEPAGE_URL, {
       headers: { 'User-Agent': `Silverium/${SILVERIUM_BRANDING.version}` },
@@ -1578,18 +1995,24 @@ async function resolveOfficialStandardReshadeUrl(): Promise<{ url: string; versi
     });
     if (res.ok) {
       const html = await res.text();
-      const match = html.match(/\/downloads\/ReShade_Setup_(\d+\.\d+\.\d+)\.exe/i);
+      const pattern = useAddon
+        ? /\/downloads\/ReShade_Setup_(\d+\.\d+\.\d+)_Addon\.exe/i
+        : /\/downloads\/ReShade_Setup_(\d+\.\d+\.\d+)\.exe/i;
+      const match = html.match(pattern);
       if (match) {
         return {
           url: `https://reshade.me${match[0]}`,
           version: match[1],
+          buildType: useAddon ? 'addon' : 'standard',
         };
       }
     }
   } catch {
     // fallback below
   }
-  return { url: RESHADE_FALLBACK_URL, version: '6.9.0' };
+  return useAddon
+    ? { url: RESHADE_ADDON_FALLBACK_URL, version: '6.9.1', buildType: 'addon' }
+    : { url: RESHADE_FALLBACK_URL, version: '6.9.0', buildType: 'standard' };
 }
 
 async function downloadShaderPacksIntoVault(
@@ -1656,15 +2079,20 @@ async function downloadShaderPacksIntoVault(
 }
 
 async function downloadReshadeToVault(
-  onProgress?: (event: GraphicsInstallProgress) => void
+  onProgress?: (event: GraphicsInstallProgress) => void,
+  useAddonOverride?: boolean
 ): Promise<string> {
+  const cfg = loadConfig();
+  const useAddon = useAddonOverride ?? cfg.graphics?.reshadeAddonBuild !== false;
   onProgress?.({
     component: 'reshade',
-    stage: 'Checking official ReShade release...',
+    stage: useAddon
+      ? 'Checking Depth-Safe ReShade Add-on release...'
+      : 'Checking official ReShade release...',
     percent: 5,
   });
 
-  const { url: setupUrl, version } = await resolveOfficialStandardReshadeUrl();
+  const { url: setupUrl, version, buildType } = await resolveOfficialReshadeUrl(useAddon);
   const tmpDir = path.join(getTempDir(), `reshade-dl-${Date.now()}`);
   ensureDirSync(tmpDir);
 
@@ -1708,7 +2136,8 @@ async function downloadReshadeToVault(
       JSON.stringify(
         {
           version,
-          edition: 'standard-signed',
+          edition: buildType === 'addon' ? 'addon-depth-safe' : 'standard-signed',
+          buildType,
           shaderCount: fxCount,
           shaderPackSchema: SHADER_PACK_SCHEMA,
           updatedAt: new Date().toISOString(),
@@ -2148,8 +2577,9 @@ export async function repairReshadeInstallation(options?: {
 
   const reshadeVault = getReshadeVaultDir();
   const vaultDll = path.join(reshadeVault, 'ReShade64.dll');
+  const useAddon = cfg.graphics?.reshadeAddonBuild !== false;
   if (!isReshadeBinarySync(vaultDll) || !hasRequiredCoreShaders(reshadeVault)) {
-    await downloadReshadeToVault(options?.onProgress);
+    await downloadReshadeToVault(options?.onProgress, useAddon);
   }
 
   const syncRes = await syncGraphicsStackForMode(mode, cfg, options?.onProgress);
@@ -2210,6 +2640,8 @@ const MANAGED_WIN64_GRAPHICS_PATHS = [
   'OptiScaler.ini',
   'OptiScaler.log',
   'OptiScaler',
+  'D3D12_Optiscaler',
+  'D3D12_OptiScaler',
   'nvngx.dll_dlssnr.dll',
   'nvngx_dlssnr.dll',
   'dlssnr-set.txt',
@@ -2218,14 +2650,26 @@ const MANAGED_WIN64_GRAPHICS_PATHS = [
   'amd_fidelityfx_dx12.dll',
   'amd_fidelityfx_vk.dll',
   'amd_fidelityfx_upscaler_dx12.dll',
+  'amd_fidelityfx_upscaler_vk.dll',
   'amd_fidelityfx_framegeneration_dx12.dll',
+  'amd_fidelityfx_framegeneration_vk.dll',
+  'amd_fidelityfx_loader_dx12.dll',
   'libxess.dll',
   'libxess_dx11.dll',
   'libxess_fg.dll',
   'libxell.dll',
   'dlssg_to_fsr3_amd_is_better.dll',
+  'dlssg_to_fsr3.log',
   'fakenvapi.dll',
   'fakenvapi.ini',
+  'fakenvapi.log',
+  'tools',
+  'install.py',
+  'SHA256SUMS.txt',
+  'Licenses',
+  'README.txt',
+  '!! EXTRACT ALL FILES TO GAME FOLDER !!',
+  '!! README_EXTRACT ALL FILES TO GAME FOLDER !!.txt',
   'ReShade64.asi',
   'ReShade64.dll',
   'ReShade.ini',
@@ -2334,6 +2778,19 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
   } catch {
     // ignore
   }
+  const nvfp4Vault = getNvfp4VaultDir();
+  const nvfp4Downloaded = fs.existsSync(path.join(nvfp4Vault, 'files', 'OptiScaler.asi'));
+  const nvfp4FolderReady = fs.existsSync(path.join(nvfp4Vault, 'files', 'OptiScaler', 'nvfp4'));
+  let nvfp4Version: string | undefined;
+  try {
+    const vPath = path.join(nvfp4Vault, 'version.json');
+    if (fs.existsSync(vPath)) {
+      nvfp4Version = (JSON.parse(fs.readFileSync(vPath, 'utf-8')) as { version?: string })
+        .version;
+    }
+  } catch {
+    // ignore
+  }
   const modelInfo = discoverOrVerifyDlss5Model(cfg);
 
   const reshadeVault = getReshadeVaultDir();
@@ -2343,11 +2800,16 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
     fs.existsSync(path.join(reshadeVault, 'ReShade64.dll')) &&
     hasRequiredCoreShaders(reshadeVault);
   let reshadeVersion: string | undefined;
+  let reshadeBuildType: 'addon' | 'standard' | undefined;
   try {
     const vPath = path.join(reshadeVault, 'version.json');
     if (fs.existsSync(vPath)) {
-      reshadeVersion = (JSON.parse(fs.readFileSync(vPath, 'utf-8')) as { version?: string })
-        .version;
+      const parsed = JSON.parse(fs.readFileSync(vPath, 'utf-8')) as {
+        version?: string;
+        buildType?: 'addon' | 'standard';
+      };
+      reshadeVersion = parsed.version;
+      reshadeBuildType = parsed.buildType || 'standard';
     }
   } catch {
     // ignore
@@ -2376,11 +2838,15 @@ export function getGraphicsStatus(cfgInput?: SilveriumConfig): GraphicsEnhancerS
     optiscalerDeployed,
     dlss5Downloaded,
     dlss5Version,
+    nvfp4Downloaded,
+    nvfp4Version,
+    nvfp4FolderReady,
     dlss5ModelReady: modelInfo.ready,
     dlss5ModelVariant: modelInfo.variant,
     dlss5ModelPath: modelInfo.path,
     reshadeDownloaded,
     reshadeVersion,
+    reshadeBuildType,
     reshadeDeployed,
     shaderCount,
     chainingMode,
@@ -2426,30 +2892,40 @@ export function persistLiveReshadeFilesSync(
 
 function persistLiveGraphicsInisToVaultSync(
   win64Dir: string,
-  settings: GraphicsEnhancerConfig
+  _settings: GraphicsEnhancerConfig
 ): void {
   try {
     const liveOptiIni = path.join(win64Dir, 'OptiScaler.ini');
+    let liveDialect: OptiScalerVariant | null = null;
     if (fs.existsSync(liveOptiIni)) {
       const txt = fs.readFileSync(liveOptiIni, 'utf-8');
-      const liveHasDlssNr = /^\s*\[DlssNr\]\s*$/m.test(txt);
-      const targetVaultFiles = path.join(
-        liveHasDlssNr ? getDlss5VaultDir() : getOptiVaultDir(),
-        'files'
-      );
-      if (fs.existsSync(targetVaultFiles)) {
-        fs.writeFileSync(path.join(targetVaultFiles, 'OptiScaler.ini'), txt, 'utf-8');
+      liveDialect = detectOptiScalerIniDialect(txt);
+      if (liveDialect) {
+        const targetVaultDir =
+          liveDialect === 'dlss5-nvfp4'
+            ? getNvfp4VaultDir()
+            : liveDialect === 'dlss5-presr'
+              ? getDlss5VaultDir()
+              : getOptiVaultDir();
+        const targetVaultFiles = path.join(targetVaultDir, 'files');
+        if (fs.existsSync(targetVaultFiles)) {
+          fs.writeFileSync(path.join(targetVaultFiles, 'OptiScaler.ini'), txt, 'utf-8');
+        }
       }
     }
 
-    const isDlss5 = settings.optiscalerVariant === 'dlss5-presr';
-    const activeOptiFiles = path.join(
-      isDlss5 ? getDlss5VaultDir() : getOptiVaultDir(),
-      'files'
-    );
-    const liveFakeNv = path.join(win64Dir, 'fakenvapi.ini');
-    if (fs.existsSync(liveFakeNv) && fs.existsSync(activeOptiFiles)) {
-      fs.copyFileSync(liveFakeNv, path.join(activeOptiFiles, 'fakenvapi.ini'));
+    if (liveDialect) {
+      const activeOptiVaultDir =
+        liveDialect === 'dlss5-nvfp4'
+          ? getNvfp4VaultDir()
+          : liveDialect === 'dlss5-presr'
+            ? getDlss5VaultDir()
+            : getOptiVaultDir();
+      const activeOptiFiles = path.join(activeOptiVaultDir, 'files');
+      const liveFakeNv = path.join(win64Dir, 'fakenvapi.ini');
+      if (fs.existsSync(liveFakeNv) && fs.existsSync(activeOptiFiles)) {
+        fs.copyFileSync(liveFakeNv, path.join(activeOptiFiles, 'fakenvapi.ini'));
+      }
     }
 
     persistLiveReshadeFilesSync(win64Dir, getPresetsVaultDir(), getReshadeVaultDir());
@@ -2519,8 +2995,19 @@ export async function syncGraphicsStackForMode(
 
   try {
     if (settings.optiscalerEnabled) {
-      const isDlss5 = settings.optiscalerVariant === 'dlss5-presr';
-      if (isDlss5) {
+      const variant = settings.optiscalerVariant || 'standard';
+      if (variant === 'dlss5-nvfp4') {
+        const nvfp4Files = path.join(getNvfp4VaultDir(), 'files');
+        if (!fs.existsSync(path.join(nvfp4Files, 'OptiScaler.asi'))) {
+          await downloadNvfp4OptiScalerToVault(Boolean(settings.dlss5Rtx40Mfg), onProgress);
+        }
+        fs.cpSync(nvfp4Files, stageDir, { recursive: true, force: true });
+
+        const modelInfo = discoverOrVerifyDlss5Model(cfg);
+        if (modelInfo.ready && modelInfo.path && fs.existsSync(modelInfo.path)) {
+          fs.copyFileSync(modelInfo.path, path.join(stageDir, 'nvngx_dlssnr.dll'));
+        }
+      } else if (variant === 'dlss5-presr') {
         const dlss5Files = path.join(getDlss5VaultDir(), 'files');
         if (!fs.existsSync(path.join(dlss5Files, 'OptiScaler.asi'))) {
           await downloadDlss5OptiScalerToVault(onProgress);
@@ -2558,7 +3045,7 @@ export async function syncGraphicsStackForMode(
         !fs.existsSync(path.join(reshadeVault, 'ReShade64.dll')) ||
         !hasRequiredCoreShaders(reshadeVault)
       ) {
-        await downloadReshadeToVault(onProgress);
+        await downloadReshadeToVault(onProgress, settings.reshadeAddonBuild !== false);
       }
 
       const targetDllName = settings.optiscalerEnabled ? 'ReShade64.dll' : 'ReShade64.asi';
@@ -2611,7 +3098,7 @@ export async function syncGraphicsStackForMode(
 }
 
 export async function installOrUpdateGraphics(
-  target: 'optiscaler' | 'dlss5' | 'reshade' | 'both',
+  target: 'optiscaler' | 'dlss5' | 'dlss5-nvfp4' | 'reshade' | 'both',
   onProgress?: (event: GraphicsInstallProgress) => void
 ): Promise<{ ok: boolean; status: GraphicsEnhancerStatus; error?: string }> {
   const cfg = loadConfig();
@@ -2621,17 +3108,21 @@ export async function installOrUpdateGraphics(
   };
 
   try {
-    if (target === 'dlss5') {
+    if (target === 'dlss5-nvfp4') {
+      await downloadNvfp4OptiScalerToVault(Boolean(settings.dlss5Rtx40Mfg), onProgress);
+    } else if (target === 'dlss5') {
       await downloadDlss5OptiScalerToVault(onProgress);
     } else if (target === 'optiscaler' || target === 'both') {
-      if (settings.optiscalerVariant === 'dlss5-presr' && target === 'optiscaler') {
+      if (settings.optiscalerVariant === 'dlss5-nvfp4' && target === 'optiscaler') {
+        await downloadNvfp4OptiScalerToVault(Boolean(settings.dlss5Rtx40Mfg), onProgress);
+      } else if (settings.optiscalerVariant === 'dlss5-presr' && target === 'optiscaler') {
         await downloadDlss5OptiScalerToVault(onProgress);
       } else {
         await downloadOptiScalerToVault(settings.optiscalerChannel, onProgress);
       }
     }
     if (target === 'reshade' || target === 'both') {
-      await downloadReshadeToVault(onProgress);
+      await downloadReshadeToVault(onProgress, settings.reshadeAddonBuild !== false);
     }
 
     const activeMode = cfg.moddingMode || 'hybrid';
@@ -2704,6 +3195,8 @@ export async function applyGraphicsSettings(
   const current = loadConfig();
   const prevChannel =
     current.graphics?.optiscalerChannel || DEFAULT_GRAPHICS_CONFIG.optiscalerChannel;
+  const prevRtx40Mfg = Boolean(current.graphics?.dlss5Rtx40Mfg);
+  const currentReshadeBuildType = getGraphicsStatus(current).reshadeBuildType;
   const rawMerged: GraphicsEnhancerConfig = {
     ...DEFAULT_GRAPHICS_CONFIG,
     ...(current.graphics || {}),
@@ -2725,14 +3218,37 @@ export async function applyGraphicsSettings(
       await downloadOptiScalerToVault(mergedGraphics.optiscalerChannel, onProgress);
     }
 
+    if (
+      patch.dlss5Rtx40Mfg !== undefined &&
+      patch.dlss5Rtx40Mfg !== prevRtx40Mfg &&
+      mergedGraphics.optiscalerEnabled &&
+      mergedGraphics.optiscalerVariant === 'dlss5-nvfp4'
+    ) {
+      await downloadNvfp4OptiScalerToVault(Boolean(mergedGraphics.dlss5Rtx40Mfg), onProgress);
+    }
+
+    if (patch.reshadeAddonBuild !== undefined && mergedGraphics.reshadeEnabled) {
+      const desiredBuild = mergedGraphics.reshadeAddonBuild !== false ? 'addon' : 'standard';
+      if (currentReshadeBuildType !== desiredBuild) {
+        await downloadReshadeToVault(onProgress, mergedGraphics.reshadeAddonBuild !== false);
+      }
+    }
+
     const mode = updatedCfg.moddingMode || 'hybrid';
     const syncOptions: BuildOptiScalerIniOptions & BuildReshadeIniOptions = {
       writeDlss5Preset:
-        patch.dlss5Preset !== undefined || patch.optiscalerVariant === 'dlss5-presr',
+        patch.dlss5Preset !== undefined ||
+        patch.dlss5Nvfp4Preset !== undefined ||
+        patch.dlss5WorkingScale !== undefined ||
+        patch.optiscalerVariant === 'dlss5-presr' ||
+        patch.optiscalerVariant === 'dlss5-nvfp4',
       writeDlss5Style:
         patch.dlss5Style !== undefined ||
         patch.dlss5Passes !== undefined ||
-        patch.optiscalerVariant === 'dlss5-presr',
+        patch.dlss5WorkingScale !== undefined ||
+        patch.optiscalerVariant === 'dlss5-presr' ||
+        patch.optiscalerVariant === 'dlss5-nvfp4',
+      writeDlss5Region: patch.dlss5RegionMask !== undefined,
       writePresetPath: patch.activePresetFile !== undefined,
       writeToggleKey: patch.effectToggleKey !== undefined,
     };

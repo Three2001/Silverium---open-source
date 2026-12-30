@@ -499,3 +499,139 @@ test('patchWineUserRegFileSync writes winmm=native,builtin idempotently', () => 
     assert.ok(second.includes('"dxgi"="native,builtin"'));
   });
 });
+
+test('SHADER_PACK_SOURCES includes iMMERSE, Prod80, Glamarye, Fubax and keeps core-slim last', () => {
+  const ids = gfx.SHADER_PACK_SOURCES.map((s) => s.id);
+  for (const required of ['immerse', 'prod80', 'glamarye', 'fubax', 'sweetfx']) {
+    assert.ok(ids.includes(required), `Expected shader pack "${required}" in SHADER_PACK_SOURCES`);
+  }
+  assert.equal(ids[ids.length - 1], 'core-slim');
+  assert.ok(
+    gfx.BUILTIN_RESHADE_PRESETS.some((p) => p.fileName === 'Immersive.ini'),
+    'Expected built-in Immersive.ini preset'
+  );
+});
+
+test('buildReshadeIni emits UE5 DX12 depth anti-flicker keys when enabled', () => {
+  const ini = gfx.buildReshadeIni(
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      reshadeEnabled: true,
+      reshadeDepthAntiFlicker: true,
+      reshadePerformanceMode: true,
+    },
+    ''
+  );
+  assert.match(ini, /RESHADE_DEPTH_INPUT_IS_REVERSED=1/);
+  assert.match(ini, /^\[DEPTH\]$/m);
+  assert.match(ini, /^DepthCopyBeforeClears=1$/m);
+  assert.match(ini, /^PerformanceMode=1$/m);
+});
+
+test('buildOptiScalerIni writes RegionMask and dlss5-nvfp4 multipass keys', () => {
+  const regionIni = gfx.buildOptiScalerIni(
+    '[Upscalers]\r\nDx12Upscaler=auto\r\n',
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-presr',
+      dlss5RegionMask: 1,
+    },
+    { writeDlss5Region: true }
+  );
+  assert.match(regionIni, /^RegionMask=1$/m);
+
+  const nvfp4Ini = gfx.buildOptiScalerIni(
+    '[Upscalers]\r\nDx12Upscaler=auto\r\n',
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-nvfp4',
+      dlss5Passes: 2,
+      dlss5WorkingScale: 0.75,
+    },
+    { writeDlss5Preset: true, writeDlss5Style: true }
+  );
+  assert.match(nvfp4Ini, /^RunBeforeSR=true$/m);
+  assert.match(nvfp4Ini, /^Passes=2$/m);
+  assert.match(nvfp4Ini, /^WorkingScale=0\.75$/m);
+});
+
+test('detectOptiScalerIniDialect distinguishes standard, dlss5-presr, and dlss5-nvfp4 accurately', () => {
+  assert.equal(gfx.detectOptiScalerIniDialect(''), null);
+  assert.equal(
+    gfx.detectOptiScalerIniDialect('[Upscalers]\r\nDx12Upscaler=dlss\r\n'),
+    'standard'
+  );
+  assert.equal(
+    gfx.detectOptiScalerIniDialect('[DlssNr]\r\nEnabled=true\r\nPreSr=true\r\nCacheInterval=1\r\n'),
+    'dlss5-presr'
+  );
+  assert.equal(
+    gfx.detectOptiScalerIniDialect('[DlssNr]\r\nEnabled=true\r\nRunBeforeSR=true\r\nSkinProtection=false\r\n'),
+    'dlss5-nvfp4'
+  );
+});
+
+test('buildOptiScalerIni supports balanced Post-SR and strips cross-dialect keys safely', () => {
+  const mixed = [
+    '[Upscalers]',
+    'Dx12Upscaler=auto',
+    '[DlssNr]',
+    'Enabled=true',
+    'RunBeforeSR=true',
+    'SkinProtection=true',
+    'PreSr=true',
+    'RegionMask=1',
+    'CacheInterval=2',
+    'Passes=2',
+    'WorkingScale=0.80',
+  ].join('\r\n');
+
+  const skynizzBalanced = gfx.buildOptiScalerIni(
+    mixed,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-presr',
+      dlss5Preset: 'balanced',
+    },
+    { writeDlss5Preset: true }
+  );
+  assert.match(skynizzBalanced, /^PreSr=false$/m);
+  assert.equal(/^(RunBeforeSR|SkinProtection|FinishedPicture|DeferredDLSS)=/im.test(skynizzBalanced), false);
+
+  const nvfp4Preset = gfx.buildOptiScalerIni(
+    mixed,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-nvfp4',
+      dlss5Nvfp4Preset: '25',
+      dlss5WorkingScale: 0.75,
+      dlss5Passes: 2,
+    },
+    { writeDlss5Preset: true, writeDlss5Style: true }
+  );
+  assert.match(nvfp4Preset, /^Preset=25$/m);
+  assert.match(nvfp4Preset, /^RunBeforeSR=true$/m);
+  assert.match(nvfp4Preset, /^WorkingScale=0\.75$/m);
+  assert.match(nvfp4Preset, /^Passes=2$/m);
+  assert.equal(/^(PreSr|PreSrReduced|RegionMask|CacheInterval)=/im.test(nvfp4Preset), false);
+
+  const nvfp4Preserved = gfx.buildOptiScalerIni(
+    mixed,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-nvfp4',
+      dlss5Nvfp4Preset: '4',
+      dlss5WorkingScale: 0.5,
+      dlss5Passes: 3,
+    },
+    { writeDlss5Preset: false, writeDlss5Style: false }
+  );
+  assert.match(nvfp4Preserved, /^Passes=2$/m);
+  assert.match(nvfp4Preserved, /^WorkingScale=0\.80$/m);
+  assert.match(nvfp4Preserved, /^SkinProtection=true$/m);
+});

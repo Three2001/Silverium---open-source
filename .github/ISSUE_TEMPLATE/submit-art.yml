@@ -1,0 +1,65 @@
+name: Submit Community Art
+description: Submit your Silver Palace fanart to be featured in Silverium's Community Art Gallery with full artist credit.
+title: "[Art] "
+labels: ["art-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing your Silver Palace artwork with the community! Approved entries are added to `cloud-db.json` and appear automatically inside Silverium's **Archive > Community Art Gallery** with clickable artist credits.
+  - type: input
+    id: artwork_title
+    attributes:
+      label: Artwork Title
+      placeholder: "e.g. Alf in the Rainy Courtyard"
+    validations:
+      required: true
+  - type: input
+    id: characters
+    attributes:
+      label: Character(s) Featured
+      placeholder: "e.g. Alf, Cynthia II, Tinsley"
+    validations:
+      required: true
+  - type: input
+    id: artist_name
+    attributes:
+      label: Artist Name / @Handle
+      placeholder: "e.g. @YourHandle"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Source Platform
+      options:
+        - X / Twitter
+        - Pixiv
+        - ArtStation
+        - Bluesky
+        - Instagram
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: artist_url
+    attributes:
+      label: Artist Profile or Original Post URL
+      placeholder: "https://x.com/yourhandle/status/..."
+    validations:
+      required: true
+  - type: textarea
+    id: artwork_image
+    attributes:
+      label: Artwork Image (Drag & Drop PNG / JPG / WebP)
+      description: Drag and drop your image file directly into this box so GitHub hosts it cleanly. Landscape (16:9) looks best for launcher backgrounds.
+      placeholder: "Drop image here or paste a direct image URL"
+    validations:
+      required: true
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: Permission & Credit Confirmation
+      options:
+        - label: I am the original artist (or have explicit permission from the artist) and grant permission for Silverium to display this artwork in-app with credit and a link back to my profile.
+          required: true

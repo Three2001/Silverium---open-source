@@ -240,10 +240,44 @@ export interface RuntimeTelemetryReport {
 }
 
 export type OptiScalerChannel = 'nightly' | 'stable';
-export type OptiScalerVariant = 'standard' | 'dlss5-presr';
-export type Dlss5PreSrPreset = 'quality' | 'performance' | 'x8';
+export type OptiScalerVariant = 'standard' | 'dlss5-presr' | 'dlss5-nvfp4';
+export type Dlss5PreSrPreset = 'quality' | 'balanced' | 'performance' | 'x8';
+export type Dlss5Nvfp4Preset = 'auto' | '4' | '21' | '22' | '25' | '26';
 export type Dlss5Style = 'default' | 'natural' | 'cinematic';
+export type Dlss5RegionMask = 0 | 1 | 2;
 export type UpscalerBackend = 'auto' | 'fsr31' | 'xess' | 'dlss';
+
+export interface CommunityArtEntry {
+  id: string;
+  title: string;
+  characterTag?: string;
+  imageUrl: string;
+  artistName: string;
+  artistHandle?: string;
+  sourcePlatform: 'Official' | 'X' | 'Pixiv' | 'Pinterest' | 'ArtStation' | 'Community';
+  sourceUrl: string;
+}
+
+export interface LivePieceInfo {
+  slotIndex: number;
+  materialName: string;
+  label: string;
+  visible: boolean;
+}
+
+export interface LiveCharacterComponentPieces {
+  compId: string;
+  meshName: string;
+  actorName: string;
+  pieces: LivePieceInfo[];
+}
+
+export interface LiveCharacterPiecesResult {
+  ok: boolean;
+  canToggleSections?: boolean;
+  components: LiveCharacterComponentPieces[];
+  error?: string;
+}
 
 export interface GraphicsPresetItem {
   id: string;
@@ -266,12 +300,19 @@ export interface GraphicsEnhancerConfig {
   dlss5Preset?: Dlss5PreSrPreset;
   dlss5Style?: Dlss5Style;
   dlss5Passes?: 1 | 2 | 3;
+  dlss5RegionMask?: Dlss5RegionMask;
+  dlss5Nvfp4Preset?: Dlss5Nvfp4Preset;
+  dlss5WorkingScale?: number;
+  dlss5Rtx40Mfg?: boolean;
   upscalerBackend: UpscalerBackend;
   sharpnessOverride: boolean;
   sharpnessValue: number;
   dxgiSpoofing: 'auto' | 'false';
   fpsOverlayEnabled: boolean;
   reshadeEnabled: boolean;
+  reshadeAddonBuild?: boolean;
+  reshadeDepthAntiFlicker?: boolean;
+  reshadePerformanceMode?: boolean;
   activePresetFile: string;
   effectToggleKey: 'F6' | 'ScrollLock' | 'End';
 }
@@ -282,11 +323,15 @@ export interface GraphicsEnhancerStatus {
   optiscalerDeployed: boolean;
   dlss5Downloaded?: boolean;
   dlss5Version?: string;
+  nvfp4Downloaded?: boolean;
+  nvfp4Version?: string;
+  nvfp4FolderReady?: boolean;
   dlss5ModelReady?: boolean;
   dlss5ModelVariant?: 'rtx50-signed' | 'rtx20-50-compat' | 'custom' | 'missing';
   dlss5ModelPath?: string;
   reshadeDownloaded: boolean;
   reshadeVersion?: string;
+  reshadeBuildType?: 'addon' | 'standard';
   reshadeDeployed: boolean;
   shaderCount?: number;
   chainingMode: 'optiscaler-chain' | 'asi-direct' | 'none';
@@ -336,6 +381,8 @@ export interface SilveriumConfig {
   customCharacters: CharacterDef[];
   appliedUe5Tweaks: string[];
   cloudSupporters?: Array<{ name: string; tier: string; since?: string }>;
+  communityArt?: CommunityArtEntry[];
+  cloudMilestones?: import('./gameEvents').SilverPalaceMilestone[];
   latestRemoteVersion?: string;
   latestReleaseUrl?: string;
   preferredLaunchTarget?: LaunchTarget;
@@ -792,6 +839,13 @@ export interface SilveriumAPI {
     error?: string;
   }>;
   runLiveSwapProbe(): Promise<LiveSwapProbeResult>;
+  listLiveCharacterPieces(): Promise<LiveCharacterPiecesResult>;
+  setLiveCharacterPiece(params: {
+    compId: string;
+    slotIndex: number;
+    visible: boolean;
+  }): Promise<{ ok: boolean; visible?: boolean; error?: string }>;
+  resetLiveCharacterPieces(): Promise<{ ok: boolean; restored?: number; error?: string }>;
 
   // GameBanana integration
   gbGetCategories(): Promise<GbCategory[]>;
@@ -858,11 +912,19 @@ export interface SilveriumAPI {
   }>;
   restoreUe5ConfigBackup(): Promise<{ ok: boolean; message: string }>;
 
-  // Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + ReShade Filters)
+  // Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR / NVFP4 + ReShade Filters)
   getGraphicsStatus(): Promise<GraphicsEnhancerStatus>;
-  installOrUpdateGraphics(target: 'optiscaler' | 'dlss5' | 'reshade' | 'both'): Promise<{
+  installOrUpdateGraphics(
+    target: 'optiscaler' | 'dlss5' | 'dlss5-nvfp4' | 'reshade' | 'both'
+  ): Promise<{
     ok: boolean;
     status: GraphicsEnhancerStatus;
+    error?: string;
+  }>;
+  downloadDlss5Model(variant: 'rtx50-signed' | 'rtx20-50-compat'): Promise<{
+    ok: boolean;
+    status: GraphicsEnhancerStatus;
+    modelVariant?: string;
     error?: string;
   }>;
   applyGraphicsSettings(patch: Partial<GraphicsEnhancerConfig>): Promise<{

@@ -530,8 +530,8 @@ export function DiscoverView() {
               onClick={() => setFilterOpen((v) => !v)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                 activeFilterBadges > 0
-                  ? 'border-[rgba(var(--accent-rgb),0.5)] bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent-bright)]'
-                  : 'border-[rgba(215,224,242,0.09)] bg-[var(--bg-surface)]/88 text-[#9BA3B5] hover:border-[rgba(215,224,242,0.2)] hover:text-[#ECEFF6]'
+                  ? 'border-[rgba(var(--accent-rgb),0.65)] bg-[rgba(var(--accent-rgb),0.2)] text-[var(--accent-bright)]'
+                  : 'border-[rgba(215,224,242,0.28)] bg-[#191D29] text-[#ECEFF6] hover:border-[rgba(var(--accent-rgb),0.6)] hover:bg-[#222738]'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--brass-accent)]" />
@@ -544,22 +544,22 @@ export function DiscoverView() {
             </button>
 
             {filterOpen && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.32)] bg-[var(--bg-surface)]/98 p-4 shadow-2xl backdrop-blur-xl">
+              <div className="absolute right-0 top-full z-50 mt-2 w-72 space-y-3.5 rounded-[12px] border border-[rgba(var(--accent-rgb),0.48)] bg-[#131620] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.95)]">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B5]">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#DCE3F2]">
                     {t('feedPrefs')}
                   </span>
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="text-[11px] text-[var(--brass-accent)] hover:underline"
+                    className="text-[11px] font-medium text-[var(--brass-accent)] hover:underline"
                   >
                     {t('resetAll')}
                   </button>
                 </div>
 
                 <label className="block">
-                  <span className="text-[10px] text-[#5E6576]">{t('sortOrder')}</span>
+                  <span className="text-[11px] font-medium text-[#DCE3F2]">{t('sortOrder')}</span>
                   <select
                     value={sort}
                     onChange={(e) => {
@@ -569,10 +569,10 @@ export function DiscoverView() {
                       }
                       setPage(1);
                     }}
-                    className="mt-1 w-full rounded-lg border border-[rgba(215,224,242,0.1)] bg-[var(--bg-rail)]/90 px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[rgba(215,224,242,0.22)] bg-[#1B2030] px-2.5 py-1.5 text-xs text-[#ECEFF6] outline-none focus:border-[rgba(var(--accent-rgb),0.6)]"
                   >
                     {SORT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
+                      <option key={opt.value} value={opt.value} className="bg-[#131620] text-[#ECEFF6]">
                         {opt.label}
                       </option>
                     ))}
@@ -580,8 +580,8 @@ export function DiscoverView() {
                 </label>
 
                 <div>
-                  <span className="text-[10px] text-[#5E6576]">{t('nsfwLabel')}</span>
-                  <div className="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-[rgba(215,224,242,0.08)] bg-[var(--bg-rail)]/90 p-0.5">
+                  <span className="text-[11px] font-medium text-[#DCE3F2]">{t('nsfwLabel')}</span>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-lg border border-[rgba(215,224,242,0.18)] bg-[#1B2030] p-1">
                     {(
                       [
                         { id: 'blur', label: t('blur') },
@@ -593,10 +593,10 @@ export function DiscoverView() {
                         key={opt.id}
                         type="button"
                         onClick={() => handleNsfwChange(opt.id)}
-                        className={`rounded-md py-1 text-[11px] font-medium transition ${
+                        className={`rounded-md border py-1 text-[11px] font-medium transition ${
                           nsfwMode === opt.id
-                            ? 'bg-[rgba(var(--accent-rgb),0.2)] text-[var(--accent-bright)]'
-                            : 'text-[#9BA3B5] hover:text-[#ECEFF6]'
+                            ? 'border-[rgba(var(--accent-rgb),0.6)] bg-[rgba(var(--accent-rgb),0.22)] text-[var(--accent-bright)]'
+                            : 'border-transparent text-[#C7D0E2] hover:border-white/15 hover:bg-white/[0.06] hover:text-[#ECEFF6]'
                         }`}
                       >
                         {opt.label}
@@ -605,7 +605,7 @@ export function DiscoverView() {
                   </div>
                 </div>
 
-                <label className="flex cursor-pointer items-center justify-between pt-2 border-t border-[rgba(215,224,242,0.07)] text-xs text-[#ECEFF6]">
+                <label className="flex cursor-pointer items-center justify-between pt-2.5 border-t border-[rgba(215,224,242,0.12)] text-xs text-[#ECEFF6]">
                   <span>{t('hideInstalledLabel')}</span>
                   <input
                     type="checkbox"

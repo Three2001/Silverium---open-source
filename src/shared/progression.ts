@@ -97,7 +97,7 @@ export interface BackdropOption {
 }
 
 export const ARTIST_SUBMISSION_URL =
-  'https://github.com/Three2001/Silverium---open-source/discussions';
+  'https://github.com/Three2001/Silverium---open-source/issues/new?template=submit-art.yml&labels=art-submission';
 
 const OFFICIAL_SPLASH_SOURCE = 'https://x.com/SilverPalace_EN';
 

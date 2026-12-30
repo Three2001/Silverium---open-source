@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Lock,
   Palette,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Trophy,
@@ -45,6 +46,7 @@ const FRAME_STYLES: Array<{ id: UiFrameStyle; label: string; desc: string }> = [
 export function ArchiveView() {
   const {
     t,
+    config,
     mods,
     presets,
     uiStyle,
@@ -59,6 +61,7 @@ export function ArchiveView() {
     claimDailyQuest,
     claimCommission,
     importCustomArtForSlot,
+    handleSyncCloudDb,
     updateConfig,
     notify,
   } = useApp();
@@ -67,6 +70,19 @@ export function ArchiveView() {
   const [lightboxTier, setLightboxTier] = useState<MindscapeTier | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const [creditDraft, setCreditDraft] = useState({ artistName: '', artistUrl: '' });
+  const [syncingCommunityArt, setSyncingCommunityArt] = useState(false);
+
+  const communityArt = config?.communityArt || [];
+
+  const handleRefreshCommunityArt = async () => {
+    setSyncingCommunityArt(true);
+    try {
+      await handleSyncCloudDb();
+      playUiSound('toggleOn');
+    } finally {
+      setSyncingCommunityArt(false);
+    }
+  };
 
   const activeMods = useMemo(
     () => mods.filter((m) => m.enabled && !m.suspendedByMode).length,
@@ -329,17 +345,28 @@ export function ArchiveView() {
                   {t('artistSpotlightDesc')}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playUiSound('click');
-                  void window.silverium?.openExternal?.(ARTIST_SUBMISSION_URL);
-                }}
-                className="btn-gold inline-flex shrink-0 items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>{t('submitArtBtn')}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={syncingCommunityArt}
+                  onClick={() => void handleRefreshCommunityArt()}
+                  className="btn-obsidian inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 text-[var(--brass-accent)] ${syncingCommunityArt ? 'animate-spin' : ''}`} />
+                  <span>Refresh Community Art</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiSound('click');
+                    void window.silverium?.openExternal?.(ARTIST_SUBMISSION_URL);
+                  }}
+                  className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{t('submitArtBtn')}</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -490,6 +517,87 @@ export function ArchiveView() {
                 );
               })}
             </div>
+
+            {communityArt.length > 0 && (
+              <section className="space-y-3 pt-4 border-t border-[rgba(215,224,242,0.08)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[var(--brass-accent)]" />
+                    <h2 className="font-display text-base font-bold text-[#ECEFF6]">
+                      Community Art Gallery ({communityArt.length})
+                    </h2>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {communityArt.map((entry) => (
+                    <article
+                      key={entry.id}
+                      className="silvernia-cut victorian-frame group overflow-hidden border border-[rgba(215,224,242,0.14)] bg-[var(--bg-surface)]/88 transition hover:border-[rgba(var(--accent-rgb),0.55)]"
+                    >
+                      <div className="relative aspect-[16/9] overflow-hidden">
+                        <img
+                          src={entry.imageUrl}
+                          alt={entry.title}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D0E12] via-[#0D0E12]/20 to-transparent" />
+                        {entry.characterTag && (
+                          <span className="absolute left-3 top-3 rounded bg-black/70 px-2 py-0.5 font-mono text-[9px] text-[#DCE3F2]">
+                            {entry.characterTag}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="truncate font-display text-sm font-bold text-[#ECEFF6]">
+                              {entry.title}
+                            </h3>
+                            <p className="truncate text-[11px] text-[#9BA3B5]">
+                              {entry.artistName}
+                            </p>
+                          </div>
+                          {entry.sourceUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playUiSound('click');
+                                void window.silverium?.openExternal?.(entry.sourceUrl);
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/35 px-2 py-0.5 font-mono text-[9px] text-[#DCE3F2] transition hover:border-[rgba(var(--accent-rgb),0.55)] hover:text-[var(--accent-bright)]"
+                            >
+                              <span>{entry.sourcePlatform || 'Artist'}</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </button>
+                          ) : (
+                            <span className="shrink-0 rounded-full border border-white/10 bg-black/25 px-2 py-0.5 font-mono text-[9px] text-[#9BA3B5]">
+                              {entry.sourcePlatform || 'Community'}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void updateUiStyle({
+                              backdropId: 'custom',
+                              customBackdropUrl: entry.imageUrl,
+                            });
+                            playUiSound('toggleOn');
+                            notify(`${t('setAsBackdrop')}: ${entry.title}`, 'success');
+                          }}
+                          className="btn-obsidian inline-flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-[10px] font-semibold"
+                        >
+                          <ImageIcon className="h-3 w-3 text-[var(--brass-accent)]" />
+                          <span>Use as Background</span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
 

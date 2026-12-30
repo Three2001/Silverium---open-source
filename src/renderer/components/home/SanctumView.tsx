@@ -102,9 +102,13 @@ export function SanctumView() {
     DETECTIVE_TITLES.find((item) => item.id === detectiveProfile.equippedTitleId)?.label ||
     rankInfo.title;
 
+  const milestones = config?.cloudMilestones?.length
+    ? config.cloudMilestones
+    : SILVER_PALACE_MILESTONES;
+
   const activeMilestone =
-    SILVER_PALACE_MILESTONES.find((m) => m.id === selectedMilestoneId) ||
-    SILVER_PALACE_MILESTONES[0];
+    milestones.find((m) => m.id === selectedMilestoneId) ||
+    milestones[0];
 
   const streakDots = Math.min(7, Math.max(0, detectiveProfile.checkInStreak || 0));
 
@@ -367,7 +371,7 @@ export function SanctumView() {
           {/* Interactive Live Countdown HUD */}
           <div className="silvernia-glass silvernia-cut victorian-frame flex w-fit max-w-full flex-col gap-3 px-5 py-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              {SILVER_PALACE_MILESTONES.map((m) => {
+              {milestones.map((m) => {
                 const selected = m.id === activeMilestone.id;
                 return (
                   <button

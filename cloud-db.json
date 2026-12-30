@@ -6,6 +6,36 @@
   "xxmiImporterFolder": "SPMI",
   "characters": [],
   "supporters": [],
+  "communityArt": [],
+  "milestones": [
+    {
+      "id": "ny-event-2026",
+      "label": "New Year",
+      "shortLabel": "NY EVENT",
+      "title": "Silvernia New Year Event",
+      "subtitle": "Version 1.0 seasonal event content & rewards",
+      "targetIso": "2026-12-31T08:00:00Z",
+      "accentHex": "#f2c15a"
+    },
+    {
+      "id": "phase2-red-rose",
+      "label": "Red Rose",
+      "shortLabel": "PHASE 2",
+      "title": "Phase 2 Banner: Red Rose",
+      "subtitle": "The Bloodbath Mystery • 4★ Cordelia, Lorin, Gucia",
+      "targetIso": "2027-01-04T08:00:00Z",
+      "accentHex": "#e05263"
+    },
+    {
+      "id": "patch-1-1",
+      "label": "Patch 1.1",
+      "shortLabel": "PATCH 1.1",
+      "title": "Version 1.1 Major Update",
+      "subtitle": "Next scheduled Silver Palace patch & content drop",
+      "targetIso": "2027-01-25T08:00:00Z",
+      "accentHex": "#6ec8f5"
+    }
+  ],
   "hashMigrations": {},
   "runtimePatterns": {
     "schemaVersion": 3,

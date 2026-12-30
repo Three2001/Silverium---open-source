@@ -76,7 +76,12 @@ import {
   triggerF10Reload,
   withdrawBundledPakRuntime,
 } from './services/liveReload';
-import { runLiveSwapProbe } from './services/studioPipe';
+import {
+  listLiveCharacterPieces,
+  resetLiveCharacterPieces,
+  runLiveSwapProbe,
+  setLiveCharacterPiece,
+} from './services/studioPipe';
 import { syncPatternsToDisk } from './services/runtimePatterns';
 import {
   gbDownloadAndInstall,
@@ -91,6 +96,7 @@ import {
 } from './services/ue5Optimizer';
 import {
   applyGraphicsSettings,
+  downloadDlss5ModelToVault,
   getGraphicsStatus,
   importDlss5ModelFile,
   importReshadePresetFile,
@@ -538,6 +544,13 @@ function registerIpcHandlers(): void {
     return res;
   });
   ipcMain.handle('game:liveSwapProbe', () => runLiveSwapProbe());
+  ipcMain.handle('studio:listPieces', () => listLiveCharacterPieces());
+  ipcMain.handle(
+    'studio:setPiece',
+    (_e, params: { compId: string; slotIndex: number; visible: boolean }) =>
+      setLiveCharacterPiece(params)
+  );
+  ipcMain.handle('studio:resetPieces', () => resetLiveCharacterPieces());
 
   // GameBanana integration
   ipcMain.handle('gb:getCategories', () => gbGetCategories());
@@ -601,8 +614,20 @@ function registerIpcHandlers(): void {
 
   // Client-Side Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + Official Signed ReShade)
   ipcMain.handle('graphics:getStatus', () => getGraphicsStatus());
-  ipcMain.handle('graphics:install', async (_e, target: 'optiscaler' | 'dlss5' | 'reshade' | 'both') => {
+  ipcMain.handle(
+    'graphics:install',
+    async (_e, target: 'optiscaler' | 'dlss5' | 'dlss5-nvfp4' | 'reshade' | 'both') => {
       const res = await installOrUpdateGraphics(target, (evt: GraphicsInstallProgress) => {
+        sendToRenderer('graphics:progress', evt);
+      });
+      sendToRenderer('game:status', getCachedGameStatus());
+      return res;
+    }
+  );
+  ipcMain.handle(
+    'graphics:downloadDlss5Model',
+    async (_e, variant: 'rtx50-signed' | 'rtx20-50-compat') => {
+      const res = await downloadDlss5ModelToVault(variant, (evt: GraphicsInstallProgress) => {
         sendToRenderer('graphics:progress', evt);
       });
       sendToRenderer('game:status', getCachedGameStatus());

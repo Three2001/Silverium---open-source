@@ -32,6 +32,7 @@ import {
   getNextUpcomingMilestone,
   getPreviousSilverPalaceDayKey,
   getSilverPalaceDayKey,
+  SILVER_PALACE_MILESTONES,
   type CountdownParts,
 } from '../../shared/gameEvents';
 import {
@@ -326,17 +327,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [dailyState, detectiveProfile, hasCheckedInToday, mods, presets.length]);
 
   const countdown = useMemo(() => {
-    const milestone = getNextUpcomingMilestone(nowMs);
-    const chosenIso =
-      selectedMilestoneId === 'ny-event-2026'
-        ? '2026-12-31T08:00:00Z'
-        : selectedMilestoneId === 'phase2-red-rose'
-          ? '2027-01-04T08:00:00Z'
-          : selectedMilestoneId === 'patch-1-1'
-            ? '2027-01-25T08:00:00Z'
-            : milestone.targetIso;
+    const activeMilestones = config?.cloudMilestones?.length
+      ? config.cloudMilestones
+      : SILVER_PALACE_MILESTONES;
+    const selected = activeMilestones.find((m) => m.id === selectedMilestoneId);
+    const chosenIso = selected?.targetIso || getNextUpcomingMilestone(nowMs).targetIso;
     return computeCountdown(chosenIso, nowMs);
-  }, [nowMs, selectedMilestoneId]);
+  }, [config?.cloudMilestones, nowMs, selectedMilestoneId]);
 
   const dailyResetCountdown = useMemo(() => computeDailyResetCountdown(nowMs), [nowMs]);
 

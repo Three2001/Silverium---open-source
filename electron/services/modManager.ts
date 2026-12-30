@@ -3801,6 +3801,8 @@ export async function syncCloudDb(): Promise<{
           releaseUrl?: string;
           characters?: CharacterDef[];
           supporters?: Array<{ name: string; tier: string; since?: string }>;
+          communityArt?: SilveriumConfig['communityArt'];
+          milestones?: SilveriumConfig['cloudMilestones'];
           runtimePatterns?: RuntimePatternConfig;
         }
       | CharacterDef[];
@@ -3833,6 +3835,17 @@ export async function syncCloudDb(): Promise<{
       !Array.isArray(payload) && Array.isArray(payload.supporters)
         ? payload.supporters
         : undefined;
+    const communityArt =
+      !Array.isArray(payload) && Array.isArray(payload.communityArt)
+        ? payload.communityArt.filter(
+            (item) =>
+              item &&
+              typeof item.id === 'string' &&
+              typeof item.imageUrl === 'string' &&
+              /^https?:\/\//i.test(item.imageUrl) &&
+              typeof item.artistName === 'string'
+          )
+        : undefined;
 
     if (!latestRemoteVersion) {
       try {
@@ -3859,7 +3872,22 @@ export async function syncCloudDb(): Promise<{
     const patch: Partial<SilveriumConfig> = {
       customCharacters: Array.from(byId.values()),
     };
+    const cloudMilestones =
+      !Array.isArray(payload) && Array.isArray(payload.milestones)
+        ? payload.milestones.filter(
+            (m) =>
+              m &&
+              typeof m.id === 'string' &&
+              typeof m.label === 'string' &&
+              typeof m.shortLabel === 'string' &&
+              typeof m.title === 'string' &&
+              typeof m.targetIso === 'string' &&
+              Number.isFinite(Date.parse(m.targetIso))
+          )
+        : undefined;
     if (cloudSupporters) patch.cloudSupporters = cloudSupporters;
+    if (communityArt) patch.communityArt = communityArt;
+    if (cloudMilestones && cloudMilestones.length > 0) patch.cloudMilestones = cloudMilestones;
     if (latestRemoteVersion) patch.latestRemoteVersion = latestRemoteVersion;
     if (latestReleaseUrl) patch.latestReleaseUrl = latestReleaseUrl;
     if (!Array.isArray(payload) && payload.runtimePatterns?.targets?.length) {

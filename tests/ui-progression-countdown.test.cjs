@@ -269,3 +269,14 @@ test('storage saveConfig and fresh loadConfig preserve uiStyle, detectiveProfile
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('GitHub art submission template exists and ARTIST_SUBMISSION_URL links to it', () => {
+  assert.ok(
+    prog.ARTIST_SUBMISSION_URL.includes('template=submit-art.yml'),
+    `Expected template=submit-art.yml in ${prog.ARTIST_SUBMISSION_URL}`
+  );
+  const templatePath = path.resolve(__dirname, '..', '.github', 'ISSUE_TEMPLATE', 'submit-art.yml');
+  assert.equal(fs.existsSync(templatePath), true, `Missing issue template: ${templatePath}`);
+  const yaml = fs.readFileSync(templatePath, 'utf-8');
+  assert.ok(yaml.includes('art-submission'));
+});

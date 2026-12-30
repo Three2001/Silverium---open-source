@@ -75,6 +75,9 @@ const api: SilveriumAPI = {
   triggerLiveRefresh: (options) => ipcRenderer.invoke('game:triggerLiveRefresh', options),
   launchGame: (target) => ipcRenderer.invoke('game:launch', target),
   runLiveSwapProbe: () => ipcRenderer.invoke('game:liveSwapProbe'),
+  listLiveCharacterPieces: () => ipcRenderer.invoke('studio:listPieces'),
+  setLiveCharacterPiece: (params) => ipcRenderer.invoke('studio:setPiece', params),
+  resetLiveCharacterPieces: () => ipcRenderer.invoke('studio:resetPieces'),
 
   // GameBanana integration
   gbGetCategories: () => ipcRenderer.invoke('gb:getCategories'),
@@ -97,6 +100,7 @@ const api: SilveriumAPI = {
   // Client-Side Graphics Enhancer (OptiScaler + DLSS 5 Pre-SR + Official Signed ReShade)
   getGraphicsStatus: () => ipcRenderer.invoke('graphics:getStatus'),
   installOrUpdateGraphics: (target) => ipcRenderer.invoke('graphics:install', target),
+  downloadDlss5Model: (variant) => ipcRenderer.invoke('graphics:downloadDlss5Model', variant),
   applyGraphicsSettings: (patch) => ipcRenderer.invoke('graphics:apply', patch),
   importReshadePreset: () => ipcRenderer.invoke('graphics:importPreset'),
   importCustomArt: (slotId) => ipcRenderer.invoke('ui:importCustomArt', slotId),

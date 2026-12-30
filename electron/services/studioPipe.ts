@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { IS_WINDOWS } from './linuxSupport';
 import { getRuntimeVaultDir, loadConfig } from './storage';
 import { readRuntimeTelemetry } from './runtimePatterns';
+import type { LiveCharacterPiecesResult } from '../../src/shared/types';
 
 const STUDIO_PIPE_PATH = '\\\\.\\pipe\\silverium-studio';
 
@@ -379,6 +380,49 @@ export async function runLiveSwapProbe(): Promise<LiveSwapProbeResponse> {
   const res = await sendStudioPipeCommand<LiveSwapProbeResponse>({ cmd: 'ue_probe' }, 20000);
   if (!res) {
     return { ok: false, error: 'Studio pipe unavailable or probe timed out' };
+  }
+  return res;
+}
+
+export async function listLiveCharacterPieces(): Promise<LiveCharacterPiecesResult> {
+  const res = await sendStudioPipeCommand<LiveCharacterPiecesResult>({ cmd: 'list_pieces' }, 8000);
+  if (!res) {
+    return { ok: false, components: [], error: 'Game is not running or Studio pipe is unavailable.' };
+  }
+  return res;
+}
+
+export async function setLiveCharacterPiece(params: {
+  compId: string;
+  slotIndex: number;
+  visible: boolean;
+}): Promise<{ ok: boolean; visible?: boolean; error?: string }> {
+  const res = await sendStudioPipeCommand<{ ok: boolean; visible?: boolean; error?: string }>(
+    {
+      cmd: 'set_piece',
+      compId: params.compId,
+      slotIndex: params.slotIndex,
+      visible: params.visible,
+    },
+    5000
+  );
+  if (!res) {
+    return { ok: false, error: 'Studio pipe unavailable.' };
+  }
+  return res;
+}
+
+export async function resetLiveCharacterPieces(): Promise<{
+  ok: boolean;
+  restored?: number;
+  error?: string;
+}> {
+  const res = await sendStudioPipeCommand<{ ok: boolean; restored?: number; error?: string }>(
+    { cmd: 'reset_pieces' },
+    6000
+  );
+  if (!res) {
+    return { ok: false, error: 'Studio pipe unavailable.' };
   }
   return res;
 }

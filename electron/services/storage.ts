@@ -810,6 +810,8 @@ export function detectSilverPalacePaths(
       ? existing.appliedUe5Tweaks
       : [],
     ...(existing?.cloudSupporters ? { cloudSupporters: existing.cloudSupporters } : {}),
+    ...(existing?.communityArt ? { communityArt: existing.communityArt } : {}),
+    ...(existing?.cloudMilestones ? { cloudMilestones: existing.cloudMilestones } : {}),
     ...(existing?.latestRemoteVersion ? { latestRemoteVersion: existing.latestRemoteVersion } : {}),
     ...(existing?.latestReleaseUrl ? { latestReleaseUrl: existing.latestReleaseUrl } : {}),
     ...(existing?.runtimePatterns ? { runtimePatterns: existing.runtimePatterns } : {}),

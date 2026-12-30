@@ -34,7 +34,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.2.0-studio";
+constexpr const char* kRuntimeVersion = "2.3.0-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
@@ -1144,10 +1144,12 @@ struct LiveRefreshResult {
 LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgIds);
 
 struct PakOpRequest {
-  enum class Op { Mount, Unmount, Refresh } op = Op::Mount;
+  enum class Op { Mount, Unmount, Refresh, ListPieces, SetPiece, ResetPieces } op = Op::Mount;
   std::wstring pakPath;
   uint32_t priority = 0;
   bool refresh = true;
+  std::string jsonPayload;
+  std::string jsonResponse;
   std::atomic<bool> claimed{false};
   bool ok = false;
   std::string error;
@@ -1342,6 +1344,10 @@ void ExecuteRefreshOnlyDirect(PakOpRequest* req) {
   req->error = req->refreshResult.error;
 }
 
+void ExecuteListPiecesDirect(PakOpRequest* req);
+void ExecuteSetPieceDirect(PakOpRequest* req);
+void ExecuteResetPiecesDirect(PakOpRequest* req);
+
 void RunLateMaterialRepairOnGameThread(HWND hwnd);
 
 LRESULT CALLBACK SilveriumSubclassWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -1365,6 +1371,12 @@ LRESULT CALLBACK SilveriumSubclassWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
         ExecuteUnmountDirect(req.get());
       } else if (req->op == PakOpRequest::Op::Refresh) {
         ExecuteRefreshOnlyDirect(req.get());
+      } else if (req->op == PakOpRequest::Op::ListPieces) {
+        ExecuteListPiecesDirect(req.get());
+      } else if (req->op == PakOpRequest::Op::SetPiece) {
+        ExecuteSetPieceDirect(req.get());
+      } else if (req->op == PakOpRequest::Op::ResetPieces) {
+        ExecuteResetPiecesDirect(req.get());
       } else {
         ExecuteHotMountDirect(req.get());
       }
@@ -1411,7 +1423,9 @@ bool DispatchPakOpGameThread(
     uint32_t priority,
     bool refresh,
     std::string& outErr,
-    LiveRefreshResult* outRefresh = nullptr) {
+    LiveRefreshResult* outRefresh = nullptr,
+    const std::string& jsonPayload = "",
+    std::string* outJsonResponse = nullptr) {
   std::lock_guard<std::mutex> opLock(g_pakOpMutex);
 
   auto req = std::make_shared<PakOpRequest>();
@@ -1419,6 +1433,7 @@ bool DispatchPakOpGameThread(
   req->pakPath = pakPath;
   req->priority = priority;
   req->refresh = refresh;
+  req->jsonPayload = jsonPayload;
 
   EnsureGameWindowHooked();
   if (g_gameHwnd && IsWindow(g_gameHwnd) && g_origWndProc.load() != nullptr) {
@@ -1446,6 +1461,7 @@ bool DispatchPakOpGameThread(
     if ((sent != 0 && result == 1) || req->claimed.load()) {
       outErr = req->error;
       if (outRefresh) *outRefresh = req->refreshResult;
+      if (outJsonResponse) *outJsonResponse = req->jsonResponse;
       return req->ok;
     }
 
@@ -1459,10 +1475,17 @@ bool DispatchPakOpGameThread(
       ExecuteUnmountDirect(req.get());
     } else if (op == PakOpRequest::Op::Refresh) {
       ExecuteRefreshOnlyDirect(req.get());
+    } else if (op == PakOpRequest::Op::ListPieces) {
+      ExecuteListPiecesDirect(req.get());
+    } else if (op == PakOpRequest::Op::SetPiece) {
+      ExecuteSetPieceDirect(req.get());
+    } else if (op == PakOpRequest::Op::ResetPieces) {
+      ExecuteResetPiecesDirect(req.get());
     } else {
       ExecuteHotMountDirect(req.get());
     }
   }
+  if (outJsonResponse) *outJsonResponse = req->jsonResponse;
   outErr = req->error;
   if (outRefresh) *outRefresh = req->refreshResult;
   return req->ok;
@@ -2107,6 +2130,10 @@ struct LiveRefreshEngine {
   uintptr_t ufnGetMaterial = 0;
   uintptr_t ufnSetMaterial = 0;
   uintptr_t ufnCleanUpOverrideMaterials = 0;
+  uintptr_t ufnShowMaterialSection = 0;
+  uintptr_t ufnShowAllMaterialSections = 0;
+  uintptr_t ufnSetVisibility = 0;
+  uintptr_t ufnIsVisible = 0;
 
   FnUObjectRename fnRename = nullptr;
   FnLoadPackage fnLoadPackage = nullptr;
@@ -2126,6 +2153,7 @@ struct VanillaMeshMemo {
 LiveRefreshEngine g_liveEngine;
 std::atomic<uint64_t> g_renameCounter{1};
 std::map<uintptr_t, std::wstring> g_hiddenModOnlyComps;
+std::map<uintptr_t, std::set<int32_t>> g_hiddenPieceSlots;
 std::map<uintptr_t, VanillaMeshMemo> g_compVanillaMesh;
 std::map<uintptr_t, uintptr_t> g_lateCheckComps;
 int g_lateCheckTicksLeft = 0;
@@ -2585,6 +2613,18 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
           L"/Script/Engine.PrimitiveComponent:CleanUpOverrideMaterials",
           L"/Script/Engine.PrimitiveComponent.CleanUpOverrideMaterials");
     }
+    g_liveEngine.ufnShowMaterialSection = findUFunction(
+        L"/Script/Engine.SkinnedMeshComponent:ShowMaterialSection",
+        L"/Script/Engine.SkinnedMeshComponent.ShowMaterialSection");
+    g_liveEngine.ufnShowAllMaterialSections = findUFunction(
+        L"/Script/Engine.SkinnedMeshComponent:ShowAllMaterialSections",
+        L"/Script/Engine.SkinnedMeshComponent.ShowAllMaterialSections");
+    g_liveEngine.ufnSetVisibility = findUFunction(
+        L"/Script/Engine.SceneComponent:SetVisibility",
+        L"/Script/Engine.SceneComponent.SetVisibility");
+    g_liveEngine.ufnIsVisible = findUFunction(
+        L"/Script/Engine.SceneComponent:IsVisible",
+        L"/Script/Engine.SceneComponent.IsVisible");
   }
 
   bool missingCoreObjs =
@@ -2640,6 +2680,11 @@ bool EnsureLiveRefreshEngineReady(std::string& outErr) {
           if (outerName == "SkinnedMeshComponent") {
             if (objName == "GetSkinnedAsset" && !g_liveEngine.ufnGetSkinnedAsset) g_liveEngine.ufnGetSkinnedAsset = obj;
             else if (objName == "SetSkinnedAssetAndUpdate" && !g_liveEngine.ufnSetSkinnedAssetAndUpdate) g_liveEngine.ufnSetSkinnedAssetAndUpdate = obj;
+            else if (objName == "ShowMaterialSection" && !g_liveEngine.ufnShowMaterialSection) g_liveEngine.ufnShowMaterialSection = obj;
+            else if (objName == "ShowAllMaterialSections" && !g_liveEngine.ufnShowAllMaterialSections) g_liveEngine.ufnShowAllMaterialSections = obj;
+          } else if (outerName == "SceneComponent") {
+            if (objName == "SetVisibility" && !g_liveEngine.ufnSetVisibility) g_liveEngine.ufnSetVisibility = obj;
+            else if (objName == "IsVisible" && !g_liveEngine.ufnIsVisible) g_liveEngine.ufnIsVisible = obj;
           } else if (outerName == "PrimitiveComponent" || outerName == "MeshComponent") {
             if (objName == "GetNumMaterials" && !g_liveEngine.ufnGetNumMaterials) g_liveEngine.ufnGetNumMaterials = obj;
             else if (objName == "GetMaterial" && !g_liveEngine.ufnGetMaterial) g_liveEngine.ufnGetMaterial = obj;
@@ -3191,11 +3236,18 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
   }
   QueryPerformanceCounter(&qpcWalkDone);
 
-  // Prune stale hidden mod-only component records and vanilla mesh memos
+  // Prune stale hidden mod-only component records, piece-slot overrides, and vanilla mesh memos
   std::set<uintptr_t> liveSkinnedSet(skinnedComps.begin(), skinnedComps.end());
   for (auto it = g_hiddenModOnlyComps.begin(); it != g_hiddenModOnlyComps.end();) {
     if (liveSkinnedSet.count(it->first) == 0) {
       it = g_hiddenModOnlyComps.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
+    if (liveSkinnedSet.count(it->first) == 0) {
+      it = g_hiddenPieceSlots.erase(it);
     } else {
       ++it;
     }
@@ -3908,6 +3960,390 @@ std::string GenerateSessionAuthToken() {
   return hex.str();
 }
 
+std::string FormatPieceLabel(const std::string& rawMatName) {
+  std::string s = rawMatName;
+  auto stripPrefix = [&](const char* pfx) {
+    size_t len = std::strlen(pfx);
+    if (s.size() > len && _strnicmp(s.c_str(), pfx, len) == 0) {
+      s = s.substr(len);
+    }
+  };
+  stripPrefix("MID_");
+  stripPrefix("MIC_");
+  stripPrefix("Mat_");
+  stripPrefix("MI_");
+  stripPrefix("M_");
+
+  auto stripSuffix = [&](const char* sfx) {
+    size_t len = std::strlen(sfx);
+    if (s.size() > len && _strnicmp(s.c_str() + (s.size() - len), sfx, len) == 0) {
+      s = s.substr(0, s.size() - len);
+    }
+  };
+  stripSuffix("_Inst");
+  stripSuffix("_C");
+
+  std::replace(s.begin(), s.end(), '_', ' ');
+  // Trim repeated/edge spaces
+  std::vector<std::string> tokens;
+  std::istringstream iss(s);
+  std::string tok;
+  while (iss >> tok) tokens.push_back(tok);
+  if (tokens.empty()) return rawMatName;
+
+  // Drop leading character-name token when there are 3+ tokens (e.g. "Alf Coat 01" -> "Coat 01")
+  if (tokens.size() >= 3) {
+    tokens.erase(tokens.begin());
+  }
+  std::string out;
+  for (size_t i = 0; i < tokens.size(); ++i) {
+    if (i > 0) out += ' ';
+    out += tokens[i];
+  }
+  return out;
+}
+
+std::string PtrToHexId(uintptr_t ptr) {
+  std::ostringstream oss;
+  oss << "0x" << std::hex << ptr;
+  return oss.str();
+}
+
+uintptr_t HexIdToPtr(const std::string& s) {
+  if (s.empty()) return 0;
+  try {
+    return static_cast<uintptr_t>(std::stoull(s, nullptr, 0));
+  } catch (...) {
+    return 0;
+  }
+}
+
+void CollectLiveCharacterSkinnedComps(
+    std::vector<uintptr_t>& outComps,
+    ProbeRegionCache* cache) {
+  outComps.clear();
+  if (!g_liveEngine.ready || !g_liveEngine.objObjectsAddr) return;
+  uintptr_t chunksPtr = 0;
+  int32_t numElements = 0;
+  if (!SafeCopyBytes(&chunksPtr, g_liveEngine.objObjectsAddr, sizeof(chunksPtr), cache) ||
+      !SafeCopyBytes(&numElements, g_liveEngine.objObjectsAddr + 0x14, sizeof(numElements), cache) ||
+      chunksPtr < 0x10000 || numElements <= 0 || numElements > 2000000) {
+    return;
+  }
+
+  std::string objName;
+  std::string outerName;
+  const int32_t numChunks = (numElements + 65535) / 65536;
+  for (int32_t c = 0; c < numChunks; ++c) {
+    uintptr_t chunkPtr = 0;
+    if (!SafeCopyBytes(&chunkPtr, chunksPtr + static_cast<size_t>(c) * sizeof(uintptr_t), sizeof(chunkPtr), cache) ||
+        chunkPtr < 0x10000) {
+      continue;
+    }
+    const int32_t count = std::min<int32_t>(65536, numElements - c * 65536);
+    for (int32_t i = 0; i < count; ++i) {
+      uintptr_t obj = 0;
+      if (!SafeCopyBytes(&obj, chunkPtr + static_cast<size_t>(i) * g_liveEngine.itemStride, sizeof(obj), cache) ||
+          obj < 0x10000) {
+        continue;
+      }
+      if (!IsObjectA(obj, g_liveEngine.clsSkinnedMeshComponent, cache)) continue;
+
+      uintptr_t outer = 0;
+      SafeCopyBytes(&outer, obj + 0x20, sizeof(outer), cache);
+      if (outer < 0x10000) continue;
+
+      if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, obj, objName, cache)) continue;
+      if (objName.rfind("Default__", 0) == 0) continue;
+      if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, outer, outerName, cache)) continue;
+      if (outerName.empty() || outerName.rfind("Default__", 0) == 0 ||
+          outerName.rfind("/Script/", 0) == 0) {
+        continue;
+      }
+      outComps.push_back(obj);
+    }
+  }
+}
+
+void ExecuteListPiecesDirect(PakOpRequest* req) {
+  if (!req) return;
+  std::string initErr;
+  if (!EnsureLiveRefreshEngineReady(initErr)) {
+    req->ok = false;
+    req->error = initErr;
+    req->jsonResponse = json{
+        {"ok", false},
+        {"runtimeVersion", kRuntimeVersion},
+        {"canToggleSections", false},
+        {"components", json::array()},
+        {"error", initErr},
+    }.dump();
+    return;
+  }
+
+  ProbeRegionCache cache{};
+  std::vector<uintptr_t> comps;
+  CollectLiveCharacterSkinnedComps(comps, &cache);
+
+  std::set<uintptr_t> liveSet(comps.begin(), comps.end());
+  for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
+    if (liveSet.count(it->first) == 0) it = g_hiddenPieceSlots.erase(it);
+    else ++it;
+  }
+
+  struct GetSkinnedAssetParms { void* returnValue = nullptr; };
+  struct GetNumMaterialsParms { int32_t returnValue = 0; };
+  struct GetMaterialParms { int32_t elementIndex = 0; uint32_t pad = 0; void* returnValue = nullptr; };
+
+  json componentsArr = json::array();
+  std::string meshName;
+  std::string actorName;
+  std::string matName;
+
+  for (uintptr_t comp : comps) {
+    FnProcessEvent pe = GetObjectProcessEventFn(comp, &cache);
+    if (!pe) continue;
+
+    uint32_t seh = 0;
+    GetSkinnedAssetParms gm{};
+    SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(comp),
+                            reinterpret_cast<void*>(g_liveEngine.ufnGetSkinnedAsset), &gm, &seh);
+    if (seh != 0 || !gm.returnValue) continue;
+    uintptr_t meshPtr = reinterpret_cast<uintptr_t>(gm.returnValue);
+    if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, meshPtr, meshName, &cache)) {
+      continue;
+    }
+
+    GetNumMaterialsParms nm{};
+    seh = 0;
+    SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(comp),
+                            reinterpret_cast<void*>(g_liveEngine.ufnGetNumMaterials), &nm, &seh);
+    if (seh != 0 || nm.returnValue <= 0 || nm.returnValue > 64) continue;
+
+    uintptr_t outer = 0;
+    SafeCopyBytes(&outer, comp + 0x20, sizeof(outer), &cache);
+    if (outer < 0x10000 ||
+        !ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, outer, actorName, &cache)) {
+      actorName = "UnknownActor";
+    }
+
+    const auto hiddenIt = g_hiddenPieceSlots.find(comp);
+    json piecesArr = json::array();
+    for (int32_t slot = 0; slot < nm.returnValue; ++slot) {
+      GetMaterialParms mp{};
+      mp.elementIndex = slot;
+      seh = 0;
+      SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(comp),
+                              reinterpret_cast<void*>(g_liveEngine.ufnGetMaterial), &mp, &seh);
+      if (seh != 0 || !mp.returnValue) {
+        matName = "Slot_" + std::to_string(slot);
+      } else if (!ResolveObjectNameWithNumber(
+                     g_liveEngine.fnamePoolAddr,
+                     reinterpret_cast<uintptr_t>(mp.returnValue),
+                     matName,
+                     &cache)) {
+        matName = "Slot_" + std::to_string(slot);
+      }
+      const bool visible =
+          hiddenIt == g_hiddenPieceSlots.end() || hiddenIt->second.count(slot) == 0;
+      piecesArr.push_back({
+          {"slotIndex", slot},
+          {"materialName", matName},
+          {"label", FormatPieceLabel(matName)},
+          {"visible", visible},
+      });
+    }
+
+    componentsArr.push_back({
+        {"compId", PtrToHexId(comp)},
+        {"meshName", meshName},
+        {"actorName", actorName},
+        {"pieces", piecesArr},
+    });
+  }
+
+  const bool canToggle = g_liveEngine.ufnShowMaterialSection != 0;
+  req->ok = true;
+  req->jsonResponse = json{
+      {"ok", true},
+      {"runtimeVersion", kRuntimeVersion},
+      {"canToggleSections", canToggle},
+      {"components", componentsArr},
+  }.dump();
+}
+
+void ExecuteSetPieceDirect(PakOpRequest* req) {
+  if (!req) return;
+  std::string initErr;
+  if (!EnsureLiveRefreshEngineReady(initErr)) {
+    req->ok = false;
+    req->error = initErr;
+    req->jsonResponse = json{{"ok", false}, {"error", initErr}}.dump();
+    return;
+  }
+  if (!g_liveEngine.ufnShowMaterialSection) {
+    req->ok = false;
+    req->error = "ShowMaterialSection is not available in this game build.";
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  std::string compId;
+  int32_t slotIndex = -1;
+  bool visible = true;
+  try {
+    auto obj = json::parse(req->jsonPayload);
+    compId = obj.value("compId", "");
+    slotIndex = obj.value("slotIndex", -1);
+    visible = obj.value("visible", true);
+  } catch (const std::exception& ex) {
+    req->ok = false;
+    req->error = ex.what();
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  const uintptr_t targetComp = HexIdToPtr(compId);
+  if (targetComp < 0x10000 || slotIndex < 0 || slotIndex >= 64) {
+    req->ok = false;
+    req->error = "Invalid component id or slot index.";
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  ProbeRegionCache cache{};
+  std::vector<uintptr_t> comps;
+  CollectLiveCharacterSkinnedComps(comps, &cache);
+  if (std::find(comps.begin(), comps.end(), targetComp) == comps.end()) {
+    req->ok = false;
+    req->error = "Mesh component is no longer live. Click Scan Pieces to refresh.";
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  FnProcessEvent pe = GetObjectProcessEventFn(targetComp, &cache);
+  if (!pe) {
+    req->ok = false;
+    req->error = "Could not resolve ProcessEvent on mesh component.";
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  struct GetNumMaterialsParms { int32_t returnValue = 0; };
+  GetNumMaterialsParms nm{};
+  uint32_t seh = 0;
+  SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(targetComp),
+                          reinterpret_cast<void*>(g_liveEngine.ufnGetNumMaterials), &nm, &seh);
+  if (seh != 0 || slotIndex >= nm.returnValue) {
+    req->ok = false;
+    req->error = "Slot index out of range for this mesh.";
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  struct ShowMaterialSectionParms {
+    int32_t materialId = 0;
+    int32_t sectionIndex = 0;
+    uint8_t bShow = 1;
+    uint8_t pad[3]{};
+    int32_t lodIndex = 0;
+  };
+  int appliedLods = 0;
+  for (int32_t lod = 0; lod < 4; ++lod) {
+    ShowMaterialSectionParms sp{};
+    sp.materialId = slotIndex;
+    sp.sectionIndex = slotIndex;
+    sp.bShow = visible ? 1 : 0;
+    sp.lodIndex = lod;
+    seh = 0;
+    SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(targetComp),
+                            reinterpret_cast<void*>(g_liveEngine.ufnShowMaterialSection),
+                            &sp, &seh);
+    if (seh == 0) ++appliedLods;
+  }
+
+  if (appliedLods == 0) {
+    req->ok = false;
+    req->error = "ShowMaterialSection raised an exception on all LODs.";
+    req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
+    return;
+  }
+
+  if (visible) {
+    auto it = g_hiddenPieceSlots.find(targetComp);
+    if (it != g_hiddenPieceSlots.end()) {
+      it->second.erase(slotIndex);
+      if (it->second.empty()) g_hiddenPieceSlots.erase(it);
+    }
+  } else {
+    g_hiddenPieceSlots[targetComp].insert(slotIndex);
+  }
+
+  req->ok = true;
+  req->jsonResponse = json{{"ok", true}, {"visible", visible}}.dump();
+}
+
+void ExecuteResetPiecesDirect(PakOpRequest* req) {
+  if (!req) return;
+  std::string initErr;
+  if (!EnsureLiveRefreshEngineReady(initErr)) {
+    req->ok = false;
+    req->error = initErr;
+    req->jsonResponse = json{{"ok", false}, {"error", initErr}}.dump();
+    return;
+  }
+
+  ProbeRegionCache cache{};
+  std::vector<uintptr_t> comps;
+  CollectLiveCharacterSkinnedComps(comps, &cache);
+  std::set<uintptr_t> liveSet(comps.begin(), comps.end());
+
+  struct ShowAllMaterialSectionsParms { int32_t lodIndex = 0; };
+  struct ShowMaterialSectionParms {
+    int32_t materialId = 0;
+    int32_t sectionIndex = 0;
+    uint8_t bShow = 1;
+    uint8_t pad[3]{};
+    int32_t lodIndex = 0;
+  };
+
+  int restored = 0;
+  for (const auto& kv : g_hiddenPieceSlots) {
+    if (liveSet.count(kv.first) == 0) continue;
+    FnProcessEvent pe = GetObjectProcessEventFn(kv.first, &cache);
+    if (!pe) continue;
+    if (g_liveEngine.ufnShowAllMaterialSections) {
+      for (int32_t lod = 0; lod < 4; ++lod) {
+        ShowAllMaterialSectionsParms ap{lod};
+        uint32_t seh = 0;
+        SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(kv.first),
+                                reinterpret_cast<void*>(g_liveEngine.ufnShowAllMaterialSections),
+                                &ap, &seh);
+      }
+      restored += static_cast<int>(kv.second.size());
+    } else if (g_liveEngine.ufnShowMaterialSection) {
+      for (int32_t slot : kv.second) {
+        for (int32_t lod = 0; lod < 4; ++lod) {
+          ShowMaterialSectionParms sp{};
+          sp.materialId = slot;
+          sp.sectionIndex = slot;
+          sp.bShow = 1;
+          sp.lodIndex = lod;
+          uint32_t seh = 0;
+          SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(kv.first),
+                                  reinterpret_cast<void*>(g_liveEngine.ufnShowMaterialSection),
+                                  &sp, &seh);
+        }
+        ++restored;
+      }
+    }
+  }
+  g_hiddenPieceSlots.clear();
+
+  req->ok = true;
+  req->jsonResponse = json{{"ok", true}, {"restored", restored}}.dump();
+}
+
 // ============================================================================
 // BACKGROUND WORKER & NAMED PIPE + LOOPBACK TCP SERVER (Runs OUTSIDE DllMain)
 // ============================================================================
@@ -4052,6 +4488,33 @@ std::string HandleStudioCommandJson(const std::string& rawLine, bool requireAuth
 
     if (cmd == "ue_probe") {
       return RunReflectionProbe().dump();
+    }
+
+    if (cmd == "list_pieces") {
+      std::string err;
+      std::string jsonResp;
+      bool ok = DispatchPakOpGameThread(
+          PakOpRequest::Op::ListPieces, L"", 0, false, err, nullptr, rawLine, &jsonResp);
+      if (!jsonResp.empty()) return jsonResp;
+      return json{{"ok", ok}, {"error", err}}.dump();
+    }
+
+    if (cmd == "set_piece") {
+      std::string err;
+      std::string jsonResp;
+      bool ok = DispatchPakOpGameThread(
+          PakOpRequest::Op::SetPiece, L"", 0, false, err, nullptr, rawLine, &jsonResp);
+      if (!jsonResp.empty()) return jsonResp;
+      return json{{"ok", ok}, {"error", err}}.dump();
+    }
+
+    if (cmd == "reset_pieces") {
+      std::string err;
+      std::string jsonResp;
+      bool ok = DispatchPakOpGameThread(
+          PakOpRequest::Op::ResetPieces, L"", 0, false, err, nullptr, rawLine, &jsonResp);
+      if (!jsonResp.empty()) return jsonResp;
+      return json{{"ok", ok}, {"error", err}}.dump();
     }
 
     if (cmd == "send_key") {
