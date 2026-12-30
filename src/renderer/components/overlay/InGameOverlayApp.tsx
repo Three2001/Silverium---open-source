@@ -111,15 +111,22 @@ export function InGameOverlayApp({
   const [livePiecesData, setLivePiecesData] = useState<LiveCharacterPiecesResult | null>(null);
   const [scanningPieces, setScanningPieces] = useState(false);
   const [busyPieceKey, setBusyPieceKey] = useState<string | null>(null);
+  const [showFaceEyeMeshes, setShowFaceEyeMeshes] = useState(false);
+  const lastPiecesJsonRef = useRef<string>('');
 
   const scanLivePieces = async (options?: { silent?: boolean }) => {
     if (!window.silverium?.listLiveCharacterPieces) return;
     if (!options?.silent) setScanningPieces(true);
     try {
       const res = await window.silverium.listLiveCharacterPieces();
-      setLivePiecesData(res);
+      const serialized = JSON.stringify(res);
+      if (serialized !== lastPiecesJsonRef.current) {
+        lastPiecesJsonRef.current = serialized;
+        setLivePiecesData(res);
+      }
     } catch (err) {
       if (!options?.silent) {
+        lastPiecesJsonRef.current = '';
         setLivePiecesData({
           ok: false,
           components: [],
@@ -135,10 +142,11 @@ export function InGameOverlayApp({
     if (tab !== 'toggles' || !gameStatus.running) return;
     void scanLivePieces();
     const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       if (busyPieceKey === null) {
         void scanLivePieces({ silent: true });
       }
-    }, 2500);
+    }, 5000);
     return () => window.clearInterval(id);
   }, [tab, gameStatus.running, busyPieceKey]);
 
@@ -1217,7 +1225,7 @@ export function InGameOverlayApp({
               ) : livePiecesData && !livePiecesData.ok ? (
                 <div className="rounded-lg border border-[#E26D6D]/30 bg-[#E26D6D]/10 px-2.5 py-2 text-[10px] text-[#fda4af]">
                   {/unknown command/i.test(livePiecesData.error || '')
-                    ? 'Update SilveriumRuntime.asi to v2.3.1-studio to enable active-character outfit piece toggles.'
+                    ? 'Update SilveriumRuntime.asi to v2.3.2-studio to enable active-character outfit piece toggles.'
                     : livePiecesData.error || 'Could not scan active character pieces.'}
                 </div>
               ) : scanningPieces && !livePiecesData?.components?.length ? (
@@ -1230,8 +1238,16 @@ export function InGameOverlayApp({
                   No active character meshes found yet. Enter gameplay or the character screen and click <span className="text-[var(--brass-accent)]">Scan</span>.
                 </div>
               ) : (
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-                  {livePiecesData!.components!.map((comp) => {
+                (() => {
+                  const isFaceEyeMesh = (name: string) =>
+                    /face\d*|eye|pupil|cornea|lash/i.test(name);
+                  const outfitComps = livePiecesData!.components!.filter(
+                    (c) => !isFaceEyeMesh(c.meshName)
+                  );
+                  const faceComps = livePiecesData!.components!.filter((c) =>
+                    isFaceEyeMesh(c.meshName)
+                  );
+                  const renderMeshCard = (comp: (typeof outfitComps)[number]) => {
                     const meshVisible = comp.visible !== false;
                     const meshKey = `${comp.compId}:-1`;
                     const isBusyMesh = busyPieceKey === meshKey || busyPieceKey === 'reset';
@@ -1295,8 +1311,30 @@ export function InGameOverlayApp({
                         </div>
                       </div>
                     );
-                  })}
-                </div>
+                  };
+                  return (
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                      {outfitComps.map(renderMeshCard)}
+                      {faceComps.length > 0 && (
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setShowFaceEyeMeshes((v) => !v)}
+                            className="flex w-full items-center justify-between rounded-lg border border-[rgba(215,224,242,0.08)] bg-[#0D0E12]/50 px-2.5 py-1.5 text-[10px] font-medium text-[#9BA3B5] transition hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-[#ECEFF6]"
+                          >
+                            <span>Face & Eyes ({faceComps.length})</span>
+                            {showFaceEyeMeshes ? (
+                              <ChevronDown className="h-3 w-3 text-[var(--brass-accent)]" />
+                            ) : (
+                              <ChevronRight className="h-3 w-3 text-[#5E6576]" />
+                            )}
+                          </button>
+                          {showFaceEyeMeshes && faceComps.map(renderMeshCard)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
               )}
             </div>
 

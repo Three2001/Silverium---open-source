@@ -34,7 +34,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr const char* kRuntimeVersion = "2.3.1-studio";
+constexpr const char* kRuntimeVersion = "2.3.2-studio";
 constexpr const wchar_t* kStudioPipeName = L"\\\\.\\pipe\\silverium-studio";
 constexpr uint16_t kPreferredStudioTcpPort = 47219;
 constexpr UINT kWmSilveriumExec = WM_APP + 0x517;
@@ -2164,6 +2164,8 @@ std::atomic<uint64_t> g_renameCounter{1};
 std::map<uintptr_t, std::wstring> g_hiddenModOnlyComps;
 std::map<uintptr_t, std::set<int32_t>> g_hiddenPieceSlots;
 std::set<uintptr_t> g_hiddenPieceComps;
+std::set<uintptr_t> g_lastScannedComps;
+uintptr_t g_cachedLocalPc = 0;
 std::map<uintptr_t, VanillaMeshMemo> g_compVanillaMesh;
 std::map<uintptr_t, uintptr_t> g_lateCheckComps;
 int g_lateCheckTicksLeft = 0;
@@ -3305,6 +3307,8 @@ LiveRefreshResult ExecuteLivePackageRefresh(const std::set<uint64_t>& targetPkgI
       ++it;
     }
   }
+  g_lastScannedComps.clear();
+  g_cachedLocalPc = 0;
   for (auto it = g_compVanillaMesh.begin(); it != g_compVanillaMesh.end();) {
     if (liveSkinnedSet.count(it->first) == 0) {
       it = g_compVanillaMesh.erase(it);
@@ -4037,23 +4041,48 @@ std::string FormatPieceLabel(const std::string& rawMatName) {
   stripSuffix("_C");
 
   std::replace(s.begin(), s.end(), '_', ' ');
-  // Trim repeated/edge spaces
   std::vector<std::string> tokens;
   std::istringstream iss(s);
   std::string tok;
   while (iss >> tok) tokens.push_back(tok);
   if (tokens.empty()) return rawMatName;
 
-  // Drop leading character-name token when there are 3+ tokens (e.g. "Alf Coat 01" -> "Coat 01")
-  if (tokens.size() >= 3) {
+  // Drop trailing UE dynamic material instance ID tokens (6+ digits, e.g. 2147364820)
+  while (tokens.size() > 1 && tokens.back().size() >= 6 &&
+         std::all_of(tokens.back().begin(), tokens.back().end(),
+                     [](unsigned char ch) { return ch >= '0' && ch <= '9'; })) {
+    tokens.pop_back();
+  }
+
+  auto isLeadingNoise = [](const std::string& t) -> bool {
+    std::string low = t;
+    for (char& c : low) {
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+    }
+    if (low == "c" || low == "default" || low == "lod") return true;
+    if (low.size() > 7 && low.compare(low.size() - 7, 7, "default") == 0) return true;
+    static const char* kChars[] = {
+        "alf", "faessy", "feys", "fey", "ashley", "cinderella", "munin", "hugin",
+        "gratia", "tinsley", "firtho", "susan", "cynthia", "redrose", "cordelia",
+        "argos", "bentham", "kaboom", "skink", "gucia", "bunsen", "rex", "lorin",
+        "grimm", "morgane",
+    };
+    for (const char* name : kChars) {
+      if (low == name) return true;
+    }
+    return false;
+  };
+
+  while (tokens.size() > 1 && isLeadingNoise(tokens.front())) {
     tokens.erase(tokens.begin());
   }
+
   std::string out;
   for (size_t i = 0; i < tokens.size(); ++i) {
     if (i > 0) out += ' ';
     out += tokens[i];
   }
-  return out;
+  return out.empty() ? rawMatName : out;
 }
 
 std::string PtrToHexId(uintptr_t ptr) {
@@ -4143,7 +4172,7 @@ static bool IsPlayableCharacterHint(const std::string& lowerText) {
   static const char* kHints[] = {
       "alf", "cinderella", "ashley", "redrose", "red_rose", "cordelia",
       "gratia", "argos", "bentham", "firtho", "kaboom", "skink", "cynthia",
-      "tinsley", "gucia", "munin", "hugin", "feys", "fey", "susan",
+      "tinsley", "gucia", "munin", "hugin", "faessy", "feys", "fey", "susan",
       "bunsen", "rex", "lorin", "grimm", "morgane", "bp_char", "player",
       "hero", "playable",
   };
@@ -4247,6 +4276,69 @@ static uintptr_t FindLocalPlayerController(ProbeRegionCache* cache) {
   return fallbackPc;
 }
 
+void CollectLivePcAndSkinnedComps(
+    std::vector<uintptr_t>& outComps,
+    uintptr_t& outLocalPc,
+    ProbeRegionCache* cache) {
+  outComps.clear();
+  outLocalPc = 0;
+  if (!g_liveEngine.ready || !g_liveEngine.objObjectsAddr) return;
+  uintptr_t chunksPtr = 0;
+  int32_t numElements = 0;
+  if (!SafeCopyBytes(&chunksPtr, g_liveEngine.objObjectsAddr, sizeof(chunksPtr), cache) ||
+      !SafeCopyBytes(&numElements, g_liveEngine.objObjectsAddr + 0x14, sizeof(numElements), cache) ||
+      chunksPtr < 0x10000 || numElements <= 0 || numElements > 2000000) {
+    return;
+  }
+
+  std::string objName;
+  std::string outerName;
+  uintptr_t fallbackPc = 0;
+  const int32_t numChunks = (numElements + 65535) / 65536;
+  for (int32_t c = 0; c < numChunks; ++c) {
+    uintptr_t chunkPtr = 0;
+    if (!SafeCopyBytes(&chunkPtr, chunksPtr + static_cast<size_t>(c) * sizeof(uintptr_t), sizeof(chunkPtr), cache) ||
+        chunkPtr < 0x10000) {
+      continue;
+    }
+    const int32_t count = std::min<int32_t>(65536, numElements - c * 65536);
+    for (int32_t i = 0; i < count; ++i) {
+      uintptr_t obj = 0;
+      if (!SafeCopyBytes(&obj, chunkPtr + static_cast<size_t>(i) * g_liveEngine.itemStride, sizeof(obj), cache) ||
+          obj < 0x10000) {
+        continue;
+      }
+      if (g_liveEngine.clsPlayerController && outLocalPc == 0 &&
+          IsObjectA(obj, g_liveEngine.clsPlayerController, cache)) {
+        if (ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, obj, objName, cache) &&
+            objName.rfind("Default__", 0) != 0) {
+          if (CallReturnBoolFn(obj, g_liveEngine.ufnIsLocalPlayerController, true, cache)) {
+            outLocalPc = obj;
+          } else if (!fallbackPc) {
+            fallbackPc = obj;
+          }
+        }
+        continue;
+      }
+      if (!IsObjectA(obj, g_liveEngine.clsSkinnedMeshComponent, cache)) continue;
+
+      uintptr_t outer = 0;
+      SafeCopyBytes(&outer, obj + 0x20, sizeof(outer), cache);
+      if (outer < 0x10000) continue;
+
+      if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, obj, objName, cache)) continue;
+      if (objName.rfind("Default__", 0) == 0) continue;
+      if (!ResolveObjectNameWithNumber(g_liveEngine.fnamePoolAddr, outer, outerName, cache)) continue;
+      if (outerName.empty() || outerName.rfind("Default__", 0) == 0 ||
+          outerName.rfind("/Script/", 0) == 0) {
+        continue;
+      }
+      outComps.push_back(obj);
+    }
+  }
+  if (!outLocalPc) outLocalPc = fallbackPc;
+}
+
 void ExecuteListPiecesDirect(PakOpRequest* req) {
   if (!req) return;
   std::string initErr;
@@ -4266,7 +4358,9 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
 
   ProbeRegionCache cache{};
   std::vector<uintptr_t> comps;
-  CollectLiveCharacterSkinnedComps(comps, &cache);
+  uintptr_t localPc = 0;
+  CollectLivePcAndSkinnedComps(comps, localPc, &cache);
+  g_cachedLocalPc = localPc;
 
   std::set<uintptr_t> liveSet(comps.begin(), comps.end());
   for (auto it = g_hiddenPieceSlots.begin(); it != g_hiddenPieceSlots.end();) {
@@ -4349,7 +4443,6 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
     });
   }
 
-  uintptr_t localPc = FindLocalPlayerController(&cache);
   uintptr_t rawPawn = CallReturnPtrFn(localPc, g_liveEngine.ufnK2GetPawn, &cache);
   uintptr_t rawView = CallReturnPtrFn(localPc, g_liveEngine.ufnGetViewTarget, &cache);
   uintptr_t pawnRoot = ResolveRootActor(rawPawn, &cache);
@@ -4428,6 +4521,7 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
 
   json componentsArr = json::array();
   std::string matName;
+  g_lastScannedComps.clear();
 
   for (const auto& info : allInfos) {
     if (targetActor == 0 || info.rootActor != targetActor) continue;
@@ -4436,6 +4530,7 @@ void ExecuteListPiecesDirect(PakOpRequest* req) {
 
     FnProcessEvent pe = GetObjectProcessEventFn(info.comp, &cache);
     if (!pe) continue;
+    g_lastScannedComps.insert(info.comp);
 
     const auto hiddenIt = g_hiddenPieceSlots.find(info.comp);
     json piecesArr = json::array();
@@ -4520,11 +4615,18 @@ void ExecuteSetPieceDirect(PakOpRequest* req) {
   }
 
   ProbeRegionCache cache{};
-  std::vector<uintptr_t> comps;
-  CollectLiveCharacterSkinnedComps(comps, &cache);
-  if (std::find(comps.begin(), comps.end(), targetComp) == comps.end()) {
+  bool isLiveTarget = false;
+  if (g_lastScannedComps.count(targetComp) > 0) {
+    isLiveTarget = IsObjectA(targetComp, g_liveEngine.clsSkinnedMeshComponent, &cache);
+  } else {
+    std::vector<uintptr_t> comps;
+    CollectLiveCharacterSkinnedComps(comps, &cache);
+    isLiveTarget = std::find(comps.begin(), comps.end(), targetComp) != comps.end();
+  }
+  if (!isLiveTarget) {
+    g_lastScannedComps.erase(targetComp);
     req->ok = false;
-    req->error = "Mesh component is no longer live. Click Scan Pieces to refresh.";
+    req->error = "Mesh component is no longer live. Click Scan to refresh.";
     req->jsonResponse = json{{"ok", false}, {"error", req->error}}.dump();
     return;
   }
@@ -4594,15 +4696,26 @@ void ExecuteSetPieceDirect(PakOpRequest* req) {
   };
   int appliedLods = 0;
   for (int32_t lod = 0; lod < 4; ++lod) {
-    ShowMaterialSectionParms sp{};
-    sp.materialId = slotIndex;
-    sp.sectionIndex = slotIndex;
-    sp.bShow = visible ? 1 : 0;
-    sp.lodIndex = lod;
+    ShowMaterialSectionParms spAll{};
+    spAll.materialId = slotIndex;
+    spAll.sectionIndex = -1;
+    spAll.bShow = visible ? 1 : 0;
+    spAll.lodIndex = lod;
     seh = 0;
     SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(targetComp),
                             reinterpret_cast<void*>(g_liveEngine.ufnShowMaterialSection),
-                            &sp, &seh);
+                            &spAll, &seh);
+    if (seh == 0) ++appliedLods;
+
+    ShowMaterialSectionParms spExact{};
+    spExact.materialId = slotIndex;
+    spExact.sectionIndex = slotIndex;
+    spExact.bShow = visible ? 1 : 0;
+    spExact.lodIndex = lod;
+    seh = 0;
+    SafeCallProcessEventSeh(pe, reinterpret_cast<void*>(targetComp),
+                            reinterpret_cast<void*>(g_liveEngine.ufnShowMaterialSection),
+                            &spExact, &seh);
     if (seh == 0) ++appliedLods;
   }
 

@@ -524,7 +524,7 @@ test('buildReshadeIni emits UE5 DX12 depth anti-flicker keys when enabled', () =
   );
   assert.match(ini, /RESHADE_DEPTH_INPUT_IS_REVERSED=1/);
   assert.match(ini, /^\[DEPTH\]$/m);
-  assert.match(ini, /^DepthCopyBeforeClears=1$/m);
+  assert.match(ini, /^DepthCopyBeforeClears=0$/m);
   assert.match(ini, /^PerformanceMode=1$/m);
 });
 

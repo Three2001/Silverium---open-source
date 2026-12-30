@@ -318,7 +318,7 @@ export const SILVER_PALACE_ROSTER: CharacterDef[] = [
     rarity: 4,
     role: 'Guardian • Survival & Sustain',
     faction: 'MISS (Maid Institute)',
-    aliases: ['feys', 'fey'],
+    aliases: ['feys', 'fey', 'faessy'],
     category: 'characters',
     accentColor: '#8d6ce0',
     avatarUrl: './characters/feys.png?v=241',
@@ -579,37 +579,44 @@ export function matchCharacterFromLivePieces(
   materialNames: string[] = [],
   roster: CharacterDef[] = SILVER_PALACE_ROSTER
 ): CharacterDef | undefined {
-  const haystack = [activeActorName || '', ...meshNames, ...materialNames]
-    .join(' ')
-    .toLowerCase();
-  if (!haystack.trim()) return undefined;
-
   const playable = roster.filter((c) => c.category === 'characters');
-  let bestChar: CharacterDef | undefined;
-  let bestScore = 0;
-
-  for (const ch of playable) {
-    const tokens = new Set<string>([
-      ch.id.replace(/-/g, ''),
-      ch.id.replace(/-/g, '_'),
-      ...ch.aliases.map((a) => a.toLowerCase().trim()),
-    ]);
-    let score = 0;
-    for (const tok of tokens) {
-      if (!tok || tok.length < 3) continue;
-      // Match whole token or UE camelCase / underscore boundary (e.g. SK_AlfDefault_C_Body01)
-      const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (new RegExp(`(^|[^a-z])${escaped}($|[^a-z]|default)`, 'i').test(haystack)) {
-        score = Math.max(score, tok.length + 10);
-      } else if (haystack.includes(tok)) {
-        score = Math.max(score, tok.length);
+  const scoreInText = (haystack: string, baseWeight: number): CharacterDef | undefined => {
+    const low = haystack.toLowerCase();
+    if (!low.trim()) return undefined;
+    let bestChar: CharacterDef | undefined;
+    let bestScore = 0;
+    for (const ch of playable) {
+      const tokens = new Set<string>([
+        ch.id.replace(/-/g, ''),
+        ch.id.replace(/-/g, '_'),
+        ...ch.aliases.map((a) => a.toLowerCase().trim()),
+      ]);
+      let score = 0;
+      for (const tok of tokens) {
+        if (!tok || tok.length < 3) continue;
+        const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`(^|[^a-z])${escaped}($|[^a-z]|default)`, 'i').test(low)) {
+          score = Math.max(score, baseWeight + tok.length + 10);
+        } else if (low.includes(tok)) {
+          score = Math.max(score, baseWeight + tok.length);
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestChar = ch;
       }
     }
-    if (score > bestScore) {
-      bestScore = score;
-      bestChar = ch;
-    }
-  }
+    return bestScore > 0 ? bestChar : undefined;
+  };
 
-  return bestScore > 0 ? bestChar : undefined;
+  // Tier 1: Mesh names (strongest signal; prevents MI_Munin_alf_cloth from hijacking Alf as Munin)
+  const fromMeshes = scoreInText(meshNames.join(' '), 1000);
+  if (fromMeshes) return fromMeshes;
+
+  // Tier 2: Active root actor name
+  const fromActor = scoreInText(activeActorName || '', 100);
+  if (fromActor) return fromActor;
+
+  // Tier 3: Material names (last-resort fallback only)
+  return scoreInText(materialNames.join(' '), 1);
 }

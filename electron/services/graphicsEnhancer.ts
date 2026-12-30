@@ -1407,7 +1407,7 @@ export function buildReshadeIni(
       ...(antiFlicker
         ? [
             '[DEPTH]',
-            'DepthCopyBeforeClears=1',
+            'DepthCopyBeforeClears=0',
             'DepthCopyAtClearIndex=0',
             'UseAspectRatioHeuristics=1',
             'DisableINTZ=0',
@@ -1459,7 +1459,7 @@ export function buildReshadeIni(
 
   if (antiFlicker) {
     patches.DEPTH = {
-      DepthCopyBeforeClears: '1',
+      DepthCopyBeforeClears: '0',
       DepthCopyAtClearIndex: '0',
       UseAspectRatioHeuristics: '1',
       DisableINTZ: '0',
