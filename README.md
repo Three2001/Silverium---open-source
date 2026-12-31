@@ -1,4 +1,4 @@
-# Silverium (v2.4.1)
+# Silverium (v2.5.0)
 
 Created and maintained by 3.
 
@@ -10,14 +10,14 @@ Silverium is a free, open-source Windows and Linux mod manager and graphics hub 
 
 **Windows**
 
-1. Download **`Silverium.Setup.2.4.1.exe`** or **`Silverium-Portable-2.4.1.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium.Setup.2.5.0.exe`** or **`Silverium-Portable-2.5.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects Official Global Launcher and Epic Games Store installations automatically. If it asks for a folder, open **Settings** and select your game directory.
 
 **Linux (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam)**
 
-1. Download **`Silverium-2.4.1-x64.AppImage`** (or `Silverium-2.4.1-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
-2. Make it executable with `chmod +x Silverium-2.4.1-x64.AppImage` and launch it.
+1. Download **`Silverium-2.5.0-x64.AppImage`** (or `Silverium-2.5.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Make it executable with `chmod +x Silverium-2.5.0-x64.AppImage` and launch it.
 3. Open **Settings -> Linux Wine & Proton Runner** to confirm your detected runner and `WINEPREFIX`. Silverium persists `WINEDLLOVERRIDES="winmm=n,b"` automatically when launching in Modded mode.
 
 ### 2. Update Silverium in one click
@@ -48,23 +48,23 @@ You do not need to download a new installer for future releases.
 2. Silverium pauses all active mods, persists live OptiScaler/ReShade `.ini` edits, and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.4.1
+## What is new in v2.5.0
 
-- **Dropdown stacking fix.** Fixed the Tools and Filter menus in **Mods** and the Options menu in **Discover** appearing behind mod cards.
-- **Accurate splash art labels.** Fixed the meadow art caption to **Alf & Cynthia II**, updated the study art to **Tinsley's Study**, and updated the grand staircase caption.
-- **Sharp circular character portraits.** Switched the **Home** portrait dock and featured character card to crisp circular portraits and added a `?v=241` cache-buster on all 22 icon URLs so updated portraits always display.
-- **Simpler wording.** Cleaned up navigation and Rewards labels (**Home**, **Mods**, **Discover**, **Graphics**, **Rewards**, **Settings**, **Art Gallery**, **Customize**, **Quests**) and shortened quest descriptions.
+- **Live on-screen outfit piece toggles (`SilveriumRuntime.asi` `v2.4.0-studio`).** Auto-detects the active on-screen character (with Feys, Red Rose, Gucia, and Rex codenames), reads real `FSkeletalMaterial` slot names, supports whole-mesh toggles, collapses Face and Eyes, and keeps hidden pieces enforced across AnimBPs such as Alf Lunabelle.
+- **DLSS 5 NVFP4 Multipass, Skynizz v1.3.0, and automatic INI sanitizer.** Adds NVFP4 Multipass, Skynizz `RegionMask` and `Balanced` Post-SR preset, 1-click verified `nvngx_dlssnr.dll` downloads, and automatic sanitization of unsafe `[FrameGen]`, `[InitFlags]`, `[Mipmap]`, `[fakenvapi]`, `PreSrReduced`, and `Preset=22` overrides across all variants and on launch.
+- **ReShade DX12 stability, 145+ shaders, and 8 GB VRAM protection.** Defaults to Standard signed ReShade with an opt-in Add-on Build toggle for depth shaders, adds `iMMERSE`, `Prod80`, `Glamarye`, and `Fubax` packs plus the `Immersive` preset and UE5 depth anti-flicker, and adds the `8 GB VRAM & Crisp Textures` UE5 Optimizer preset.
+- **Community art submissions and Discover polish.** Adds the GitHub art submission workflow, syncs `communityArt` and `cloudMilestones` from `cloud-db.json`, and fixes Discover Options popover contrast.
 
-See [CHANGELOG.md](CHANGELOG.md) for v2.4.0, v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.4.1, v2.4.0, v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
 
 ## Core features
 
-- **Out-of-`Paks` UE5 `.pak` and IoStore loader.** Stages mods inside `Binaries\Win64\SilveriumMods` via `winmm.dll` and `SilveriumRuntime.asi` (`v2.2.0-studio`) for both Global and Epic builds so launcher sweeps do not delete your outfits.
-- **Live game bridge.** Uses the local named pipe `\\.\pipe\silverium-studio` on Windows and a token-authenticated `127.0.0.1` loopback TCP socket on Linux Wine/Proton for instant mount, unmount, and batched live refresh.
+- **Out-of-`Paks` UE5 `.pak` and IoStore loader.** Stages mods inside `Binaries\Win64\SilveriumMods` via `winmm.dll` and `SilveriumRuntime.asi` (`v2.4.0-studio`) for both Global and Epic builds so launcher sweeps do not delete your outfits.
+- **Live game bridge.** Uses the local named pipe `\\.\pipe\silverium-studio` on Windows and a token-authenticated `127.0.0.1` loopback TCP socket on Linux Wine/Proton for instant mount, unmount, live on-screen outfit piece toggles, and batched live refresh.
 - **XXMI, UE4SS Lua, and `.asi`/`.dll` support.** Manages 3DMigoto mods using zero-copy junctions/symlinks, UE4SS Lua scripts with non-destructive `mods.txt` journaling, and multi-variant `.asi` plugins routed cleanly into `Binaries/Win64/plugins/`.
 - **Discover browser.** Search, filter, preview, install, and update Silver Palace mods directly from GameBanana inside **Discover**.
 - **3D outfit viewer.** Inspect `.glb` and `.obj` meshes and toggle pieces inside the mod inspector drawer.
-- **Filters & FPS hub.** Switch between Standard OptiScaler and DLSS 5 Pre-SR Neural mode with hover/drag comparison previews, and apply official ReShade presets across 6 curated `.fx` shader packs (`SweetFX`, `qUINT`, `AstrayFX`, `OtisFX`, `Legacy`, and `slim`).
+- **Filters & FPS hub.** Switch between Standard OptiScaler, DLSS 5 Pre-SR Neural, and DLSS 5 NVFP4 Multipass with hover/drag comparison previews, and apply official ReShade presets across 10 curated `.fx` shader packs (145+ shaders including `SweetFX`, `qUINT`, `AstrayFX`, `OtisFX`, `iMMERSE`, `Prod80`, `Glamarye`, `Fubax`, `Legacy`, and `slim`).
 - **Five languages.** Switch between English, Simplified Chinese, Japanese, Korean, and Russian in the top bar.
 
 ## Safety and transparency

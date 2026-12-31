@@ -84,6 +84,21 @@ const BASE_UE5_PRESETS: Omit<Ue5TweakPreset, 'applied'>[] = [
       't.MaxFPS': '120',
     },
   },
+  {
+    id: 'vram-texture-streaming',
+    title: '8 GB VRAM & Crisp Textures',
+    subtitle:
+      'Caps the UE5 texture pool to fit 8 GB GPUs alongside OptiScaler/DLSS 5 and disables async Nanite compute to stop smooth low-LOD textures and paging stutters.',
+    category: 'performance',
+    risk: 'safe',
+    cvars: {
+      'r.Streaming.LimitPoolSizeToVRAM': '1',
+      'r.Streaming.PoolSize': '3584',
+      'r.Streaming.MaxTempMemoryAllowed': '128',
+      'r.MaxAnisotropy': '16',
+      'r.Nanite.Streaming.AsyncCompute': '0',
+    },
+  },
 ];
 
 export function getUe5Tweaks(): Ue5TweakPreset[] {

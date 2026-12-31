@@ -145,7 +145,7 @@ test('buildOptiScalerIni writes exact Skynizz/optiscaler-dlss5 keys and strips o
         PreSrReduced: 'false',
         CacheInterval: '1',
         CacheAdaptive: 'false',
-        WorkingScale: '0.67',
+        WorkingScale: '1.00',
         CacheFingerprint: 'true',
         CacheSurfaceFill: 'true',
         CacheAntiPop: 'true',
@@ -158,7 +158,7 @@ test('buildOptiScalerIni writes exact Skynizz/optiscaler-dlss5 keys and strips o
         PreSrReduced: 'false',
         CacheInterval: '2',
         CacheAdaptive: 'true',
-        WorkingScale: '0.67',
+        WorkingScale: '1.00',
         CacheFingerprint: 'true',
         CacheSurfaceFill: 'true',
         CacheAntiPop: 'true',
@@ -649,4 +649,134 @@ test('buildOptiScalerIni supports balanced Post-SR and strips cross-dialect keys
   assert.match(nvfp4Preserved, /^Passes=2$/m);
   assert.match(nvfp4Preserved, /^WorkingScale=0\.80$/m);
   assert.match(nvfp4Preserved, /^SkinProtection=true$/m);
+});
+
+test('DEFAULT_GRAPHICS_CONFIG defaults reshadeAddonBuild to false (standard signed build)', () => {
+  assert.equal(gfx.DEFAULT_GRAPHICS_CONFIG.reshadeAddonBuild, false);
+});
+
+test('buildOptiScalerIni sanitizes poisoned FrameGen, InitFlags, Mipmap, and fakenvapi across all variants', () => {
+  const poisoned = [
+    '[Upscalers]',
+    'Dx12Upscaler=dlss',
+    '[FrameGen]',
+    'Enabled=true',
+    'FGInput=NvngxFG',
+    'FGOutput=fsrfg',
+    'FGNvngxReplacement=FFX',
+    '[InitFlags]',
+    'AutoExposure=true',
+    'DepthInverted=true',
+    'JitterCancellation=false',
+    'DisplayResolution=true',
+    '[Mipmap]',
+    'MipmapBiasOverride=-0.766061',
+    'MipmapBiasFixedOverride=true',
+    'MipmapBiasScaleOverride=true',
+    'MipmapBiasOverrideAll=true',
+    '[fakenvapi]',
+    'ForceReflex=2',
+    'LowLatencyInput=3',
+    'LowLatencyOutput=6',
+  ].join('\r\n');
+
+  for (const variant of ['standard', 'dlss5-presr', 'dlss5-nvfp4']) {
+    const out = gfx.buildOptiScalerIni(poisoned, {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: variant,
+    });
+    assert.match(out, /^Enabled=auto$/m, `${variant}: FrameGen.Enabled`);
+    assert.match(out, /^FGInput=auto$/m, `${variant}: FrameGen.FGInput`);
+    assert.match(out, /^FGOutput=auto$/m, `${variant}: FrameGen.FGOutput`);
+    assert.match(out, /^FGNvngxReplacement=auto$/m, `${variant}: FrameGen.FGNvngxReplacement`);
+    assert.match(out, /^AutoExposure=auto$/m, `${variant}: InitFlags.AutoExposure`);
+    assert.match(out, /^DepthInverted=auto$/m, `${variant}: InitFlags.DepthInverted`);
+    assert.match(out, /^JitterCancellation=auto$/m, `${variant}: InitFlags.JitterCancellation`);
+    assert.match(out, /^DisplayResolution=auto$/m, `${variant}: InitFlags.DisplayResolution`);
+    assert.match(out, /^MipmapBiasOverride=auto$/m, `${variant}: Mipmap.MipmapBiasOverride`);
+    assert.match(out, /^MipmapBiasFixedOverride=auto$/m, `${variant}: Mipmap.MipmapBiasFixedOverride`);
+    assert.match(out, /^MipmapBiasScaleOverride=auto$/m, `${variant}: Mipmap.MipmapBiasScaleOverride`);
+    assert.match(out, /^MipmapBiasOverrideAll=auto$/m, `${variant}: Mipmap.MipmapBiasOverrideAll`);
+    assert.match(out, /^ForceReflex=auto$/m, `${variant}: fakenvapi.ForceReflex`);
+    assert.match(out, /^LowLatencyInput=auto$/m, `${variant}: fakenvapi.LowLatencyInput`);
+    assert.match(out, /^LowLatencyOutput=auto$/m, `${variant}: fakenvapi.LowLatencyOutput`);
+  }
+});
+
+test('buildOptiScalerIni clears stale PreSrReduced=true on dlss5-presr even when Enabled=true', () => {
+  const stalePresr = [
+    '[Upscalers]',
+    'Dx12Upscaler=dlss',
+    '[DlssNr]',
+    'Enabled=true',
+    'PreSr=true',
+    'PreSrReduced=true',
+    'WorkingScale=0.670000',
+  ].join('\r\n');
+
+  for (const preset of ['performance', 'quality']) {
+    const out = gfx.buildOptiScalerIni(
+      stalePresr,
+      {
+        ...gfx.DEFAULT_GRAPHICS_CONFIG,
+        optiscalerEnabled: true,
+        optiscalerVariant: 'dlss5-presr',
+        dlss5Preset: preset,
+      },
+      { writeDlss5Preset: false, writeDlss5Style: false }
+    );
+    assert.match(out, /^PreSrReduced=false$/m, `${preset} must clear stale PreSrReduced=true`);
+  }
+
+  const x8Out = gfx.buildOptiScalerIni(
+    stalePresr,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-presr',
+      dlss5Preset: 'x8',
+    },
+    { writeDlss5Preset: false, writeDlss5Style: false }
+  );
+  assert.match(x8Out, /^PreSrReduced=true$/m, 'x8 keeps PreSrReduced=true');
+});
+
+test('buildOptiScalerIni clears stale Preset=22 and SkinProtection=true on dlss5-nvfp4', () => {
+  const staleNvfp4 = [
+    '[Upscalers]',
+    'Dx12Upscaler=dlss',
+    '[DlssNr]',
+    'Enabled=true',
+    'RunBeforeSR=true',
+    'Preset=22',
+    'SkinProtection=true',
+    'ReversibleMode=1',
+  ].join('\r\n');
+
+  const autoInit = gfx.buildOptiScalerIni(
+    staleNvfp4,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-nvfp4',
+      dlss5Nvfp4Preset: 'auto',
+    },
+    { forceDlss5Init: true }
+  );
+  assert.match(autoInit, /^Preset=0$/m);
+  assert.match(autoInit, /^SkinProtection=auto$/m);
+  assert.match(autoInit, /^ReversibleMode=auto$/m);
+
+  const unsetHeal = gfx.buildOptiScalerIni(
+    staleNvfp4,
+    {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: 'dlss5-nvfp4',
+      dlss5Nvfp4Preset: undefined,
+    },
+    { writeDlss5Preset: false, writeDlss5Style: false }
+  );
+  assert.match(unsetHeal, /^Preset=0$/m);
 });

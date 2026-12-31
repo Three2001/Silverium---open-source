@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.4.1',
+  version: '2.5.0',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,17 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.5.0',
+    date: '2026-12-30',
+    title: 'Live Outfit Piece Toggles, DLSS 5 NVFP4 & INI Sanitizer, ReShade DX12 Stability & 8 GB VRAM Fix',
+    highlights: [
+      'Live on-screen character outfit piece toggles (SilveriumRuntime.asi v2.4.0-studio). Auto-detects the active on-screen playable character with tiered mesh, actor, and material matching plus codenames for Feys, Red Rose, Gucia, and Rex. Reads real FSkeletalMaterial slot names, supports whole-mesh toggles, collapses Face and Eyes cleanly, and keeps hidden pieces enforced with a lock-free UObject::ProcessEvent hook so AnimBPs (including Alf Lunabelle) cannot undo toggles.',
+      'DLSS 5 NVFP4 Multipass, Skynizz v1.3.0, and automatic UE5 INI sanitizer. Adds DLSS 5 NVFP4 Multipass (wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass), Skynizz v1.3.0 RegionMask and Balanced Post-SR preset, 1-click verified nvngx_dlssnr.dll downloads, and variant-isolated OptiScaler.ini persistence. Automatically resets unsafe UE5 and DX12 keys (FrameGen hijacks, InitFlags DisplayResolution/JitterCancellation/AutoExposure, Mipmap negative bias overrides, fakenvapi Reflex overrides, stale PreSrReduced=true, and stale Preset=22/SkinProtection=true) across all variants and on launch.',
+      'ReShade DX12 stability, 145+ shaders, and 8 GB VRAM protection. Defaults to Standard signed ReShade for DX12 command-queue stability and 8 GB VRAM headroom, with an opt-in Depth-Safe Add-on Build toggle for depth effects. Adds iMMERSE (MXAO, Solaris, Launchpad), Prod80, Glamarye, and Fubax packs (145+ .fx shaders), the built-in Immersive preset, UE5 depth anti-flicker (DepthCopyBeforeClears=0 and DisabledAddons=Generic Depth on non-depth presets), and the 8 GB VRAM & Crisp Textures UE5 Optimizer preset.',
+      'Community art submissions, cloud milestones, and Discover polish. Adds a GitHub community art submission workflow, syncs communityArt and cloudMilestones from cloud-db.json, and improves contrast on the Discover Options popover.',
+    ],
+  },
   {
     version: '2.4.1',
     date: '2026-12-29',
@@ -271,7 +282,7 @@ export const CODE_TRANSPARENCY_SECTIONS: CodeTransparencySection[] = [
     id: 'open-source-runtime',
     title: '2. Open-Source Pak Runtime & Live Hot-Mount Bridge (native/SilveriumRuntime)',
     summary:
-      'SilveriumRuntime.asi (v2.1.0-studio) mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, supports Global and Epic Games Store builds via .pdata constellation matching, and accepts local Game-Thread hot-mount commands for live .pak swapping.',
+      'SilveriumRuntime.asi (v2.4.0-studio) mounts cosmetic client skins from Binaries\\Win64\\SilveriumMods without touching Content\\Paks, supports Global and Epic Games Store builds via .pdata constellation matching, and accepts local Game-Thread hot-mount and outfit piece toggle commands for live .pak swapping.',
     fileRef: 'native/SilveriumRuntime/SilveriumRuntime.cpp & studioPipe.ts',
     code: `// Game-thread hot-mount via \\\\.\\pipe\\silverium-studio (Windows)
 // or token-authenticated 127.0.0.1 loopback TCP (Linux Wine/Proton bridge)

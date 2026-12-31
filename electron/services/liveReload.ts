@@ -39,7 +39,7 @@ import {
 import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
-import { ensureLiveReshadeIniSafe } from './graphicsEnhancer';
+import { ensureLiveGraphicsInisSafe } from './graphicsEnhancer';
 import {
   buildEpicLaunchUri,
   discoverWindowsEpicSilverPalace,
@@ -2697,9 +2697,9 @@ export async function launchGame(target?: LaunchTarget): Promise<{
     }
   }
 
-  if (mode !== 'safe' && cfg.graphics?.reshadeEnabled) {
+  if (mode !== 'safe' && (cfg.graphics?.reshadeEnabled || cfg.graphics?.optiscalerEnabled)) {
     try {
-      await ensureLiveReshadeIniSafe(cfg);
+      await ensureLiveGraphicsInisSafe(cfg);
     } catch {
       // non-fatal
     }

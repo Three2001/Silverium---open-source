@@ -1330,8 +1330,8 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
-                            ['auto', 'Auto'],
-                            ['4', 'NVFP4 (RTX 50)'],
+                            ['auto', 'Auto (1x Default)'],
+                            ['4', 'NVFP4 1x (Recommended)'],
                             ['21', 'NVFP4 2x'],
                             ['25', 'INT8 (RTX 30-50)'],
                           ] as Array<[Dlss5Nvfp4Preset, string]>
@@ -1752,7 +1752,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
           <label className="inline-flex cursor-pointer items-center gap-2 text-[#ECEFF6]">
             <input
               type="checkbox"
-              checked={settings?.reshadeAddonBuild !== false}
+              checked={settings?.reshadeAddonBuild === true}
               disabled={busy}
               onChange={(e) =>
                 updateSetting(
@@ -1784,7 +1784,7 @@ export function GraphicsEnhancerSection({ mode = 'filters' }: GraphicsEnhancerSe
           </label>
         </div>
         <span className="text-[10px] text-[#9BA3B5]">
-          Fixes flickering in iMMERSE MXAO & depth shaders on DX12
+          Standard ReShade is recommended for 8 GB GPUs and best DX12 stability; enable Add-on Build only for depth shaders like iMMERSE MXAO
         </span>
       </div>
 
