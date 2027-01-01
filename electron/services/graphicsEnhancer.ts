@@ -1212,6 +1212,20 @@ export function buildOptiScalerIni(
       FGOutput: 'auto',
       FGNvngxReplacement: 'auto',
     },
+    DLSSG: {
+      OverrideInterpolationCount: 'auto',
+    },
+    FSRFG: {
+      AllowAsync: 'auto',
+    },
+    'V-Sync': {
+      OverrideVsync: 'auto',
+      ForceVsync: 'auto',
+    },
+    CAS: {
+      ContrastEnabled: 'auto',
+      Contrast: 'auto',
+    },
     InitFlags: {
       AutoExposure: 'auto',
       DepthInverted: 'auto',
@@ -3038,6 +3052,21 @@ function optiScalerIniNeedsHeal(
   for (const k of ['ForceReflex', 'LowLatencyInput', 'LowLatencyOutput']) {
     const v = lowerVal('fakenvapi', k);
     if (v && v !== 'auto') return true;
+  }
+
+  const dlssgOverride = lowerVal('DLSSG', 'OverrideInterpolationCount');
+  if (dlssgOverride && dlssgOverride !== 'auto') {
+    return true;
+  }
+  if (lowerVal('FSRFG', 'AllowAsync') === 'true') {
+    return true;
+  }
+  const forceVsync = lowerVal('V-Sync', 'ForceVsync');
+  if (lowerVal('V-Sync', 'OverrideVsync') === 'true' || (forceVsync && forceVsync !== 'auto')) {
+    return true;
+  }
+  if (lowerVal('CAS', 'ContrastEnabled') === 'true') {
+    return true;
   }
 
   if (variant === 'dlss5-presr') {

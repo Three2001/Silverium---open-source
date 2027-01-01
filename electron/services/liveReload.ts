@@ -39,7 +39,7 @@ import {
 import * as discordRpc from './discordRpc';
 import { isOverlayOpen } from './overlayWindow';
 import { getStudioPipeStatus, sendStudioKeyPulse } from './studioPipe';
-import { ensureLiveGraphicsInisSafe } from './graphicsEnhancer';
+import { ensureLiveGraphicsInisSafe, syncGraphicsStackForMode } from './graphicsEnhancer';
 import {
   buildEpicLaunchUri,
   discoverWindowsEpicSilverPalace,
@@ -1825,6 +1825,17 @@ export async function fullRepairSilverium(cfgInput?: SilveriumConfig): Promise<F
   }
 
   // 8) Environment health checks.
+  try {
+    const psoRes = await clearStaleUe5PipelineCacheIfNeeded(cfg, true);
+    if (psoRes.cleared.length > 0) {
+      steps.push(
+        `Cleared ${psoRes.cleared.length} stale UE5 pipeline cache file(s) so Silver Palace rebuilds fresh post-patch shaders.`
+      );
+    }
+  } catch {
+    // non-fatal
+  }
+
   const vcRedistPresent = checkVcRedistPresentSync();
   if (!vcRedistPresent) {
     warnings.push(
@@ -2653,6 +2664,97 @@ function findClientExecutable(cfg: SilveriumConfig): string {
   return '';
 }
 
+function findNewestPatchShaderMtimeMs(paksDir: string, maxDepth = 3): number {
+  let newest = 0;
+  const walk = (dir: string, depth: number) => {
+    if (depth > maxDepth) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (ent.isFile()) {
+        const lower = ent.name.toLowerCase();
+        if (
+          (lower.includes('shaderbytecode') && lower.endsWith('.ucas')) ||
+          (lower.includes('pakchunk0-project') && lower.endsWith('.pak'))
+        ) {
+          try {
+            const mt = fs.statSync(full).mtimeMs;
+            if (mt > newest) newest = mt;
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  };
+  if (fs.existsSync(paksDir)) {
+    walk(paksDir, 0);
+  }
+  return newest;
+}
+
+export async function clearStaleUe5PipelineCacheIfNeeded(
+  cfg: SilveriumConfig,
+  force = false
+): Promise<{ cleared: string[] }> {
+  const cleared: string[] = [];
+  const savedDir = cfg.ue5ConfigDir
+    ? path.resolve(cfg.ue5ConfigDir, '..', '..')
+    : cfg.win64PluginsPath
+      ? path.resolve(cfg.win64PluginsPath, '..', '..', 'Saved')
+      : '';
+  if (!savedDir || !fs.existsSync(savedDir)) {
+    return { cleared };
+  }
+
+  const candidates: string[] = [];
+  for (const dir of [savedDir, path.join(savedDir, 'CollectedPSOs')]) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        if (name.toLowerCase().endsWith('.upipelinecache')) {
+          candidates.push(path.join(dir, name));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (candidates.length === 0) {
+    return { cleared };
+  }
+
+  const newestPatchMtimeMs = force
+    ? Number.POSITIVE_INFINITY
+    : findNewestPatchShaderMtimeMs(path.join(savedDir, 'PersistentDownloadDir', 'Paks'), 3);
+
+  for (const filePath of candidates) {
+    try {
+      const stat = fs.statSync(filePath);
+      if (!force && !(newestPatchMtimeMs > stat.mtimeMs)) {
+        continue;
+      }
+      try {
+        fs.rmSync(filePath, { force: true });
+      } catch {
+        const res = await removePathWithElevation(filePath);
+        if (!res.ok) continue;
+      }
+      cleared.push(filePath);
+    } catch {
+      // ignore unreadable cache
+    }
+  }
+  return { cleared };
+}
+
 export async function launchGame(target?: LaunchTarget): Promise<{
   ok: boolean;
   launchedExe?: string;
@@ -2697,7 +2799,32 @@ export async function launchGame(target?: LaunchTarget): Promise<{
     }
   }
 
+  try {
+    await clearStaleUe5PipelineCacheIfNeeded(cfg, false);
+  } catch {
+    // non-fatal
+  }
+
   if (mode !== 'safe' && (cfg.graphics?.reshadeEnabled || cfg.graphics?.optiscalerEnabled)) {
+    try {
+      const win64Dir = cfg.win64PluginsPath || '';
+      const missingOpti = Boolean(
+        cfg.graphics?.optiscalerEnabled &&
+          win64Dir &&
+          !fs.existsSync(path.join(win64Dir, 'OptiScaler.asi'))
+      );
+      const missingReshade = Boolean(
+        cfg.graphics?.reshadeEnabled &&
+          win64Dir &&
+          !fs.existsSync(path.join(win64Dir, 'ReShade64.dll')) &&
+          !fs.existsSync(path.join(win64Dir, 'ReShade64.asi'))
+      );
+      if (missingOpti || missingReshade) {
+        await syncGraphicsStackForMode(mode, cfg);
+      }
+    } catch {
+      // non-fatal
+    }
     try {
       await ensureLiveGraphicsInisSafe(cfg);
     } catch {

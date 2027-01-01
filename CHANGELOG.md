@@ -2,6 +2,14 @@
 
 All notable changes to Silverium are documented in this file.
 
+## v2.5.1 (2026-12-31)
+
+### Highlights
+
+- **Automatic stale UE5 PSO cache cleanup.** Detects when Silver Palace updates `ShaderBytecode` or `pakchunk0-Project` and clears outdated `.upipelinecache` files before launch and inside **Full Silverium Repair**. Stops post-patch DX12 MMU faults and GPU TDR crashes (`error 80070057`) even without OptiScaler or ReShade loaded.
+- **Extended OptiScaler INI sanitizer for Streamline Dynamic MFG.** Resets `[DLSSG] OverrideInterpolationCount`, `[FSRFG] AllowAsync`, `[V-Sync] OverrideVsync` and `ForceVsync`, and `[CAS] ContrastEnabled` and `Contrast` to `auto` across all three variants so OptiScaler does not conflict with Silver Palace native Dynamic Frame Generation.
+- **Post-patch graphics binary re-sync.** Re-deploys missing `OptiScaler.asi` or `ReShade64.dll` automatically on launch when the Official Launcher clears `Binaries\Win64` during a patch.
+
 ## v2.5.0 (2026-12-30)
 
 ### Highlights

@@ -1,4 +1,4 @@
-# Silverium (v2.5.0)
+# Silverium (v2.5.1)
 
 Created and maintained by 3.
 
@@ -10,14 +10,14 @@ Silverium is a free, open-source Windows and Linux mod manager and graphics hub 
 
 **Windows**
 
-1. Download **`Silverium.Setup.2.5.0.exe`** or **`Silverium-Portable-2.5.0.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+1. Download **`Silverium.Setup.2.5.1.exe`** or **`Silverium-Portable-2.5.1.exe`** from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
 2. Run the installer. If Windows SmartScreen appears, click **More info** and then **Run anyway**.
 3. Open **Silverium**. It detects Official Global Launcher and Epic Games Store installations automatically. If it asks for a folder, open **Settings** and select your game directory.
 
 **Linux (Wine, Proton, Heroic, Lutris, Bottles, UMU, Steam)**
 
-1. Download **`Silverium-2.5.0-x64.AppImage`** (or `Silverium-2.5.0-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
-2. Make it executable with `chmod +x Silverium-2.5.0-x64.AppImage` and launch it.
+1. Download **`Silverium-2.5.1-x64.AppImage`** (or `Silverium-2.5.1-x64.tar.gz`) from [GitHub Releases](https://github.com/Three2001/Silverium---open-source/releases/latest).
+2. Make it executable with `chmod +x Silverium-2.5.1-x64.AppImage` and launch it.
 3. Open **Settings -> Linux Wine & Proton Runner** to confirm your detected runner and `WINEPREFIX`. Silverium persists `WINEDLLOVERRIDES="winmm=n,b"` automatically when launching in Modded mode.
 
 ### 2. Update Silverium in one click
@@ -48,14 +48,13 @@ You do not need to download a new installer for future releases.
 2. Silverium pauses all active mods, persists live OptiScaler/ReShade `.ini` edits, and unmounts `.pak` files in one pass while keeping your active loadout saved.
 3. Click **Restore Mods** (or **Modded**) to turn all paused mods back on in one click.
 
-## What is new in v2.5.0
+## What is new in v2.5.1
 
-- **Live on-screen outfit piece toggles (`SilveriumRuntime.asi` `v2.4.0-studio`).** Auto-detects the active on-screen character (with Feys, Red Rose, Gucia, and Rex codenames), reads real `FSkeletalMaterial` slot names, supports whole-mesh toggles, collapses Face and Eyes, and keeps hidden pieces enforced across AnimBPs such as Alf Lunabelle.
-- **DLSS 5 NVFP4 Multipass, Skynizz v1.3.0, and automatic INI sanitizer.** Adds NVFP4 Multipass, Skynizz `RegionMask` and `Balanced` Post-SR preset, 1-click verified `nvngx_dlssnr.dll` downloads, and automatic sanitization of unsafe `[FrameGen]`, `[InitFlags]`, `[Mipmap]`, `[fakenvapi]`, `PreSrReduced`, and `Preset=22` overrides across all variants and on launch.
-- **ReShade DX12 stability, 145+ shaders, and 8 GB VRAM protection.** Defaults to Standard signed ReShade with an opt-in Add-on Build toggle for depth shaders, adds `iMMERSE`, `Prod80`, `Glamarye`, and `Fubax` packs plus the `Immersive` preset and UE5 depth anti-flicker, and adds the `8 GB VRAM & Crisp Textures` UE5 Optimizer preset.
-- **Community art submissions and Discover polish.** Adds the GitHub art submission workflow, syncs `communityArt` and `cloudMilestones` from `cloud-db.json`, and fixes Discover Options popover contrast.
+- **Automatic stale UE5 PSO cache cleanup.** Clears outdated `.upipelinecache` files when Silver Palace updates `ShaderBytecode` or `pakchunk0-Project` so launches do not crash with DX12 `80070057` / GPU MMU faults.
+- **Extended OptiScaler INI sanitizer.** Resets `[DLSSG]`, `[FSRFG]`, `[V-Sync]`, and `[CAS]` overrides to `auto` across all variants to prevent collisions with native Dynamic Frame Generation.
+- **Post-patch graphics binary re-sync.** Re-deploys missing `OptiScaler.asi` or `ReShade64.dll` automatically on launch after launcher patch sweeps.
 
-See [CHANGELOG.md](CHANGELOG.md) for v2.4.1, v2.4.0, v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
+See [CHANGELOG.md](CHANGELOG.md) for v2.5.0, v2.4.1, v2.4.0, v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.0, v2.0.0, and the complete version history.
 
 ## Core features
 

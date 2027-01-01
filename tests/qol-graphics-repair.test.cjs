@@ -780,3 +780,34 @@ test('buildOptiScalerIni clears stale Preset=22 and SkinProtection=true on dlss5
   );
   assert.match(unsetHeal, /^Preset=0$/m);
 });
+
+test('buildOptiScalerIni sanitizes DLSSG, FSRFG, V-Sync, and CAS overrides across all variants', () => {
+  const poisoned = [
+    '[Upscalers]',
+    'Dx12Upscaler=dlss',
+    '[DLSSG]',
+    'OverrideInterpolationCount=1',
+    '[FSRFG]',
+    'AllowAsync=true',
+    '[V-Sync]',
+    'OverrideVsync=true',
+    'ForceVsync=false',
+    '[CAS]',
+    'ContrastEnabled=true',
+    'Contrast=0.170000',
+  ].join('\r\n');
+
+  for (const variant of ['standard', 'dlss5-presr', 'dlss5-nvfp4']) {
+    const out = gfx.buildOptiScalerIni(poisoned, {
+      ...gfx.DEFAULT_GRAPHICS_CONFIG,
+      optiscalerEnabled: true,
+      optiscalerVariant: variant,
+    });
+    assert.match(out, /^OverrideInterpolationCount=auto$/m, `${variant}: DLSSG.OverrideInterpolationCount`);
+    assert.match(out, /^AllowAsync=auto$/m, `${variant}: FSRFG.AllowAsync`);
+    assert.match(out, /^OverrideVsync=auto$/m, `${variant}: V-Sync.OverrideVsync`);
+    assert.match(out, /^ForceVsync=auto$/m, `${variant}: V-Sync.ForceVsync`);
+    assert.match(out, /^ContrastEnabled=auto$/m, `${variant}: CAS.ContrastEnabled`);
+    assert.match(out, /^Contrast=auto$/m, `${variant}: CAS.Contrast`);
+  }
+});

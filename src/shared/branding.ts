@@ -34,7 +34,7 @@ export const SILVERIUM_BRANDING = {
   creatorLabel: 'by 3',
   appIconUrl: './icon.png',
   tagline: 'Silver Palace Mod Hub • by 3',
-  version: '2.5.0',
+  version: '2.5.1',
   gameTitle: 'Silver Palace',
   gameBananaGameId: 24145,
   discordClientId: '1581903240440578110',
@@ -80,6 +80,16 @@ export const SILVERIUM_BRANDING = {
 } as const;
 
 export const SILVERIUM_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.5.1',
+    date: '2026-12-31',
+    title: 'Silver Palace 1.0.1.25/26 Patch Crash Fix, OptiScaler DLSSG/VSync Sanitizer & Auto Graphics Re-Sync',
+    highlights: [
+      'Automatic stale UE5 PSO cache cleanup. Detects when Silver Palace updates ShaderBytecode or pakchunk0-Project and clears outdated .upipelinecache files before launch (and in Full Silverium Repair) to stop post-patch DX12 MMU faults and GPU TDR crashes (error 80070057).',
+      'Extended OptiScaler INI sanitizer for Streamline Dynamic MFG. Resets DLSSG OverrideInterpolationCount, FSRFG AllowAsync, V-Sync OverrideVsync and ForceVsync, and CAS ContrastEnabled and Contrast back to auto across all three variants so OptiScaler does not collide with Silver Palace native Dynamic Frame Generation.',
+      'Post-patch graphics binary re-sync. Automatically re-deploys missing OptiScaler.asi or ReShade64.dll on launch whenever the Official Launcher sweeps Win64 during a game update.',
+    ],
+  },
   {
     version: '2.5.0',
     date: '2026-12-30',
